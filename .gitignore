@@ -1,0 +1,6 @@
+node_modules/
+dist/
+vt/zig-out/
+vt/zig-pkg/
+vt/.zig-cache/
+.rex-web/

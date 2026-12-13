@@ -1,0 +1,19 @@
+{
+  "name": "rex-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:vt": "cd vt && zig build --release=small",
+    "build:web": "bun scripts/build.ts",
+    "build": "bun run build:vt && bun run build:web",
+    "start": "bun server/server.ts",
+    "dev": "bun run build && bun server/server.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^7.0.2"
+  }
+}

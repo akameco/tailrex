@@ -1,0 +1,782 @@
+import { InputController, type InputSink, type KeySpec } from "./input";
+import { RexControl } from "./rex";
+import { Store, orderedBlocks, windowBlocks, worstStatus, type ProgramStatus, type SessionEntry, type WindowView } from "./store";
+import { TerminalView } from "./terminal-view";
+import { loadVtModule } from "./vt";
+
+const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as T;
+const h = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, any> = {}, ...kids: (Node | string | null | false)[]) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k.startsWith("on")) el.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (k === "class") el.className = v;
+    else if (k === "dataset") Object.assign(el.dataset, v);
+    else el.setAttribute(k, v === true ? "" : String(v));
+  }
+  for (const kid of kids) if (kid !== null && kid !== false) el.append(kid);
+  return el;
+};
+
+const wsBase = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
+const SHELL = "com.superlogical.terminal.shell";
+
+// ---------------------------------------------------------------------------
+// Settings
+
+const settings = {
+  fontSize: Number(localStorage.getItem("rex-web.fontSize") ?? (matchMedia("(max-width: 700px)").matches ? 12 : 14)),
+  fit: localStorage.getItem("rex-web.fit") !== "0",
+  followFocus: localStorage.getItem("rex-web.followFocus") !== "0",
+};
+function saveSettings() {
+  localStorage.setItem("rex-web.fontSize", String(settings.fontSize));
+  localStorage.setItem("rex-web.fit", settings.fit ? "1" : "0");
+  localStorage.setItem("rex-web.followFocus", settings.followFocus ? "1" : "0");
+}
+
+// ---------------------------------------------------------------------------
+// State
+
+const rex = new RexControl(`${wsBase}/api/control`, { name: "rex-web", version: "0.1.0", platform: "web" });
+const store = new Store(rex);
+const modulePromise = loadVtModule(() => fetch("./rexvt.wasm").then((r) => r.arrayBuffer()));
+
+type Current = { sessionId: string; windowId: string; blockId: string };
+let current: Current | null = null;
+let view: TerminalView | null = null;
+const expanded = new Set<string>(JSON.parse(localStorage.getItem("rex-web.expanded") ?? "[]"));
+let termStatus = "";
+
+function saveCurrent() {
+  if (current) localStorage.setItem("rex-web.current", JSON.stringify(current));
+  localStorage.setItem("rex-web.expanded", JSON.stringify([...expanded]));
+}
+
+// ---------------------------------------------------------------------------
+// Input: one queue, so text and keys reach the terminal in the order typed.
+
+type Item = { kind: "text"; s: string } | { kind: "key"; k: KeySpec } | { kind: "paste"; s: string };
+const queue: Item[] = [];
+let draining = false;
+
+async function drain() {
+  if (draining) return;
+  draining = true;
+  try {
+    while (queue.length) {
+      const item = queue.shift()!;
+      const target = current;
+      if (!target) continue;
+      if (item.kind === "text") {
+        // Join text typed while the last request was on its way.
+        let s = item.s;
+        while (queue[0]?.kind === "text") s += (queue.shift() as { s: string }).s;
+        await rex
+          .call("block.method", { session_id: target.sessionId, block_id: target.blockId, method: "write", args: { data: s } })
+          .catch(() => {});
+      } else if (item.kind === "key") {
+        await rex
+          .call("client.key", {
+            session_id: target.sessionId,
+            block_id: target.blockId,
+            key: { ...item.k, consumed_mods: "", composing: false, action: "press" },
+          })
+          .catch(() => {});
+      } else {
+        await rex
+          .call("block.event", { session_id: target.sessionId, block_id: target.blockId, event: { type: "paste", payload: { text: item.s } } })
+          .catch(() => {});
+      }
+    }
+  } finally {
+    draining = false;
+  }
+}
+
+function enqueue(item: Item) {
+  if (!current) return;
+  if (view && !view.atBottom) view.scrollToBottom();
+  queue.push(item);
+  drain();
+}
+
+const sink: InputSink = {
+  text: (s) => enqueue({ kind: "text", s }),
+  key: (k) => enqueue({ kind: "key", k }),
+  paste: (s) => enqueue({ kind: "paste", s }),
+};
+
+const ime = $<HTMLTextAreaElement>("#ime");
+const input = new InputController(ime, sink);
+input.onModsChange = () => renderKeybar();
+input.onComposition = (text) => {
+  const el = $("#composition");
+  el.textContent = text ?? "";
+  el.hidden = !text;
+};
+ime.addEventListener("focus", () => view && (view.focused = true));
+ime.addEventListener("blur", () => view && (view.focused = false));
+
+// ---------------------------------------------------------------------------
+// Opening terminals
+
+async function select(sessionId: string, windowId?: string, blockId?: string, opts: { focusServer?: boolean } = {}) {
+  const s = store.session(sessionId);
+  const v = s?.view;
+  if (!s || !v) return;
+  const w = v.windows.find((w) => w.window_id === windowId) ?? v.windows.find((w) => w.window_id === v.active_window_id) ?? v.windows[0];
+  if (!w) {
+    current = null;
+    showTerminal();
+    render();
+    return;
+  }
+  const blocks = orderedBlocks(w);
+  const b = blocks.find((b) => b.block_id === blockId) ?? blocks.find((b) => b.block_id === w.focused_block_id) ?? blocks[0];
+  if (!b) return;
+  const changed = !current || current.blockId !== b.block_id;
+  current = { sessionId, windowId: w.window_id, blockId: b.block_id };
+  saveCurrent();
+  if (changed) showTerminal();
+  if (opts.focusServer && settings.followFocus) {
+    rex.call("session.focus_block", { session_id: sessionId, block_id: b.block_id }).catch(() => {});
+  }
+  closeSidebarOnMobile();
+  render();
+}
+
+async function showTerminal() {
+  view?.dispose();
+  view = null;
+  const box = $("#term-box");
+  if (!current) {
+    box.replaceChildren(h("div", { class: "empty" }, "セッションを選んでください"));
+    return;
+  }
+  const module = await modulePromise;
+  const c = current;
+  if (current !== c) return;
+  view = new TerminalView({
+    rex,
+    sessionId: c.sessionId,
+    blockId: c.blockId,
+    container: box,
+    module,
+    dataUrl: `${wsBase}/api/data`,
+    fontSize: settings.fontSize,
+    fit: settings.fit,
+    onStatus: (s) => {
+      termStatus = s;
+      renderStatus();
+    },
+    onExit: () => {},
+  });
+  view.focused = document.activeElement === ime;
+}
+
+// Keep the selection valid as sessions, windows, and blocks come and go.
+function reconcile() {
+  if (!current) {
+    const saved = JSON.parse(localStorage.getItem("rex-web.current") ?? "null") as Current | null;
+    const s = (saved && store.session(saved.sessionId)) || store.sessions[0];
+    if (s?.view) select(s.session_id, saved?.windowId, saved?.blockId);
+    return;
+  }
+  const s = store.session(current.sessionId);
+  if (!s) {
+    current = null;
+    const next = store.sessions.find((x) => x.view);
+    if (next) select(next.session_id);
+    else showTerminal();
+    return;
+  }
+  if (!s.view) return;
+  const w = s.view.windows.find((w) => w.window_id === current!.windowId);
+  if (!w) return select(s.session_id);
+  if (!windowBlocks(w).some((b) => b.block_id === current!.blockId)) select(s.session_id, w.window_id);
+}
+
+// ---------------------------------------------------------------------------
+// Dialogs (in-page, so nothing blocks the event loop)
+
+function dialog(opts: { title: string; message?: string; value?: string; ok?: string; danger?: boolean }): Promise<string | null> {
+  return new Promise((resolve) => {
+    const root = $("#dialog");
+    const field = opts.value !== undefined ? (h("input", { class: "field", value: opts.value }) as HTMLInputElement) : null;
+    const done = (v: string | null) => {
+      root.hidden = true;
+      root.replaceChildren();
+      resolve(v);
+    };
+    const form = h(
+      "form",
+      { class: "dialog-card", onsubmit: (e: Event) => (e.preventDefault(), done(field ? field.value : "ok")) },
+      h("h2", {}, opts.title),
+      opts.message ? h("p", {}, opts.message) : null,
+      field,
+      h(
+        "div",
+        { class: "dialog-actions" },
+        h("button", { type: "button", class: "btn", onclick: () => done(null) }, "キャンセル"),
+        h("button", { type: "submit", class: `btn ${opts.danger ? "btn-danger" : "btn-primary"}` }, opts.ok ?? "OK"),
+      ),
+    );
+    root.replaceChildren(h("div", { class: "dialog-scrim", onclick: () => done(null) }), form);
+    root.hidden = false;
+    if (field) {
+      field.focus();
+      field.select();
+    }
+  });
+}
+
+type MenuItem = { label: string; run: () => void; danger?: boolean } | null;
+
+function menu(anchor: HTMLElement, items: MenuItem[]) {
+  const root = $("#menu");
+  const r = anchor.getBoundingClientRect();
+  const close = () => {
+    root.hidden = true;
+    root.replaceChildren();
+  };
+  const list = h(
+    "div",
+    { class: "menu-card", role: "menu" },
+    ...items.map((it) =>
+      it
+        ? h("button", { class: `menu-item${it.danger ? " danger" : ""}`, role: "menuitem", onclick: () => (close(), it.run()) }, it.label)
+        : h("div", { class: "menu-sep" }),
+    ),
+  );
+  root.replaceChildren(h("div", { class: "menu-scrim", onclick: close }), list);
+  root.hidden = false;
+  const top = Math.min(r.bottom + 4, innerHeight - list.offsetHeight - 8);
+  const left = Math.min(Math.max(8, r.right - list.offsetWidth), innerWidth - list.offsetWidth - 8);
+  list.style.top = `${Math.max(8, top)}px`;
+  list.style.left = `${left}px`;
+}
+
+async function run(label: string, fn: () => Promise<unknown>) {
+  try {
+    await fn();
+  } catch (e: any) {
+    toast(`${label}に失敗しました: ${e?.message ?? e}`);
+  }
+}
+
+function toast(msg: string) {
+  const el = $("#toast");
+  el.textContent = msg;
+  el.hidden = false;
+  clearTimeout((el as any)._t);
+  (el as any)._t = setTimeout(() => (el.hidden = true), 4000);
+}
+
+// ---------------------------------------------------------------------------
+// Session and window actions
+
+async function newSession() {
+  const label = await dialog({ title: "新しいセッション", value: "", ok: "作成" });
+  if (label === null) return;
+  await run("セッションの作成", async () => {
+    const payload: any = { initial_windows: [{ layout: { block: { flavor: SHELL } } }] };
+    if (label.trim()) payload.label = label.trim();
+    const res = await rex.call("session.create", payload);
+    expanded.add(res.session_id);
+    await store.load();
+    select(res.session_id, undefined, undefined, { focusServer: false });
+  });
+}
+
+async function renameSession(s: SessionEntry) {
+  const label = await dialog({ title: "セッションの名前を変更", value: s.label, ok: "変更" });
+  if (label === null || !label.trim()) return;
+  await run("名前の変更", () => rex.call("session.set_label", { session_id: s.session_id, label: label.trim() }));
+}
+
+async function closeSession(s: SessionEntry) {
+  const ok = await dialog({
+    title: `「${s.label}」を閉じますか？`,
+    message: "セッションの中のプログラムはすべて終了します。",
+    ok: "閉じる",
+    danger: true,
+  });
+  if (!ok) return;
+  await run("セッションを閉じる", () => rex.call("session.destroy", { session_id: s.session_id }));
+}
+
+async function moveSession(s: SessionEntry, dir: -1 | 1) {
+  const i = store.sessions.findIndex((x) => x.session_id === s.session_id);
+  const j = i + dir;
+  if (j < 0 || j >= store.sessions.length) return;
+  // Moving down puts it before the session after its new neighbour.
+  const before = dir === -1 ? store.sessions[j] : store.sessions[j + 1];
+  const payload: any = { session_id: s.session_id };
+  if (before) payload.before_session_id = before.session_id;
+  await run("並べ替え", () => rex.call("session.move", payload));
+}
+
+async function newWindow(s: SessionEntry) {
+  await run("タブの作成", async () => {
+    const res = await rex.call("session.new_window", { session_id: s.session_id, layout: { block: { flavor: SHELL } } });
+    await store.refreshSession(s.session_id);
+    expanded.add(s.session_id);
+    select(s.session_id, res.window_id, undefined, { focusServer: true });
+  });
+}
+
+async function renameWindow(s: SessionEntry, w: WindowView) {
+  const label = await dialog({ title: "タブの名前を変更", value: w.label ?? "", ok: "変更" });
+  if (label === null || !label.trim()) return;
+  await run("名前の変更", () =>
+    rex.call("session.set_window_label", { session_id: s.session_id, window_id: w.window_id, label: label.trim() }),
+  );
+}
+
+async function closeWindow(s: SessionEntry, w: WindowView) {
+  const ok = await dialog({ title: `タブ「${w.label ?? ""}」を閉じますか？`, message: "タブの中のプログラムは終了します。", ok: "閉じる", danger: true });
+  if (!ok) return;
+  await run("タブを閉じる", () => rex.call("session.close_window", { session_id: s.session_id, window_id: w.window_id }));
+}
+
+async function splitPane(direction: "horizontal" | "vertical") {
+  const c = current;
+  if (!c) return;
+  await run("ペインの分割", async () => {
+    const res = await rex.call("session.new_split", {
+      session_id: c.sessionId,
+      anchor_id: c.blockId,
+      direction,
+      side: "after",
+      layout: { block: { flavor: SHELL } },
+      focus: true,
+    });
+    await store.refreshSession(c.sessionId);
+    const newBlock = res.block_ids?.[0] ?? res.block_id;
+    select(c.sessionId, c.windowId, newBlock);
+  });
+}
+
+async function closePane() {
+  const c = current;
+  if (!c) return;
+  const ok = await dialog({ title: "このペインを閉じますか？", message: "ペインのプログラムは終了します。", ok: "閉じる", danger: true });
+  if (!ok) return;
+  await run("ペインを閉じる", () => rex.call("block.close", { session_id: c.sessionId, block_id: c.blockId }));
+}
+
+// ---------------------------------------------------------------------------
+// Rendering
+
+function statusDot(st: ProgramStatus | null) {
+  if (!st) return h("span", { class: "dot" });
+  const title = [st.app, st.status, st.msg].filter(Boolean).join(" · ");
+  return h("span", { class: `dot dot-${st.status}`, title });
+}
+
+function blockName(blockId: string, fallback?: string) {
+  return store.titles.get(blockId) || fallback || "shell";
+}
+
+function windowName(w: WindowView, i: number) {
+  const blocks = orderedBlocks(w);
+  const first = blocks.find((b) => b.block_id === w.focused_block_id) ?? blocks[0];
+  if (w.label && !/^Window [0-9a-f]{8}$/.test(w.label)) return w.label;
+  return first ? blockName(first.block_id, `タブ ${i + 1}`) : `タブ ${i + 1}`;
+}
+
+function renderSidebar() {
+  const list = $("#session-list");
+  const items = store.sessions.map((s, si) => {
+    const v = s.view;
+    const isCurrent = current?.sessionId === s.session_id;
+    const open = expanded.has(s.session_id) || isCurrent;
+    const allStatus = worstStatus((v?.windows ?? []).flatMap((w) => windowBlocks(w).map((b) => store.status.get(b.block_id))));
+    const header = h(
+      "div",
+      { class: `session-row${isCurrent ? " current" : ""}` },
+      h(
+        "button",
+        {
+          class: "twisty",
+          "aria-label": open ? "たたむ" : "開く",
+          onclick: () => {
+            if (expanded.has(s.session_id)) expanded.delete(s.session_id);
+            else expanded.add(s.session_id);
+            saveCurrent();
+            render();
+          },
+        },
+        open ? "▾" : "▸",
+      ),
+      h(
+        "button",
+        { class: "session-name", onclick: () => select(s.session_id, undefined, undefined, { focusServer: false }) },
+        statusDot(allStatus),
+        h("span", { class: "label" }, s.label),
+        h("span", { class: "count" }, v ? String(v.windows.length) : "…"),
+      ),
+      h("button", {
+        class: "more",
+        "aria-label": "セッションのメニュー",
+        onclick: (e: Event) =>
+          menu(e.currentTarget as HTMLElement, [
+            { label: "新しいタブ", run: () => newWindow(s) },
+            { label: "名前を変更", run: () => renameSession(s) },
+            si > 0 ? { label: "上へ移動", run: () => moveSession(s, -1) } : null,
+            si < store.sessions.length - 1 ? { label: "下へ移動", run: () => moveSession(s, 1) } : null,
+            null,
+            { label: "セッションを閉じる", run: () => closeSession(s), danger: true },
+          ]),
+      }, "⋯"),
+    );
+    const windows =
+      open && v
+        ? h(
+            "div",
+            { class: "windows" },
+            ...v.windows.map((w, wi) => {
+              const blocks = orderedBlocks(w);
+              const st = worstStatus(blocks.map((b) => store.status.get(b.block_id)));
+              const isCur = current?.windowId === w.window_id;
+              return h(
+                "div",
+                { class: `window-row${isCur ? " current" : ""}${v.active_window_id === w.window_id ? " active" : ""}` },
+                h(
+                  "button",
+                  { class: "window-name", onclick: () => select(s.session_id, w.window_id, undefined, { focusServer: true }) },
+                  statusDot(st),
+                  h("span", { class: "label" }, windowName(w, wi)),
+                  blocks.length > 1 ? h("span", { class: "count" }, `${blocks.length} ペイン`) : null,
+                ),
+                h("button", {
+                  class: "more",
+                  "aria-label": "タブのメニュー",
+                  onclick: (e: Event) =>
+                    menu(e.currentTarget as HTMLElement, [
+                      { label: "名前を変更", run: () => renameWindow(s, w) },
+                      null,
+                      { label: "タブを閉じる", run: () => closeWindow(s, w), danger: true },
+                    ]),
+                }, "⋯"),
+              );
+            }),
+            h("button", { class: "window-add", onclick: () => newWindow(s) }, "＋ 新しいタブ"),
+          )
+        : null;
+    const msg = allStatus?.status === "blocked" && allStatus.msg ? h("div", { class: "session-msg" }, allStatus.msg) : null;
+    return h("div", { class: "session" }, header, msg, windows);
+  });
+  if (!items.length) items.push(h("div", { class: "empty-list" }, rex.state === "open" ? "セッションがありません" : "接続中…"));
+  list.replaceChildren(...items);
+}
+
+function renderTopbar() {
+  const s = current ? store.session(current.sessionId) : null;
+  const w = s?.view?.windows.find((w) => w.window_id === current?.windowId);
+  const wi = s?.view?.windows.findIndex((x) => x === w) ?? 0;
+  $("#title").replaceChildren(
+    h("span", { class: "title-session" }, s?.label ?? "Rex"),
+    w ? h("span", { class: "title-sep" }, " / ") : "",
+    w ? h("span", { class: "title-window" }, windowName(w, wi)) : "",
+  );
+
+  // Tabs of the current session.
+  const tabs = $("#tabs");
+  if (s?.view) {
+    tabs.replaceChildren(
+      ...s.view.windows.map((x, i) => {
+        const st = worstStatus(orderedBlocks(x).map((b) => store.status.get(b.block_id)));
+        return h(
+          "button",
+          { class: `tab${x.window_id === current?.windowId ? " current" : ""}`, onclick: () => select(s.session_id, x.window_id, undefined, { focusServer: true }) },
+          statusDot(st),
+          windowName(x, i),
+        );
+      }),
+      h("button", { class: "tab tab-add", "aria-label": "新しいタブ", onclick: () => newWindow(s) }, "＋"),
+    );
+    tabs.hidden = false;
+  } else tabs.hidden = true;
+
+  // Panes of the current tab.
+  const panes = $("#panes");
+  const blocks = w ? orderedBlocks(w) : [];
+  if (blocks.length > 1) {
+    panes.replaceChildren(
+      ...blocks.map((b, i) =>
+        h(
+          "button",
+          {
+            class: `pane${b.block_id === current?.blockId ? " current" : ""}`,
+            onclick: () => select(s!.session_id, w!.window_id, b.block_id, { focusServer: true }),
+          },
+          statusDot(store.status.get(b.block_id) ?? null),
+          `${i + 1}: ${blockName(b.block_id, b.label)}`,
+        ),
+      ),
+    );
+    panes.hidden = false;
+  } else panes.hidden = true;
+}
+
+function renderStatus() {
+  const dot = $("#conn");
+  dot.className = `conn conn-${rex.state}`;
+  dot.title = rex.state === "open" ? "接続中" : rex.state === "connecting" ? "接続しています" : "切断";
+  const el = $("#term-status");
+  const show = rex.state !== "open" ? (rex.state === "connecting" ? "接続しています…" : "切断されました。再接続します…") : termStatus && termStatus !== "ready" ? termStatus : "";
+  el.textContent = show === "closed" ? "このペインは閉じられました" : show;
+  el.hidden = !show;
+}
+
+const KEYS: { label: string; key?: string; mod?: "ctrl" | "alt" | "shift"; text?: string; act?: string; wide?: boolean }[] = [
+  { label: "Esc", key: "escape" },
+  { label: "Tab", key: "tab" },
+  { label: "Ctrl", mod: "ctrl" },
+  { label: "Alt", mod: "alt" },
+  { label: "⇧", mod: "shift" },
+  { label: "↑", key: "arrow_up" },
+  { label: "↓", key: "arrow_down" },
+  { label: "←", key: "arrow_left" },
+  { label: "→", key: "arrow_right" },
+  { label: "^C", act: "ctrl-c" },
+  { label: "/", text: "/" },
+  { label: "-", text: "-" },
+  { label: "|", text: "|" },
+  { label: "~", text: "~" },
+  { label: "Home", key: "home" },
+  { label: "End", key: "end" },
+  { label: "PgUp", key: "page_up" },
+  { label: "PgDn", key: "page_down" },
+  { label: "貼付", act: "paste", wide: true },
+  { label: "⌨", act: "keyboard" },
+];
+
+function renderKeybar() {
+  const bar = $("#keybar");
+  const mods = input.mods;
+  bar.replaceChildren(
+    ...KEYS.map((k) => {
+      const on = k.mod ? mods[k.mod] : false;
+      const locked = k.mod ? input.locked[k.mod] : false;
+      return h(
+        "button",
+        {
+          class: `kb${on ? " on" : ""}${locked ? " locked" : ""}${k.wide ? " wide" : ""}`,
+          // Keep the soft keyboard open: don't take focus from the textarea.
+          onpointerdown: (e: Event) => e.preventDefault(),
+          onclick: async () => {
+            if (k.mod) input.toggleMod(k.mod);
+            else if (k.key) input.pressKey(k.key);
+            else if (k.text) input.typeText(k.text);
+            else if (k.act === "ctrl-c") sink.key({ key: "key_c", mods: "ctrl", text: "", unshifted_codepoint: 99 });
+            else if (k.act === "keyboard") {
+              if (document.activeElement === ime) ime.blur();
+              else input.focus();
+            } else if (k.act === "paste") {
+              try {
+                const text = await navigator.clipboard.readText();
+                if (text) sink.paste(text);
+              } catch {
+                const text = await dialog({ title: "貼り付け", message: "クリップボードを読めませんでした。ここに貼り付けてください。", value: "", ok: "送る" });
+                if (text) sink.paste(text);
+              }
+            }
+          },
+        },
+        k.label,
+      );
+    }),
+  );
+}
+
+function renderSettings() {
+  $("#font-size").textContent = `${settings.fontSize}px`;
+  ($("#fit") as HTMLInputElement).checked = settings.fit;
+  ($("#follow-focus") as HTMLInputElement).checked = settings.followFocus;
+}
+
+function render() {
+  renderSidebar();
+  renderTopbar();
+  renderStatus();
+  renderSettings();
+}
+
+// ---------------------------------------------------------------------------
+// Sidebar open/close
+
+const app = $("#app");
+function isMobile() {
+  return matchMedia("(max-width: 900px)").matches;
+}
+function toggleSidebar(open?: boolean) {
+  const next = open ?? !app.classList.contains("sidebar-open");
+  app.classList.toggle("sidebar-open", next);
+}
+function closeSidebarOnMobile() {
+  if (isMobile()) toggleSidebar(false);
+}
+$("#menu-btn").addEventListener("click", () => toggleSidebar());
+$("#scrim").addEventListener("click", () => toggleSidebar(false));
+$("#new-session").addEventListener("click", () => newSession());
+if (!isMobile()) toggleSidebar(true);
+
+// Pane menu in the top bar.
+$("#pane-menu").addEventListener("click", (e) =>
+  menu(e.currentTarget as HTMLElement, [
+    { label: "右に分割", run: () => splitPane("horizontal") },
+    { label: "下に分割", run: () => splitPane("vertical") },
+    { label: "画面のテキストをコピー", run: () => copyScreen() },
+    { label: "画面をクリア", run: () => current && rex.call("block.method", { session_id: current.sessionId, block_id: current.blockId, method: "clear", args: {} }) },
+    null,
+    { label: "ペインを閉じる", run: () => closePane(), danger: true },
+  ]),
+);
+
+async function copyScreen() {
+  const c = current;
+  if (!c) return;
+  const res = await rex.call("block.method", { session_id: c.sessionId, block_id: c.blockId, method: "format", args: { format: "text" } });
+  const text = String(res.content ?? "");
+  try {
+    await navigator.clipboard.writeText(text);
+    toast("コピーしました");
+  } catch {
+    const root = $("#dialog");
+    const ta = h("textarea", { class: "field copy-area", readonly: true }) as HTMLTextAreaElement;
+    ta.value = text;
+    root.replaceChildren(
+      h("div", { class: "dialog-scrim", onclick: () => (root.hidden = true) }),
+      h("div", { class: "dialog-card" }, h("h2", {}, "画面のテキスト"), ta, h("div", { class: "dialog-actions" }, h("button", { class: "btn btn-primary", onclick: () => (root.hidden = true) }, "閉じる"))),
+    );
+    root.hidden = false;
+    ta.select();
+  }
+}
+
+// Settings controls.
+$("#font-dec").addEventListener("click", () => setFont(settings.fontSize - 1));
+$("#font-inc").addEventListener("click", () => setFont(settings.fontSize + 1));
+function setFont(px: number) {
+  settings.fontSize = Math.max(8, Math.min(28, px));
+  saveSettings();
+  view?.setFontSize(settings.fontSize);
+  renderSettings();
+}
+$("#fit").addEventListener("change", (e) => {
+  settings.fit = (e.target as HTMLInputElement).checked;
+  saveSettings();
+  view?.setFit(settings.fit);
+});
+$("#follow-focus").addEventListener("change", (e) => {
+  settings.followFocus = (e.target as HTMLInputElement).checked;
+  saveSettings();
+});
+
+// ---------------------------------------------------------------------------
+// Touch, mouse, and wheel on the terminal
+
+const box = $("#term-box");
+let touch: { y: number; x: number; moved: boolean; acc: number; t: number } | null = null;
+
+box.addEventListener("pointerdown", (e) => {
+  touch = { x: e.clientX, y: e.clientY, moved: false, acc: 0, t: Date.now() };
+});
+box.addEventListener("pointermove", (e) => {
+  if (!touch || !view || e.pointerType === "mouse") return;
+  const dy = e.clientY - touch.y;
+  if (!touch.moved && Math.abs(dy) < 8 && Math.abs(e.clientX - touch.x) < 8) return;
+  touch.moved = true;
+  touch.acc += dy;
+  touch.y = e.clientY;
+  const lines = Math.trunc(touch.acc / view.cellHeight);
+  if (lines) {
+    touch.acc -= lines * view.cellHeight;
+    scrollBy(-lines, e.clientX, e.clientY);
+  }
+});
+box.addEventListener("pointerup", () => {
+  if (touch && !touch.moved) input.focus();
+  touch = null;
+});
+box.addEventListener("pointercancel", () => (touch = null));
+let wheelAcc = 0;
+box.addEventListener(
+  "wheel",
+  (e) => {
+    if (!view) return;
+    e.preventDefault();
+    wheelAcc += e.deltaMode === 1 ? e.deltaY * view.cellHeight : e.deltaY;
+    const lines = Math.trunc(wheelAcc / view.cellHeight);
+    if (lines) {
+      wheelAcc -= lines * view.cellHeight;
+      scrollBy(lines, e.clientX, e.clientY);
+    }
+  },
+  { passive: false },
+);
+
+// Positive scrolls toward newer output.
+function scrollBy(lines: number, clientX: number, clientY: number) {
+  if (!view || !current) return;
+  const m = view.modes();
+  if (m.mouse && m.sgr) {
+    const { col, row } = view.cellAt(clientX, clientY);
+    const btn = lines < 0 ? 64 : 65;
+    const seq = `\x1b[<${btn};${col + 1};${row + 1}M`;
+    sink.text(seq.repeat(Math.min(10, Math.abs(lines))));
+  } else if (m.alt) {
+    const key = lines < 0 ? "arrow_up" : "arrow_down";
+    for (let i = 0; i < Math.min(10, Math.abs(lines)); i++) sink.key({ key, mods: "", text: "", unshifted_codepoint: 0 });
+  } else {
+    view.scrollLines(lines);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Connection lifecycle
+
+rex.onState(async (state, resumed) => {
+  renderStatus();
+  if (state !== "open") return;
+  try {
+    await store.load();
+    reconcile();
+    view?.poke(resumed);
+  } catch (e: any) {
+    toast(`読み込みに失敗しました: ${e?.message ?? e}`);
+  }
+});
+store.subscribe(() => {
+  reconcile();
+  render();
+});
+
+document.addEventListener("visibilitychange", () => {
+  view?.onVisibility(document.hidden);
+  if (!document.hidden) rex.poke();
+});
+addEventListener("online", () => rex.poke());
+
+// Keep the layout above the soft keyboard on mobile.
+if (window.visualViewport) {
+  const vv = window.visualViewport;
+  const fit = () => {
+    document.documentElement.style.setProperty("--vvh", `${vv.height}px`);
+    window.scrollTo(0, 0);
+  };
+  vv.addEventListener("resize", fit);
+  vv.addEventListener("scroll", fit);
+  fit();
+}
+
+if ("serviceWorker" in navigator && location.protocol === "https:") {
+  navigator.serviceWorker.register("./sw.js").catch(() => {});
+}
+
+renderKeybar();
+render();
+rex.connect().catch(() => renderStatus());

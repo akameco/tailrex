@@ -1,0 +1,13 @@
+.{
+    .name = .rexvt,
+    .version = "0.1.0",
+    .fingerprint = 0x3d27113e52e64a0d,
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{
+        .ghostty = .{
+            .url = "git+https://github.com/ghostty-org/ghostty#a5ed303d0a067e11b839b9d63dc7e4dfe5123faf",
+            .hash = "ghostty-1.4.1-dev-5UdBCz9XsAVjC58Xi-uulhlCkiLqjTUGqe6WSBfu1yCY",
+        },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "src" },
+}

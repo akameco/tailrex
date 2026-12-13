@@ -1,0 +1,220 @@
+// A thin wrapper over libghostty-vt for the browser.
+//
+// JS gives it Rex's terminal stream: first a Ghostty snapshot (rv_restore),
+// then the live VT bytes (rv_write). rv_render flattens the visible screen
+// into one u32 buffer, laid out as described in web/src/vt.ts.
+
+#include <ghostty/vt.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+void *ghostty_wasm_alloc(size_t len);
+void ghostty_wasm_free(void *ptr, size_t len);
+
+#define EXPORT __attribute__((visibility("default"), used))
+
+#define HEADER_WORDS 16
+#define CELL_WORDS 4
+#define TEXT_POOL_FLAG 0x80000000u
+#define HAS_COLOR 0x01000000u
+
+typedef struct {
+  GhosttyTerminal term;
+  GhosttyRenderState rs;
+  GhosttyRenderStateRowIterator rows;
+  GhosttyRenderStateRowCells cells;
+  uint32_t *buf;
+  size_t cap; // in words
+} RV;
+
+static uint32_t rgb(GhosttyColorRgb c) {
+  return ((uint32_t)c.r << 16) | ((uint32_t)c.g << 8) | (uint32_t)c.b;
+}
+
+static bool ensure_cap(RV *rv, size_t words) {
+  if (words <= rv->cap) return true;
+  size_t cap = rv->cap ? rv->cap : 4096;
+  while (cap < words) cap *= 2;
+  uint32_t *buf = ghostty_wasm_alloc(cap * sizeof(uint32_t));
+  if (!buf) return false;
+  if (rv->buf) ghostty_wasm_free(rv->buf, rv->cap * sizeof(uint32_t));
+  rv->buf = buf;
+  rv->cap = cap;
+  return true;
+}
+
+EXPORT RV *rv_new(void) {
+  RV *rv = ghostty_wasm_alloc(sizeof(RV));
+  if (!rv) return NULL;
+  *rv = (RV){0};
+  if (ghostty_render_state_new(NULL, &rv->rs) != GHOSTTY_SUCCESS) return NULL;
+  if (ghostty_render_state_row_iterator_new(NULL, &rv->rows) != GHOSTTY_SUCCESS) return NULL;
+  if (ghostty_render_state_row_cells_new(NULL, &rv->cells) != GHOSTTY_SUCCESS) return NULL;
+  return rv;
+}
+
+EXPORT void rv_free(RV *rv) {
+  if (!rv) return;
+  if (rv->term) ghostty_terminal_free(rv->term);
+  ghostty_render_state_row_cells_free(rv->cells);
+  ghostty_render_state_row_iterator_free(rv->rows);
+  ghostty_render_state_free(rv->rs);
+  if (rv->buf) ghostty_wasm_free(rv->buf, rv->cap * sizeof(uint32_t));
+  ghostty_wasm_free(rv, sizeof(RV));
+}
+
+// Try to restore a terminal from the snapshot at the start of `data`.
+// Returns GHOSTTY_SUCCESS and sets *consumed to the snapshot's length, or an
+// error. GHOSTTY_INVALID_VALUE usually means the snapshot is still incomplete.
+EXPORT int rv_restore(RV *rv, const uint8_t *data, size_t len, size_t *consumed) {
+  GhosttySnapshotDecoder dec = NULL;
+  GhosttyResult r = ghostty_snapshot_decoder_new_buf(NULL, &dec, data, len);
+  if (r != GHOSTTY_SUCCESS) return r;
+  GhosttyTerminal term = NULL;
+  r = ghostty_snapshot_decoder_decode(dec, &term);
+  if (r == GHOSTTY_SUCCESS) {
+    size_t off = 0;
+    ghostty_snapshot_decoder_get(dec, GHOSTTY_SNAPSHOT_DECODER_DATA_SOURCE_OFFSET, &off);
+    *consumed = off;
+    if (rv->term) ghostty_terminal_free(rv->term);
+    rv->term = term;
+  }
+  ghostty_snapshot_decoder_free(dec);
+  return r;
+}
+
+// A blank terminal, for tests and for when no snapshot is available.
+EXPORT int rv_init_blank(RV *rv, uint16_t cols, uint16_t rows) {
+  if (rv->term) ghostty_terminal_free(rv->term);
+  rv->term = NULL;
+  return ghostty_terminal_new(NULL, &rv->term, cols, rows);
+}
+
+EXPORT void rv_write(RV *rv, const uint8_t *data, size_t len) {
+  if (rv->term) ghostty_terminal_vt_write(rv->term, data, len);
+}
+
+EXPORT int rv_resize(RV *rv, uint16_t cols, uint16_t rows, uint32_t cw, uint32_t ch) {
+  if (!rv->term) return GHOSTTY_INVALID_VALUE;
+  return ghostty_terminal_resize(rv->term, cols, rows, cw, ch);
+}
+
+// delta > 0 scrolls down (newer), < 0 up (older). 0 jumps to the bottom.
+EXPORT void rv_scroll(RV *rv, int32_t delta) {
+  if (!rv->term) return;
+  GhosttyTerminalScrollViewport sv = {0};
+  if (delta == 0) {
+    sv.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM;
+  } else {
+    sv.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA;
+    sv.value.delta = delta;
+  }
+  ghostty_terminal_scroll_viewport(rv->term, sv);
+}
+
+// Returns a terminal mode's value (1/0), or -1 when unknown.
+EXPORT int rv_mode(RV *rv, uint16_t mode, bool ansi) {
+  if (!rv->term) return -1;
+  GhosttyTerminalModeConfig q = {.mode = ghostty_mode_new(mode, ansi), .value = false};
+  if (ghostty_terminal_get(rv->term, GHOSTTY_TERMINAL_DATA_MODE, &q) != GHOSTTY_SUCCESS) return -1;
+  return q.value ? 1 : 0;
+}
+
+EXPORT uint32_t *rv_render(RV *rv) {
+  if (!rv->term) return NULL;
+  if (ghostty_render_state_update(rv->rs, rv->term) != GHOSTTY_SUCCESS) return NULL;
+
+  uint16_t cols = 0, rows = 0;
+  ghostty_render_state_get(rv->rs, GHOSTTY_RENDER_STATE_DATA_COLS, &cols);
+  ghostty_render_state_get(rv->rs, GHOSTTY_RENDER_STATE_DATA_ROWS, &rows);
+
+  size_t ncells = (size_t)cols * rows;
+  // Room for the header, the cells, and a first guess at the text pool.
+  if (!ensure_cap(rv, HEADER_WORDS + ncells * CELL_WORDS + 1024)) return NULL;
+
+  GhosttyRenderStateColors colors = GHOSTTY_INIT_SIZED(GhosttyRenderStateColors);
+  ghostty_render_state_get(rv->rs, GHOSTTY_RENDER_STATE_DATA_COLORS, &colors);
+  GhosttyRenderStateCursor cursor = GHOSTTY_INIT_SIZED(GhosttyRenderStateCursor);
+  ghostty_render_state_get(rv->rs, GHOSTTY_RENDER_STATE_DATA_CURSOR, &cursor);
+  bool viewport_active = true;
+  ghostty_terminal_get(rv->term, GHOSTTY_TERMINAL_DATA_VIEWPORT_ACTIVE, &viewport_active);
+
+  uint32_t *h = rv->buf;
+  h[0] = cols;
+  h[1] = rows;
+  h[2] = (cursor.visible && cursor.viewport_has_value ? 1u : 0u) |
+         (cursor.blinking ? 2u : 0u) | (cursor.wide_tail ? 4u : 0u) |
+         (cursor.password_input ? 8u : 0u);
+  h[3] = cursor.viewport_x;
+  h[4] = cursor.viewport_y;
+  h[5] = (uint32_t)cursor.visual_style;
+  h[6] = rgb(colors.background);
+  h[7] = rgb(colors.foreground);
+  h[8] = rgb(colors.cursor) | (colors.cursor_has_value ? HAS_COLOR : 0);
+  h[10] = viewport_active ? 1u : 0u;
+
+  size_t pool = HEADER_WORDS + ncells * CELL_WORDS; // next free word
+  uint32_t cps[32];
+
+  ghostty_render_state_get(rv->rs, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &rv->rows);
+  size_t y = 0;
+  while (y < rows && ghostty_render_state_row_iterator_next(rv->rows)) {
+    ghostty_render_state_row_get(rv->rows, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &rv->cells);
+    size_t x = 0;
+    while (x < cols && ghostty_render_state_row_cells_next(rv->cells)) {
+      uint32_t *c = rv->buf + HEADER_WORDS + (y * cols + x) * CELL_WORDS;
+      c[0] = c[1] = c[2] = c[3] = 0;
+
+      uint32_t glen = 0;
+      ghostty_render_state_row_cells_get(rv->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_LEN, &glen);
+      if (glen > 0) {
+        GhosttyCodepointBuffer gb = {.ptr = cps, .cap = 32};
+        ghostty_render_state_row_cells_get(rv->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, &gb);
+        size_t n = gb.len < gb.cap ? gb.len : gb.cap;
+        if (n == 1) {
+          c[0] = cps[0];
+        } else if (n > 1) {
+          if (!ensure_cap(rv, pool + n + 1)) return NULL;
+          h = rv->buf;
+          c = rv->buf + HEADER_WORDS + (y * cols + x) * CELL_WORDS;
+          c[0] = TEXT_POOL_FLAG | (uint32_t)pool;
+          rv->buf[pool++] = (uint32_t)n;
+          for (size_t i = 0; i < n; i++) rv->buf[pool++] = cps[i];
+        }
+      }
+
+      GhosttyColorRgb col;
+      if (ghostty_render_state_row_cells_get(rv->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, &col) == GHOSTTY_SUCCESS)
+        c[1] = rgb(col) | HAS_COLOR;
+      if (ghostty_render_state_row_cells_get(rv->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, &col) == GHOSTTY_SUCCESS)
+        c[2] = rgb(col) | HAS_COLOR;
+
+      uint32_t attrs = 0;
+      bool styled = false;
+      ghostty_render_state_row_cells_get(rv->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_HAS_STYLING, &styled);
+      if (styled) {
+        GhosttyStyle style = {0};
+        if (ghostty_render_state_row_cells_get(rv->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE, &style) == GHOSTTY_SUCCESS) {
+          attrs |= (uint32_t)(style.flags & 0xff);
+          attrs |= ((uint32_t)GHOSTTY_STYLE_UNDERLINE(style) & 0x7) << 8;
+        }
+      }
+      GhosttyCell raw = 0;
+      if (ghostty_render_state_row_cells_get(rv->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, &raw) == GHOSTTY_SUCCESS) {
+        GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
+        ghostty_cell_get(raw, GHOSTTY_CELL_DATA_WIDE, &wide);
+        attrs |= ((uint32_t)wide & 0x3) << 16;
+      }
+      bool selected = false;
+      ghostty_render_state_row_cells_get(rv->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_SELECTED, &selected);
+      if (selected) attrs |= 1u << 18;
+      c[3] = attrs;
+      x++;
+    }
+    y++;
+  }
+  h[9] = (uint32_t)(pool - (HEADER_WORDS + ncells * CELL_WORDS));
+  ghostty_render_state_clean(rv->rs);
+  return rv->buf;
+}

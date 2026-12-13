@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#16171d" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>Rex</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <aside id="sidebar" aria-label="セッション">
+        <header class="side-head">
+          <span class="brand">Rex</span>
+          <span id="conn" class="conn"></span>
+          <button id="new-session" class="icon-btn" aria-label="新しいセッション" title="新しいセッション">＋</button>
+        </header>
+        <nav id="session-list"></nav>
+        <footer class="side-foot">
+          <div class="setting">
+            <span>文字サイズ</span>
+            <span class="stepper">
+              <button id="font-dec" class="icon-btn" aria-label="小さく">−</button>
+              <span id="font-size">14px</span>
+              <button id="font-inc" class="icon-btn" aria-label="大きく">＋</button>
+            </span>
+          </div>
+          <label class="setting"><span>この画面の大きさに合わせる</span><input id="fit" type="checkbox" /></label>
+          <label class="setting"><span>選んだタブを Mac でも表示する</span><input id="follow-focus" type="checkbox" /></label>
+        </footer>
+      </aside>
+      <div id="scrim"></div>
+      <main id="main">
+        <header id="topbar">
+          <button id="menu-btn" class="icon-btn" aria-label="サイドバー">☰</button>
+          <div id="title">Rex</div>
+          <button id="pane-menu" class="icon-btn" aria-label="ペインのメニュー">⋯</button>
+        </header>
+        <nav id="tabs" hidden></nav>
+        <nav id="panes" hidden></nav>
+        <section id="term-wrap">
+          <div id="term-box"></div>
+          <div id="term-status" hidden></div>
+          <div id="composition" hidden></div>
+        </section>
+        <nav id="keybar"></nav>
+        <textarea id="ime" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="ターミナルへの入力"></textarea>
+      </main>
+    </div>
+    <div id="menu" hidden></div>
+    <div id="dialog" hidden></div>
+    <div id="toast" hidden></div>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
