@@ -177,6 +177,84 @@ export function cellText(words: Uint32Array, text: number): string {
   return s;
 }
 
+export const SOFT_WRAP = 1 << 19;
+
+// A selection in viewport cells, from (startCol, startRow) to (endCol, endRow)
+// inclusive, in reading order.
+export type Selection = { startCol: number; startRow: number; endCol: number; endRow: number };
+
+export type Point = { col: number; row: number };
+
+export function orderSelection(a: Point, b: Point): Selection {
+  const aFirst = a.row < b.row || (a.row === b.row && a.col <= b.col);
+  const [s, e] = aFirst ? [a, b] : [b, a];
+  return { startCol: s.col, startRow: s.row, endCol: e.col, endRow: e.row };
+}
+
+export function isSelected(sel: Selection, col: number, row: number): boolean {
+  if (row < sel.startRow || row > sel.endRow) return false;
+  if (row === sel.startRow && col < sel.startCol) return false;
+  if (row === sel.endRow && col > sel.endCol) return false;
+  return true;
+}
+
+function cellAt(f: Frame, col: number, row: number) {
+  const base = HEADER_WORDS + (row * f.cols + col) * CELL_WORDS;
+  return { text: f.words[base]!, attrs: f.words[base + 3]! };
+}
+
+// The selected text. Rows that soft-wrap join without a newline, and
+// trailing blanks on each line are dropped.
+export function selectionText(f: Frame, sel: Selection): string {
+  let out = "";
+  const lastRow = Math.min(sel.endRow, f.rows - 1);
+  for (let y = Math.max(0, sel.startRow); y <= lastRow; y++) {
+    const from = y === sel.startRow ? sel.startCol : 0;
+    const to = y === sel.endRow ? Math.min(sel.endCol, f.cols - 1) : f.cols - 1;
+    let line = "";
+    for (let x = from; x <= to; x++) {
+      const { text, attrs } = cellAt(f, x, y);
+      const wide = (attrs >> 16) & 3;
+      if (wide === WIDE.spacerTail || wide === WIDE.spacerHead) continue;
+      line += cellText(f.words, text) || " ";
+    }
+    const wraps = (cellAt(f, f.cols - 1, y).attrs & SOFT_WRAP) !== 0 && to === f.cols - 1;
+    if (wraps && y < lastRow) out += line;
+    else out += line.trimEnd() + (y < lastRow ? "\n" : "");
+  }
+  return out;
+}
+
+// The word (run of non-blank, non-separator cells) around a cell, for
+// selecting with a long press. Follows soft wraps, so a wrapped URL is one word.
+export function wordAt(f: Frame, col: number, row: number): Selection {
+  const sep = (x: number, y: number) => {
+    const t = cellText(f.words, cellAt(f, x, y).text);
+    return t === "" || t === " " || /^[\s()[\]{}<>"'`|│]$/.test(t);
+  };
+  const wraps = (y: number) => y >= 0 && y < f.rows && (cellAt(f, f.cols - 1, y).attrs & SOFT_WRAP) !== 0;
+  if (col >= f.cols || row >= f.rows || sep(col, row)) return { startCol: col, startRow: row, endCol: col, endRow: row };
+  let sc = col;
+  let sr = row;
+  for (;;) {
+    if (sc > 0 && !sep(sc - 1, sr)) sc--;
+    else if (sc === 0 && wraps(sr - 1) && !sep(f.cols - 1, sr - 1)) {
+      sr--;
+      sc = f.cols - 1;
+    } else break;
+  }
+  let ec = col;
+  let er = row;
+  for (;;) {
+    if (ec < f.cols - 1 && !sep(ec + 1, er)) ec++;
+    else if (ec === f.cols - 1 && wraps(er) && er + 1 < f.rows && !sep(0, er + 1)) {
+      er++;
+      ec = 0;
+    } else break;
+  }
+  return { startCol: sc, startRow: sr, endCol: ec, endRow: er };
+}
+
 // The screen as plain text, one line per row. Used by tests.
 export function frameToText(f: Frame): string {
   const lines: string[] = [];

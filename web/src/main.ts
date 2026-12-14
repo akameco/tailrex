@@ -2,7 +2,7 @@ import { InputController, type InputSink, type KeySpec } from "./input";
 import { RexControl } from "./rex";
 import { Store, orderedBlocks, windowBlocks, worstStatus, type ProgramStatus, type SessionEntry, type WindowView } from "./store";
 import { TerminalView } from "./terminal-view";
-import { loadVtModule } from "./vt";
+import { loadVtModule, orderSelection, wordAt, type Point, type Selection } from "./vt";
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as T;
 const h = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, any> = {}, ...kids: (Node | string | null | false)[]) => {
@@ -96,6 +96,7 @@ async function drain() {
 
 function enqueue(item: Item) {
   if (!current) return;
+  if (view?.selection) clearSelection();
   if (view && !view.atBottom) view.scrollToBottom();
   queue.push(item);
   drain();
@@ -147,6 +148,7 @@ async function select(sessionId: string, windowId?: string, blockId?: string, op
 }
 
 async function showTerminal() {
+  if (view?.selection) clearSelection();
   view?.dispose();
   view = null;
   const box = $("#term-box");
@@ -645,16 +647,22 @@ async function copyScreen() {
     await navigator.clipboard.writeText(text);
     toast("コピーしました");
   } catch {
-    const root = $("#dialog");
-    const ta = h("textarea", { class: "field copy-area", readonly: true }) as HTMLTextAreaElement;
-    ta.value = text;
-    root.replaceChildren(
-      h("div", { class: "dialog-scrim", onclick: () => (root.hidden = true) }),
-      h("div", { class: "dialog-card" }, h("h2", {}, "画面のテキスト"), ta, h("div", { class: "dialog-actions" }, h("button", { class: "btn btn-primary", onclick: () => (root.hidden = true) }, "閉じる"))),
-    );
-    root.hidden = false;
-    ta.select();
+    showTextDialog("画面のテキスト", text);
   }
+}
+
+// When the clipboard API is unavailable, show the text so that the OS's own
+// selection and copy can take it.
+function showTextDialog(title: string, text: string) {
+  const root = $("#dialog");
+  const ta = h("textarea", { class: "field copy-area", readonly: true }) as HTMLTextAreaElement;
+  ta.value = text;
+  root.replaceChildren(
+    h("div", { class: "dialog-scrim", onclick: () => (root.hidden = true) }),
+    h("div", { class: "dialog-card" }, h("h2", {}, title), ta, h("div", { class: "dialog-actions" }, h("button", { class: "btn btn-primary", onclick: () => (root.hidden = true) }, "閉じる"))),
+  );
+  root.hidden = false;
+  ta.select();
 }
 
 // Settings controls.
@@ -680,29 +688,212 @@ $("#follow-focus").addEventListener("change", (e) => {
 // Touch, mouse, and wheel on the terminal
 
 const box = $("#term-box");
-let touch: { y: number; x: number; moved: boolean; acc: number; t: number } | null = null;
+
+// One gesture at a time:
+//   scroll  a swipe (touch) scrolls
+//   select  after a long press (touch) or a drag (mouse), the finger moves
+//           the selection's far end; `anchor` is the fixed end
+//   handle  dragging one end of an existing selection
+type Gesture = {
+  x: number;
+  y: number;
+  moved: boolean;
+  acc: number;
+  mode: "pending" | "scroll" | "select";
+  anchor: Point | null;
+  mouse: boolean;
+  timer: ReturnType<typeof setTimeout> | null;
+};
+let gesture: Gesture | null = null;
+const LONG_PRESS_MS = 450;
+
+box.addEventListener("contextmenu", (e) => e.preventDefault());
 
 box.addEventListener("pointerdown", (e) => {
-  touch = { x: e.clientX, y: e.clientY, moved: false, acc: 0, t: Date.now() };
+  if (!view) return;
+  if (e.pointerType === "mouse" && e.button !== 0) return;
+  const mouse = e.pointerType === "mouse";
+  const g: Gesture = { x: e.clientX, y: e.clientY, moved: false, acc: 0, mode: "pending", anchor: null, mouse, timer: null };
+  if (!mouse) {
+    g.timer = setTimeout(() => {
+      g.timer = null;
+      if (g.mode !== "pending" || g.moved || !view) return;
+      // Long press: select the word under the finger and keep extending.
+      const cell = view.cellAt(g.x, g.y);
+      const f = view.frame;
+      if (!f) return;
+      const w = wordAt(f, cell.col, cell.row);
+      g.mode = "select";
+      g.anchor = { col: w.startCol, row: w.startRow };
+      setSelection(w);
+      navigator.vibrate?.(12);
+    }, LONG_PRESS_MS);
+  }
+  gesture = g;
+  try {
+    box.setPointerCapture(e.pointerId);
+  } catch {}
 });
+
 box.addEventListener("pointermove", (e) => {
-  if (!touch || !view || e.pointerType === "mouse") return;
-  const dy = e.clientY - touch.y;
-  if (!touch.moved && Math.abs(dy) < 8 && Math.abs(e.clientX - touch.x) < 8) return;
-  touch.moved = true;
-  touch.acc += dy;
-  touch.y = e.clientY;
-  const lines = Math.trunc(touch.acc / view.cellHeight);
+  const g = gesture;
+  if (!g || !view) return;
+  const far = Math.abs(e.clientY - g.y) >= 8 || Math.abs(e.clientX - g.x) >= 8;
+  if (g.mode === "select") {
+    g.moved = true;
+    const cell = view.cellAt(e.clientX, e.clientY - (g.mouse ? 0 : view.cellHeight * 0.6));
+    setSelection(orderSelection(g.anchor!, cell));
+    return;
+  }
+  if (!g.moved && !far) return;
+  g.moved = true;
+  if (g.timer) clearTimeout(g.timer);
+  g.timer = null;
+  if (g.mouse) {
+    // Mouse drag selects from where the button went down.
+    if ((e.buttons & 1) === 0) return;
+    g.mode = "select";
+    g.anchor = view.cellAt(g.x, g.y);
+    setSelection(orderSelection(g.anchor, view.cellAt(e.clientX, e.clientY)));
+    return;
+  }
+  g.mode = "scroll";
+  const dy = e.clientY - g.y;
+  g.acc += dy;
+  g.y = e.clientY;
+  const lines = Math.trunc(g.acc / view.cellHeight);
   if (lines) {
-    touch.acc -= lines * view.cellHeight;
+    g.acc -= lines * view.cellHeight;
     scrollBy(-lines, e.clientX, e.clientY);
   }
 });
+
 box.addEventListener("pointerup", () => {
-  if (touch && !touch.moved) input.focus();
-  touch = null;
+  const g = gesture;
+  gesture = null;
+  if (!g) return;
+  if (g.timer) clearTimeout(g.timer);
+  if (g.mode === "select") {
+    showSelectionBar();
+    return;
+  }
+  if (!g.moved) {
+    if (view?.selection) clearSelection();
+    else input.focus();
+  }
 });
-box.addEventListener("pointercancel", () => (touch = null));
+box.addEventListener("pointercancel", () => {
+  if (gesture?.timer) clearTimeout(gesture.timer);
+  gesture = null;
+});
+
+// Dragging the round handles at either end of a selection.
+for (const which of ["start", "end"] as const) {
+  const el = $(`#sel-${which}`);
+  el.addEventListener("pointerdown", (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    el.setPointerCapture(e.pointerId);
+    $("#sel-bar").hidden = true;
+  });
+  el.addEventListener("pointermove", (e) => {
+    if (!el.hasPointerCapture(e.pointerId) || !view?.selection) return;
+    const s = view.selection;
+    const fixed = which === "start" ? { col: s.endCol, row: s.endRow } : { col: s.startCol, row: s.startRow };
+    // The finger covers the text: aim a little above it.
+    const cell = view.cellAt(e.clientX, e.clientY - view.cellHeight * 1.2);
+    setSelection(orderSelection(fixed, cell));
+  });
+  el.addEventListener("pointerup", (e) => {
+    el.releasePointerCapture(e.pointerId);
+    showSelectionBar();
+  });
+}
+
+function setSelection(sel: Selection | null) {
+  if (!view) return;
+  view.setSelection(sel);
+  placeHandles();
+  if (!sel) $("#sel-bar").hidden = true;
+}
+
+function clearSelection() {
+  setSelection(null);
+}
+
+function placeHandles() {
+  const sel = view?.selection;
+  for (const which of ["start", "end"] as const) {
+    const el = $(`#sel-${which}`);
+    if (!sel || !view) {
+      el.hidden = true;
+      continue;
+    }
+    const r = which === "start" ? view.cellClientRect(sel.startCol, sel.startRow) : view.cellClientRect(sel.endCol, sel.endRow);
+    const x = which === "start" ? r.left : r.left + r.width;
+    el.style.left = `${x}px`;
+    el.style.top = `${r.top + r.height}px`;
+    el.hidden = false;
+  }
+}
+
+function showSelectionBar() {
+  const sel = view?.selection;
+  const bar = $("#sel-bar");
+  if (!sel || !view) {
+    bar.hidden = true;
+    return;
+  }
+  bar.hidden = false;
+  const top = view.cellClientRect(sel.startCol, sel.startRow);
+  const bottom = view.cellClientRect(sel.endCol, sel.endRow);
+  const above = top.top - bar.offsetHeight - 10;
+  const y = above > 60 ? above : bottom.top + bottom.height + 28;
+  const x = Math.min(Math.max(8, top.left), innerWidth - bar.offsetWidth - 8);
+  bar.style.top = `${Math.min(y, innerHeight - bar.offsetHeight - 8)}px`;
+  bar.style.left = `${x}px`;
+}
+
+async function copySelection() {
+  const text = view?.selectedText() ?? "";
+  if (!text) return;
+  clearSelection();
+  try {
+    await navigator.clipboard.writeText(text);
+    toast("コピーしました");
+  } catch {
+    showTextDialog("選択したテキスト", text);
+  }
+}
+
+$("#sel-copy").addEventListener("click", () => copySelection());
+$("#sel-all").addEventListener("click", () => {
+  const f = view?.frame;
+  if (!f) return;
+  setSelection({ startCol: 0, startRow: 0, endCol: f.cols - 1, endRow: f.rows - 1 });
+  showSelectionBar();
+});
+$("#sel-close").addEventListener("click", () => clearSelection());
+for (const id of ["#sel-copy", "#sel-all", "#sel-close"]) $(id).addEventListener("pointerdown", (e) => e.preventDefault());
+
+// Cmd+C (or Ctrl+Shift+C) copies a selection; without one the keys go on
+// to the terminal as usual.
+document.addEventListener(
+  "keydown",
+  (e) => {
+    const copyKey = (e.metaKey && !e.ctrlKey && e.key.toLowerCase() === "c") || (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "c");
+    if (copyKey && view?.selection) {
+      e.preventDefault();
+      e.stopPropagation();
+      copySelection();
+    } else if (e.key === "Escape" && view?.selection) {
+      e.preventDefault();
+      e.stopPropagation();
+      clearSelection();
+    }
+  },
+  { capture: true },
+);
 let wheelAcc = 0;
 box.addEventListener(
   "wheel",
@@ -732,6 +923,8 @@ function scrollBy(lines: number, clientX: number, clientY: number) {
     const key = lines < 0 ? "arrow_up" : "arrow_down";
     for (let i = 0; i < Math.min(10, Math.abs(lines)); i++) sink.key({ key, mods: "", text: "", unshifted_codepoint: 0 });
   } else {
+    // The selection is in screen cells, so it no longer matches the text.
+    if (view.selection) clearSelection();
     view.scrollLines(lines);
   }
 }

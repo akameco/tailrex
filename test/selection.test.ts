@@ -1,0 +1,39 @@
+import { expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { VtTerminal, loadVtModule, orderSelection, selectionText, wordAt } from "../web/src/vt";
+
+const wasmPath = join(import.meta.dir, "../vt/zig-out/bin/rexvt.wasm");
+
+async function term(cols: number, rows: number, text: string) {
+  const mod = await loadVtModule(async () => (await Bun.file(wasmPath).arrayBuffer()) as ArrayBuffer);
+  const vt = await VtTerminal.create(mod);
+  vt.initBlank(cols, rows);
+  vt.write(new TextEncoder().encode(text));
+  return vt.render()!;
+}
+
+test.skipIf(!existsSync(wasmPath))("joins soft-wrapped rows and keeps hard newlines", async () => {
+  // 10 columns: the URL wraps onto the next row; "next" is a new line.
+  const f = await term(10, 4, "https://example.com/abc\r\nnext");
+  const all = selectionText(f, { startCol: 0, startRow: 0, endCol: 9, endRow: 3 });
+  expect(all).toBe("https://example.com/abc\nnext");
+});
+
+test.skipIf(!existsSync(wasmPath))("selects part of a line, wide characters once", async () => {
+  const f = await term(20, 2, "abc 日本語 xyz");
+  // 日本語 takes columns 4-9 (two cells each).
+  expect(selectionText(f, orderSelection({ col: 9, row: 0 }, { col: 4, row: 0 }))).toBe("日本語");
+});
+
+test.skipIf(!existsSync(wasmPath))("wordAt follows a URL across soft wraps", async () => {
+  const f = await term(10, 4, "go https://example.com/abc now");
+  // Press on the second row, inside the URL.
+  expect(selectionText(f, wordAt(f, 3, 1))).toBe("https://example.com/abc");
+});
+
+test.skipIf(!existsSync(wasmPath))("wordAt picks the run of non-blank cells", async () => {
+  const f = await term(30, 2, "cd ~/dev/rex-web && ls");
+  const w = wordAt(f, 6, 0);
+  expect(selectionText(f, w)).toBe("~/dev/rex-web");
+});

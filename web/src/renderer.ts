@@ -1,7 +1,7 @@
 // Draws a Frame from vt.ts onto a canvas, one cell at a time, redrawing only
 // the rows that changed.
 
-import { ATTR, CELL_WORDS, HAS_COLOR, HEADER_WORDS, WIDE, cellText, type Frame } from "./vt";
+import { ATTR, CELL_WORDS, HAS_COLOR, HEADER_WORDS, WIDE, cellText, type Frame, type Selection } from "./vt";
 
 const FONT_FAMILY =
   '"JetBrains Mono", "SF Mono", ui-monospace, Menlo, "Roboto Mono", "Noto Sans Mono", "Noto Sans Mono CJK JP", "Hiragino Sans", monospace';
@@ -111,7 +111,8 @@ export class Renderer {
     ctx.setTransform(k, 0, 0, k, 0, 0);
     ctx.textBaseline = "alphabetic";
 
-    const prev = this.prev && this.prev.cols === f.cols && this.prev.rows === f.rows ? this.prev : null;
+    // With a selection, redraw everything so the highlight stays whole.
+    const prev = !this.selection && this.prev && this.prev.cols === f.cols && this.prev.rows === f.rows ? this.prev : null;
     const rowWords = f.cols * CELL_WORDS;
     const curRow = (p: Frame | null) => (p && p.cursor.visible ? p.cursor.y : -1);
 
@@ -130,7 +131,28 @@ export class Renderer {
       this.drawRow(f, y);
     }
     this.drawCursor(f);
+    if (this.selection) this.drawSelection(f, this.selection);
     this.prev = f;
+  }
+
+  selection: Selection | null = null;
+
+  private drawSelection(f: Frame, sel: Selection) {
+    const ctx = this.ctx;
+    const { cellW, cellH } = this;
+    ctx.fillStyle = "rgba(122,162,247,0.38)";
+    for (let y = Math.max(0, sel.startRow); y <= Math.min(sel.endRow, f.rows - 1); y++) {
+      const from = y === sel.startRow ? sel.startCol : 0;
+      const to = y === sel.endRow ? Math.min(sel.endCol, f.cols - 1) : f.cols - 1;
+      if (to < from) continue;
+      ctx.fillRect(from * cellW, y * cellH, (to - from + 1) * cellW, cellH);
+    }
+  }
+
+  // Where a cell is on screen, in CSS pixels relative to the canvas.
+  cellRect(col: number, row: number) {
+    const s = this.scale;
+    return { x: col * this.cellW * s, y: row * this.cellH * s, w: this.cellW * s, h: this.cellH * s };
   }
 
   private drawRow(f: Frame, y: number) {

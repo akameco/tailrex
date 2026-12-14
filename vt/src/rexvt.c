@@ -212,6 +212,14 @@ EXPORT uint32_t *rv_render(RV *rv) {
       c[3] = attrs;
       x++;
     }
+    // Bit 19 on the row's last cell: the row soft-wraps into the next one.
+    GhosttyRow row = 0;
+    bool wrap = false;
+    if (cols > 0 &&
+        ghostty_render_state_row_get(rv->rows, GHOSTTY_RENDER_STATE_ROW_DATA_RAW, &row) == GHOSTTY_SUCCESS &&
+        ghostty_row_get(row, GHOSTTY_ROW_DATA_WRAP, &wrap) == GHOSTTY_SUCCESS && wrap) {
+      rv->buf[HEADER_WORDS + (y * cols + cols - 1) * CELL_WORDS + 3] |= 1u << 19;
+    }
     y++;
   }
   h[9] = (uint32_t)(pool - (HEADER_WORDS + ncells * CELL_WORDS));

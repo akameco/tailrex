@@ -4,7 +4,7 @@
 import type { RexControl, RexMessage } from "./rex";
 import { Renderer } from "./renderer";
 import { TermStream } from "./termstream";
-import { VtTerminal, type Frame } from "./vt";
+import { VtTerminal, selectionText, type Frame, type Selection } from "./vt";
 
 export type TerminalViewOptions = {
   rex: RexControl;
@@ -61,7 +61,40 @@ export class TerminalView {
 
   cellAt(clientX: number, clientY: number) {
     const r = this.canvas.getBoundingClientRect();
-    return this.renderer.cellAt(clientX - r.left, clientY - r.top);
+    const c = this.renderer.cellAt(clientX - r.left, clientY - r.top);
+    const f = this.lastFrame;
+    if (f) {
+      c.col = Math.min(c.col, f.cols - 1);
+      c.row = Math.min(c.row, f.rows - 1);
+    }
+    return c;
+  }
+
+  // A cell's box in client (viewport) pixels.
+  cellClientRect(col: number, row: number) {
+    const r = this.canvas.getBoundingClientRect();
+    const c = this.renderer.cellRect(col, row);
+    return { left: r.left + c.x, top: r.top + c.y, width: c.w, height: c.h };
+  }
+
+  get frame(): Frame | null {
+    return this.lastFrame;
+  }
+
+  get selection(): Selection | null {
+    return this.renderer.selection;
+  }
+
+  setSelection(sel: Selection | null) {
+    this.renderer.selection = sel;
+    this.renderer.invalidate();
+    this.schedule();
+  }
+
+  selectedText(): string {
+    const f = this.lastFrame;
+    const sel = this.renderer.selection;
+    return f && sel ? selectionText(f, sel) : "";
   }
 
   set focused(v: boolean) {
