@@ -825,7 +825,9 @@ box.addEventListener("pointerup", () => {
   }
   if (!g.moved) {
     if (view?.selection) clearSelection();
-    else input.focus();
+    // On touch, only the ⌨ key opens the soft keyboard; a mouse click
+    // focuses so a hardware keyboard can type.
+    else if (g.mouse) input.focus();
   }
 });
 box.addEventListener("pointercancel", () => {
