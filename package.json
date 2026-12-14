@@ -14,6 +14,10 @@
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",
+    "@types/web-push": "^3.6.4",
     "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "web-push": "^4.0.0"
   }
 }

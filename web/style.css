@@ -661,3 +661,7 @@ button {
   -webkit-user-select: text;
   -webkit-touch-callout: default;
 }
+
+.setting[hidden] {
+  display: none;
+}

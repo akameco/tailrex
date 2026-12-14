@@ -48,6 +48,16 @@ let view: TerminalView | null = null;
 const expanded = new Set<string>(JSON.parse(localStorage.getItem("rex-web.expanded") ?? "[]"));
 let termStatus = "";
 
+// Opened from a notification: start on the pane it is about.
+{
+  const q = new URLSearchParams(location.search);
+  const sid = q.get("s");
+  if (sid) {
+    localStorage.setItem("rex-web.current", JSON.stringify({ sessionId: sid, windowId: q.get("w") ?? "", blockId: q.get("b") ?? "" }));
+    history.replaceState(null, "", location.pathname);
+  }
+}
+
 function saveCurrent() {
   if (current) localStorage.setItem("rex-web.current", JSON.stringify(current));
   localStorage.setItem("rex-web.expanded", JSON.stringify([...expanded]));
@@ -1032,7 +1042,78 @@ if (window.visualViewport) {
 
 if ("serviceWorker" in navigator && location.protocol === "https:") {
   navigator.serviceWorker.register("./sw.js").catch(() => {});
+  // A notification was tapped while the app was open.
+  navigator.serviceWorker.addEventListener("message", (e) => {
+    const d = e.data;
+    if (d?.type === "open" && typeof d.sessionId === "string") select(d.sessionId, d.windowId, d.blockId, { focusServer: true });
+  });
 }
+
+// ---------------------------------------------------------------------------
+// Notifications when a program waits for input (Web Push via the rex-web server)
+
+const pushSupported = "serviceWorker" in navigator && "PushManager" in window && location.protocol === "https:";
+
+async function pushSubscription(): Promise<PushSubscription | null> {
+  if (!pushSupported) return null;
+  const reg = await navigator.serviceWorker.ready;
+  return reg.pushManager.getSubscription();
+}
+
+function postJson(path: string, body: unknown) {
+  return fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => {
+    if (!r.ok) throw new Error(`${r.status}`);
+  });
+}
+
+function base64UrlBytes(s: string): Uint8Array<ArrayBuffer> {
+  const b = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (s.length % 4)) % 4));
+  const out = new Uint8Array(b.length);
+  for (let i = 0; i < b.length; i++) out[i] = b.charCodeAt(i);
+  return out;
+}
+
+async function setNotify(on: boolean) {
+  const box = $<HTMLInputElement>("#notify");
+  try {
+    if (on) {
+      if ((await Notification.requestPermission()) !== "granted") {
+        toast("通知が許可されていません。ブラウザの設定で許可してください");
+        box.checked = false;
+        return;
+      }
+      const reg = await navigator.serviceWorker.ready;
+      const { publicKey } = await fetch("/api/push/key").then((r) => r.json());
+      const sub =
+        (await reg.pushManager.getSubscription()) ??
+        (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64UrlBytes(publicKey) }));
+      await postJson("/api/push/subscribe", sub.toJSON());
+      await postJson("/api/push/test", { endpoint: sub.endpoint });
+      toast("通知をオンにしました");
+    } else {
+      const sub = await pushSubscription();
+      if (sub) {
+        await postJson("/api/push/unsubscribe", { endpoint: sub.endpoint }).catch(() => {});
+        await sub.unsubscribe();
+      }
+      toast("通知をオフにしました");
+    }
+  } catch (err) {
+    toast(`通知の設定に失敗しました: ${String(err)}`);
+  }
+  await renderNotify();
+}
+
+async function renderNotify() {
+  const row = $("#notify-row");
+  row.hidden = !pushSupported;
+  if (!pushSupported) return;
+  const sub = await pushSubscription().catch(() => null);
+  $<HTMLInputElement>("#notify").checked = !!sub && Notification.permission === "granted";
+}
+
+$<HTMLInputElement>("#notify").addEventListener("change", (e) => setNotify((e.target as HTMLInputElement).checked));
+renderNotify();
 
 renderKeybar();
 render();

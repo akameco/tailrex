@@ -10,13 +10,16 @@
 
 import type { ServerWebSocket } from "bun";
 import { join, normalize } from "node:path";
+import { startNotifier } from "./notify";
 import { rexSocketPath, rexSocketUrl } from "./rexsocket";
 
 const root = join(import.meta.dir, "..");
 const dist = join(root, "dist");
 const port = Number(process.env.REX_WEB_PORT ?? 7298);
 const host = process.env.REX_WEB_HOST ?? "127.0.0.1";
-const upstream = rexSocketUrl(rexSocketPath(), join(root, ".rex-web"));
+const stateDir = join(root, ".rex-web");
+const upstream = rexSocketUrl(rexSocketPath(), stateDir);
+const notifier = await startNotifier({ stateDir, controlUrl: upstream("/api/control") });
 
 const allowedLogins = new Set(
   (process.env.REX_WEB_ALLOWED_LOGINS ?? (await tailscaleSelfLogin()) ?? "")
@@ -95,6 +98,20 @@ const server = Bun.serve<WsData>({
     }
 
     if (url.pathname === "/api/whoami") return Response.json({ who: auth.who });
+
+    if (url.pathname === "/api/push/key") return Response.json({ publicKey: notifier.publicKey });
+    if (url.pathname.startsWith("/api/push/") && req.method === "POST") {
+      // A cross-site page can POST without CORS; require our own Origin.
+      if (!sameOrigin(req)) return new Response("forbidden: bad origin\n", { status: 403 });
+      const body: any = await req.json().catch(() => null);
+      const endpoint = typeof body?.endpoint === "string" ? body.endpoint : "";
+      if (!endpoint.startsWith("https://")) return new Response("bad subscription\n", { status: 400 });
+      if (url.pathname === "/api/push/subscribe") await notifier.subscribe(body);
+      else if (url.pathname === "/api/push/unsubscribe") await notifier.unsubscribe(endpoint);
+      else if (url.pathname === "/api/push/test") await notifier.test(endpoint);
+      else return new Response("not found\n", { status: 404 });
+      return Response.json({ ok: true });
+    }
 
     let path = normalize(decodeURIComponent(url.pathname));
     if (path.endsWith("/")) path += "index.html";

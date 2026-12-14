@@ -57,3 +57,15 @@ test("charToKey finds the US-layout key for a character", () => {
   expect(charToKey("[")).toBe("bracket_left");
   expect(charToKey("あ")).toBeNull();
 });
+
+import { trigger } from "../server/notify";
+
+test("notify when a program starts waiting for the user", () => {
+  const st = (status: string) => ({ status });
+  expect(trigger(st("working"), st("blocked"))).toBe("blocked");
+  expect(trigger(undefined, st("blocked"))).toBe("blocked");
+  expect(trigger(st("blocked"), st("blocked"))).toBeNull();
+  expect(trigger(st("working"), st("done"))).toBe("done");
+  expect(trigger(undefined, st("done"))).toBeNull();
+  expect(trigger(st("done"), st("working"))).toBeNull();
+});

@@ -43,6 +43,16 @@ bun scripts/launchd.ts uninstall
 tailscale serve --https=7443 off
 ```
 
+## 入力待ちの通知
+
+サイドバー下の「入力待ちを通知する」をオンにすると、その端末に Web Push で通知が届く（オンにした直後にテスト通知が 1 件届く）。
+
+- 通知するのは、ターミナルのプログラム（Claude Code など）が OSC 7501 で `blocked` を報告したときと、`working` から `done` に変わったとき。2 秒以内に作業に戻ったら送らない
+- Mac のキーボードかマウスが直近 60 秒以内に使われていたら送らない（`REX_WEB_PUSH_MAC_IDLE_SECS` で変えられる）。アプリを画面に出しているときも表示しない
+- 通知をタップすると、そのペインを開く
+- 通知は Google などのプッシュサービスを経由する。本文は端末の鍵で暗号化されていて、プッシュサービスには読めない
+- 署名用の鍵（VAPID）は初回に作って `.rex-web/vapid.json` に置く。`REX_WEB_VAPID_PUBLIC_KEY` と `REX_WEB_VAPID_PRIVATE_KEY` があればそちらを使う。購読は `.rex-web/push-subscriptions.json` に保存する
+
 ## 開発
 
 ```sh
@@ -59,6 +69,7 @@ bun run typecheck
 - `web/src/input.ts`: キーボード・IME・補助キー
 - `web/src/store.ts`: セッション・タブ・状態の同期
 - `web/src/main.ts`: 画面
+- `server/notify.ts`: 入力待ちを見張って Web Push を送る
 
 Rex の API 仕様は、Rex サーバーの `/llms.txt` にある。
 
