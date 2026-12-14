@@ -619,3 +619,45 @@ button {
   color: var(--accent);
   font-weight: 600;
 }
+
+/* Text view: the terminal's text with the OS's own selection */
+#textview {
+  position: fixed;
+  inset: 0;
+  height: var(--vvh, 100dvh);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  background: #0b0d12;
+}
+#textview[hidden] {
+  display: none;
+}
+.textview-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  padding-top: max(8px, env(safe-area-inset-top));
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+.textview-hint {
+  flex: 1;
+  color: var(--muted, #8a93a6);
+  font-size: 13px;
+}
+#textview-body {
+  flex: 1;
+  margin: 0;
+  padding: 10px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, "SF Mono", Menlo, "Noto Sans Mono CJK JP", monospace;
+  line-height: 1.4;
+  color: #d6dbe5;
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-touch-callout: default;
+}

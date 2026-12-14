@@ -633,6 +633,7 @@ $("#pane-menu").addEventListener("click", (e) =>
   menu(e.currentTarget as HTMLElement, [
     { label: "右に分割", run: () => splitPane("horizontal") },
     { label: "下に分割", run: () => splitPane("vertical") },
+    { label: "テキストを選択…", run: () => openTextView() },
     { label: "画面のテキストをコピー", run: () => copyScreen() },
     { label: "画面をクリア", run: () => current && rex.call("block.method", { session_id: current.sessionId, block_id: current.blockId, method: "clear", args: {} }) },
     null,
@@ -652,6 +653,51 @@ async function copyScreen() {
     showTextDialog("画面のテキスト", text);
   }
 }
+
+// The screen and scrollback as selectable text, scrolled to the bottom.
+// Selection and copy use the OS's own handles and menu.
+async function openTextView() {
+  const c = current;
+  if (!c) return;
+  const root = $("#textview");
+  const pre = $("#textview-body");
+  pre.textContent = "読み込み中…";
+  pre.style.fontSize = `${settings.fontSize}px`;
+  root.hidden = false;
+  ime.blur();
+  try {
+    const res = await rex.call("block.method", {
+      session_id: c.sessionId,
+      block_id: c.blockId,
+      method: "format",
+      args: { format: "text", trim: true, unwrap: true, max_bytes: 900_000 },
+    });
+    const text = String(res.content ?? "").replace(/\n+$/, "");
+    pre.textContent = res.id ? `…（古い部分は省略）\n${text.slice(text.indexOf("\n") + 1)}` : text;
+  } catch (err) {
+    pre.textContent = `読み込めませんでした: ${String(err)}`;
+  }
+  pre.scrollTop = pre.scrollHeight;
+}
+
+function closeTextView() {
+  getSelection()?.removeAllRanges();
+  $("#textview").hidden = true;
+}
+
+$("#textview-close").addEventListener("click", () => closeTextView());
+$("#textview-copy").addEventListener("click", async () => {
+  const sel = getSelection()?.toString() ?? "";
+  const text = sel || $("#textview-body").textContent || "";
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(sel ? "選択部分をコピーしました" : "すべてコピーしました");
+  } catch {
+    toast("コピーできませんでした");
+  }
+});
+// Keep the text selection when tapping the buttons.
+for (const id of ["#textview-copy", "#textview-close"]) $(id).addEventListener("pointerdown", (e) => e.preventDefault());
 
 // When the clipboard API is unavailable, show the text so that the OS's own
 // selection and copy can take it.
@@ -720,15 +766,11 @@ box.addEventListener("pointerdown", (e) => {
     g.timer = setTimeout(() => {
       g.timer = null;
       if (g.mode !== "pending" || g.moved || !view) return;
-      // Long press: select the word under the finger and keep extending.
-      const cell = view.cellAt(g.x, g.y);
-      const f = view.frame;
-      if (!f) return;
-      const w = wordAt(f, cell.col, cell.row);
-      g.mode = "select";
-      g.anchor = { col: w.startCol, row: w.startRow };
-      setSelection(w);
+      // Long press: open the text as a page of plain text, where the OS's own
+      // selection handles and copy menu work.
+      g.mode = "scroll";
       navigator.vibrate?.(12);
+      openTextView();
     }, LONG_PRESS_MS);
   }
   gesture = g;
@@ -890,6 +932,10 @@ document.addEventListener(
       e.preventDefault();
       e.stopPropagation();
       copySelection();
+    } else if (e.key === "Escape" && !$("#textview").hidden) {
+      e.preventDefault();
+      e.stopPropagation();
+      closeTextView();
     } else if (e.key === "Escape" && view?.selection) {
       e.preventDefault();
       e.stopPropagation();
