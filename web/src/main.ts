@@ -835,11 +835,29 @@ box.addEventListener("pointerup", () => {
   }
   if (!g.moved) {
     if (view?.selection) clearSelection();
-    // On touch, only the ⌨ key opens the soft keyboard; a mouse click
-    // focuses so a hardware keyboard can type.
-    else if (g.mouse) input.focus();
+    else {
+      // A program that reads the mouse (Claude Code, vim, less) gets the
+      // tap or click, so its buttons such as "Jump to bottom" work.
+      sendClick(g.x, g.y);
+      // On touch, only the ⌨ key opens the soft keyboard; a mouse click
+      // focuses so a hardware keyboard can type.
+      if (g.mouse) input.focus();
+    }
   }
 });
+
+function sendClick(clientX: number, clientY: number) {
+  if (!view || !current) return;
+  const m = view.modes();
+  if (!m.mouse) return;
+  const { col, row } = view.cellAt(clientX, clientY);
+  if (m.sgr) {
+    sink.text(`\x1b[<0;${col + 1};${row + 1}M\x1b[<0;${col + 1};${row + 1}m`);
+  } else if (col < 223 && row < 223) {
+    const c = (n: number) => String.fromCharCode(32 + n);
+    sink.text(`\x1b[M${c(0)}${c(col + 1)}${c(row + 1)}\x1b[M${c(3)}${c(col + 1)}${c(row + 1)}`);
+  }
+}
 box.addEventListener("pointercancel", () => {
   if (gesture?.timer) clearTimeout(gesture.timer);
   gesture = null;
