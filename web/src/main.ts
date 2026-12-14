@@ -534,6 +534,7 @@ function renderStatus() {
 }
 
 const KEYS: { label: string; key?: string; mod?: "ctrl" | "alt" | "shift"; text?: string; act?: string; wide?: boolean }[] = [
+  { label: "⌨", act: "keyboard" },
   { label: "Esc", key: "escape" },
   { label: "Tab", key: "tab" },
   { label: "Ctrl", mod: "ctrl" },
@@ -553,7 +554,6 @@ const KEYS: { label: string; key?: string; mod?: "ctrl" | "alt" | "shift"; text?
   { label: "PgUp", key: "page_up" },
   { label: "PgDn", key: "page_down" },
   { label: "貼付", act: "paste", wide: true },
-  { label: "⌨", act: "keyboard" },
 ];
 
 function renderKeybar() {
