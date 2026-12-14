@@ -575,7 +575,9 @@ function renderKeybar() {
             else if (k.text) input.typeText(k.text);
             else if (k.act === "ctrl-c") sink.key({ key: "key_c", mods: "ctrl", text: "", unshifted_codepoint: 99 });
             else if (k.act === "keyboard") {
-              if (document.activeElement === ime) ime.blur();
+              // Go by whether the keyboard is on screen, not by focus: the
+              // back button hides it and leaves the textarea focused.
+              if (keyboardVisible()) ime.blur();
               else input.focus();
             } else if (k.act === "paste") {
               try {
@@ -738,7 +740,9 @@ box.addEventListener("pointerdown", (e) => {
 box.addEventListener("pointermove", (e) => {
   const g = gesture;
   if (!g || !view) return;
-  const far = Math.abs(e.clientY - g.y) >= 8 || Math.abs(e.clientX - g.x) >= 8;
+  // A finger wobbles more than a mouse: allow more before a tap becomes a swipe.
+  const slop = g.mouse ? 4 : 14;
+  const far = Math.abs(e.clientY - g.y) >= slop || Math.abs(e.clientX - g.x) >= slop;
   if (g.mode === "select") {
     g.moved = true;
     const cell = view.cellAt(e.clientX, e.clientY - (g.mouse ? 0 : view.cellHeight * 0.6));
@@ -955,9 +959,21 @@ document.addEventListener("visibilitychange", () => {
 addEventListener("online", () => rex.poke());
 
 // Keep the layout above the soft keyboard on mobile.
+// The tallest the viewport has been at this width: the height without a
+// soft keyboard.
+let fullHeight = { width: 0, height: 0 };
+function keyboardVisible(): boolean {
+  if (document.activeElement !== ime) return false;
+  const vv = window.visualViewport;
+  if (!vv || !matchMedia("(pointer: coarse)").matches) return true;
+  return vv.height < fullHeight.height - 120;
+}
+
 if (window.visualViewport) {
   const vv = window.visualViewport;
   const fit = () => {
+    if (vv.width !== fullHeight.width) fullHeight = { width: vv.width, height: vv.height };
+    else fullHeight.height = Math.max(fullHeight.height, vv.height);
     document.documentElement.style.setProperty("--vvh", `${vv.height}px`);
     window.scrollTo(0, 0);
   };

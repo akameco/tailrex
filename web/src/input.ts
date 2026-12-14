@@ -147,7 +147,10 @@ export class InputController {
     this.ta.setSelectionRange(1, 1);
   }
 
+  // Show the soft keyboard. After Android's back button hides the keyboard,
+  // the textarea keeps focus and focus() alone does nothing, so blur first.
   focus() {
+    if (document.activeElement === this.ta) this.ta.blur();
     this.reset();
     this.ta.focus({ preventScroll: true });
   }
