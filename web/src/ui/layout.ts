@@ -1,21 +1,51 @@
+import { MobileNavStack, type NavView } from "../core/nav-stack";
 import { $ } from "../dom";
 
 const narrowScreen = matchMedia("(max-width: 900px)");
 const touchScreen = matchMedia("(pointer: coarse)");
 const KEYBOARD_MIN_PX = 120;
+const isEmbedded = window.top !== window;
+
+function applySidebarState(open: boolean) {
+  $("#app").classList.toggle("sidebar-open", open);
+  if (narrowScreen.matches) {
+    $("#sidebar").inert = !open;
+    $("#main").inert = open;
+  } else {
+    $("#sidebar").inert = false;
+    $("#main").inert = false;
+  }
+}
+
+const navStack = new MobileNavStack(
+  isEmbedded ? null : history,
+  () => narrowScreen.matches,
+  (view: NavView) => applySidebarState(view === "list"),
+);
 
 export function toggleSidebar(open = !$("#app").classList.contains("sidebar-open")) {
-  $("#app").classList.toggle("sidebar-open", open);
+  if (narrowScreen.matches) {
+    if (open) navStack.openList();
+    else navStack.openTerminal();
+    return;
+  }
+  applySidebarState(open);
 }
 
 export function closeSidebarOnMobile() {
-  if (narrowScreen.matches) toggleSidebar(false);
+  if (narrowScreen.matches) navStack.openTerminal();
 }
 
 export function setUpSidebar() {
   $("#app").addEventListener("command", (e) => (e as CommandEvent).command === "--toggle-sidebar" && toggleSidebar());
-  $("#scrim").addEventListener("click", () => toggleSidebar(false));
-  if (!narrowScreen.matches) toggleSidebar(true);
+  $("#scrim").addEventListener("click", () => closeSidebarOnMobile());
+  addEventListener("popstate", () => navStack.handlePopState());
+  narrowScreen.addEventListener("change", () => {
+    if (narrowScreen.matches) navStack.syncInitial($("#app").classList.contains("sidebar-open") ? "list" : "terminal");
+    else applySidebarState(true);
+  });
+  if (narrowScreen.matches) navStack.syncInitial("terminal");
+  else applySidebarState(true);
 }
 
 let heightWithoutKeyboard = { width: 0, height: 0 };

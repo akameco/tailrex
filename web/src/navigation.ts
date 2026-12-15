@@ -29,7 +29,7 @@ export function startFromNotificationLink() {
   const sessionId = query.get("s");
   if (!sessionId) return;
   writeJson("current", { sessionId, windowId: query.get("w") ?? "", blockId: query.get("b") ?? "" });
-  history.replaceState(null, "", location.pathname);
+  history.replaceState(history.state, "", location.pathname);
 }
 
 const pickWindow = (view: SessionView, windowId?: string) =>

@@ -1,4 +1,5 @@
 import { app, rex, store } from "../app";
+import { filterListedPanes } from "../core/sidebar-filter";
 import { groupByStatus, timeAgo, type ListedPane, type ListedStatus } from "../core/status-list";
 import { $, cx, h } from "../dom";
 import { t } from "../i18n";
@@ -50,15 +51,22 @@ function paneRow(pane: ListedPane, now: number) {
   );
 }
 
-export function renderStatusList() {
+export function renderStatusList(query = "") {
   const now = Date.now();
-  const groups = groupByStatus(listedPanes()).map(({ status, panes }) =>
-    h("section", { className: cx("status-group", `status-group-${status}`) }, h("h3", {}, GROUP_TITLE[status]), ...panes.map((pane) => paneRow(pane, now))),
+  const filtered = filterListedPanes(listedPanes(), query);
+  const groups = groupByStatus(filtered).map(({ status, panes }) =>
+    h(
+      "section",
+      { className: cx("status-group", `status-group-${status}`) },
+      h("h3", {}, GROUP_TITLE[status]),
+      h("div", { className: "status-card" }, ...panes.map((pane) => paneRow(pane, now))),
+    ),
   );
-  const empty = h(
-    "div",
-    { className: "empty-list" },
-    rex.state === "open" ? t("状態を知らせているプログラムはありません", "No program is reporting its status") : t("接続中…", "Connecting…"),
-  );
+  const emptyText = query.trim()
+    ? t("一致するペインがありません", "No matching panes")
+    : rex.state === "open"
+      ? t("状態を知らせているプログラムはありません", "No program is reporting its status")
+      : t("接続中…", "Connecting…");
+  const empty = h("div", { className: "empty-list" }, emptyText);
   $("#session-list").replaceChildren(...(groups.length ? groups : [empty]));
 }

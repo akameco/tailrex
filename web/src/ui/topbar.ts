@@ -9,9 +9,15 @@ import { blockName, statusDot, statusOf, windowName, windowStatus } from "./stat
 import { copyScreen, openTextView } from "./textview";
 
 function renderTitle(session: SessionEntry | undefined, window: WindowView | undefined, windowIndex: number) {
+  const sessionName = session?.label ?? "Rex";
+  if (!window) {
+    $("#title").replaceChildren(h("span", { className: "title-primary" }, sessionName));
+    return;
+  }
   $("#title").replaceChildren(
-    h("span", { className: "title-session" }, session?.label ?? "Rex"),
-    ...(window ? [h("span", { className: "title-sep" }, " / "), h("span", { className: "title-window" }, windowName(window, windowIndex))] : []),
+    h("span", { className: "title-primary" }, windowName(window, windowIndex)),
+    h("span", { className: "title-sep" }, " / "),
+    h("span", { className: "title-secondary" }, sessionName),
   );
 }
 
@@ -55,6 +61,50 @@ function renderPanes(session: SessionEntry | undefined, window: WindowView | und
   );
 }
 
+let renderedSwitcherKey = "";
+
+function renderPaneSwitcher(session: SessionEntry | undefined, window: WindowView | undefined) {
+  const switcher = $("#pane-switcher");
+  const blocks = window ? orderedBlocks(window) : [];
+  switcher.hidden = !session || !window || blocks.length < 2;
+  if (!session || !window || switcher.hidden) {
+    renderedSwitcherKey = "";
+    return;
+  }
+  const buttonsHost = $("#pane-pill-buttons");
+  const key = `${session.session_id}:${window.window_id}:${blocks.map((b) => b.block_id).join(",")}`;
+  if (key !== renderedSwitcherKey) {
+    renderedSwitcherKey = key;
+    buttonsHost.replaceChildren(
+      ...blocks.map((block, i) =>
+        h(
+          "button",
+          {
+            className: "pane-pill-btn",
+            "aria-label": `${i + 1}: ${blockName(block.block_id, block.label)}`,
+            title: `${i + 1}: ${blockName(block.block_id, block.label)}`,
+            onclick: () => select(session.session_id, window.window_id, block.block_id, { focusOnMac: true }),
+          },
+          statusDot(statusOf(block.block_id)),
+          h("span", { className: "pane-pill-index" }, String(i + 1)),
+        ),
+      ),
+    );
+  } else {
+    for (const [i, block] of blocks.entries()) {
+      const btn = buttonsHost.children[i] as HTMLButtonElement | undefined;
+      if (!btn) continue;
+      const label = `${i + 1}: ${blockName(block.block_id, block.label)}`;
+      btn.ariaLabel = label;
+      btn.title = label;
+      btn.firstElementChild?.replaceWith(statusDot(statusOf(block.block_id)));
+    }
+  }
+  const activeIndex = Math.max(0, blocks.findIndex((b) => b.block_id === app.current?.blockId));
+  for (const [i, btn] of [...buttonsHost.children].entries()) btn.classList.toggle("current", i === activeIndex);
+  $("#pane-pill-indicator").style.transform = `translateX(${activeIndex * 36}px)`;
+}
+
 export function renderTopbar() {
   const session = app.current ? store.session(app.current.sessionId) : undefined;
   const windows = session?.view?.windows ?? [];
@@ -63,6 +113,7 @@ export function renderTopbar() {
   renderTitle(session, window, windowIndex);
   renderTabs(session);
   renderPanes(session, window);
+  renderPaneSwitcher(session, window);
 }
 
 const CONNECTION_TITLE = { open: t("接続中", "Connected"), connecting: t("接続しています", "Connecting"), closed: t("切断", "Disconnected") };
@@ -95,6 +146,7 @@ export function renderStatus() {
 }
 
 export function setUpPaneMenu() {
+  $("#pane-add-btn").addEventListener("click", () => void splitPane("horizontal"));
   $("#pane-menu").addEventListener("click", (e) =>
     menu(e.currentTarget as HTMLElement, [
       { label: t("右に分割", "Split right"), run: () => splitPane("horizontal") },
