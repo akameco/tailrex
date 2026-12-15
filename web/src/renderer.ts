@@ -28,6 +28,8 @@ export class Renderer {
   private prev: Frame | null = null;
   private scale = 1;
   focused = false;
+  // The reflowed view's cursor isn't where typing goes, so don't show it.
+  hideCursor = false;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -130,7 +132,7 @@ export class Renderer {
       }
       this.drawRow(f, y);
     }
-    this.drawCursor(f);
+    if (!this.hideCursor) this.drawCursor(f);
     if (this.selection) this.drawSelection(f, this.selection);
     this.prev = f;
   }

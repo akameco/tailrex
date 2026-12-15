@@ -28,11 +28,13 @@ const settings = {
   fontSize: Number(localStorage.getItem("rex-web.fontSize") ?? (matchMedia("(max-width: 700px)").matches ? 12 : 14)),
   fit: localStorage.getItem("rex-web.fit") !== "0",
   followFocus: localStorage.getItem("rex-web.followFocus") !== "0",
+  reflow: localStorage.getItem("rex-web.reflow") === "1",
 };
 function saveSettings() {
   localStorage.setItem("rex-web.fontSize", String(settings.fontSize));
   localStorage.setItem("rex-web.fit", settings.fit ? "1" : "0");
   localStorage.setItem("rex-web.followFocus", settings.followFocus ? "1" : "0");
+  localStorage.setItem("rex-web.reflow", settings.reflow ? "1" : "0");
 }
 
 // ---------------------------------------------------------------------------
@@ -184,6 +186,7 @@ async function showTerminal() {
     },
     onExit: () => {},
   });
+  view.setReflow(settings.reflow);
   view.focused = document.activeElement === ime;
 }
 
@@ -606,7 +609,21 @@ function renderKeybar() {
   );
 }
 
+function renderReflow() {
+  const b = $("#reflow-btn");
+  b.classList.toggle("on", settings.reflow);
+  b.setAttribute("aria-pressed", String(settings.reflow));
+}
+$("#reflow-btn").addEventListener("click", () => {
+  settings.reflow = !settings.reflow;
+  saveSettings();
+  view?.setReflow(settings.reflow);
+  renderReflow();
+  toast(settings.reflow ? "読みやすい表示：この画面の幅で折り返します" : "通常の表示に戻しました");
+});
+
 function renderSettings() {
+  renderReflow();
   $("#font-size").textContent = `${settings.fontSize}px`;
   ($("#fit") as HTMLInputElement).checked = settings.fit;
   ($("#follow-focus") as HTMLInputElement).checked = settings.followFocus;
@@ -847,7 +864,8 @@ box.addEventListener("pointerup", () => {
 });
 
 function sendClick(clientX: number, clientY: number) {
-  if (!view || !current) return;
+  // In the reflowed view, cells don't line up with the real terminal.
+  if (!view || !current || view.reflowing) return;
   const m = view.modes();
   if (!m.mouse) return;
   const { col, row } = view.cellAt(clientX, clientY);
@@ -993,6 +1011,10 @@ box.addEventListener(
 // Positive scrolls toward newer output.
 function scrollBy(lines: number, clientX: number, clientY: number) {
   if (!view || !current) return;
+  if (view.reflowing) {
+    view.scrollLines(lines);
+    return;
+  }
   const m = view.modes();
   if (m.mouse && m.sgr) {
     const { col, row } = view.cellAt(clientX, clientY);

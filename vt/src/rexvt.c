@@ -26,6 +26,8 @@ typedef struct {
   GhosttyRenderStateRowCells cells;
   uint32_t *buf;
   size_t cap; // in words
+  uint8_t *fmt; // last rv_format_vt output
+  size_t fmt_len;
 } RV;
 
 static uint32_t rgb(GhosttyColorRgb c) {
@@ -61,6 +63,7 @@ EXPORT void rv_free(RV *rv) {
   ghostty_render_state_row_iterator_free(rv->rows);
   ghostty_render_state_free(rv->rs);
   if (rv->buf) ghostty_wasm_free(rv->buf, rv->cap * sizeof(uint32_t));
+  if (rv->fmt) ghostty_free(NULL, rv->fmt, rv->fmt_len);
   ghostty_wasm_free(rv, sizeof(RV));
 }
 
@@ -111,6 +114,14 @@ EXPORT void rv_scroll(RV *rv, int32_t delta) {
     sv.value.delta = delta;
   }
   ghostty_terminal_scroll_viewport(rv->term, sv);
+}
+
+// How many rows the viewport can scroll up from the bottom.
+EXPORT uint32_t rv_scrollback_rows(RV *rv) {
+  if (!rv->term) return 0;
+  GhosttyTerminalScrollbar sb = {0};
+  if (ghostty_terminal_get(rv->term, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &sb) != GHOSTTY_SUCCESS) return 0;
+  return sb.total > sb.len ? (uint32_t)(sb.total - sb.len) : 0;
 }
 
 // Returns a terminal mode's value (1/0), or -1 when unknown.
@@ -225,4 +236,32 @@ EXPORT uint32_t *rv_render(RV *rv) {
   h[9] = (uint32_t)(pool - (HEADER_WORDS + ncells * CELL_WORDS));
   ghostty_render_state_clean(rv->rs);
   return rv->buf;
+}
+
+// The active screen and its scrollback as VT sequences (text and styles),
+// with soft-wrapped rows joined into one line. Writing it into a terminal of
+// another width reflows it there. The bytes stay valid until the next call.
+EXPORT uint8_t *rv_format_vt(RV *rv, size_t *out_len) {
+  *out_len = 0;
+  if (!rv->term) return NULL;
+  if (rv->fmt) ghostty_free(NULL, rv->fmt, rv->fmt_len);
+  rv->fmt = NULL;
+  rv->fmt_len = 0;
+  GhosttyFormatter f = NULL;
+  if (ghostty_formatter_terminal_new(NULL, &f, rv->term) != GHOSTTY_SUCCESS) return NULL;
+  GhosttyFormatterFormat emit = GHOSTTY_FORMATTER_FORMAT_VT;
+  bool unwrap = true;
+  GhosttyFormatterExtras extras = GHOSTTY_FORMATTER_EXTRA_PALETTE;
+  ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_EMIT, &emit);
+  ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_UNWRAP, &unwrap);
+  ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_EXTRAS, &extras);
+  uint8_t *ptr = NULL;
+  size_t len = 0;
+  GhosttyResult r = ghostty_formatter_format_alloc(f, NULL, &ptr, &len);
+  ghostty_formatter_free(f);
+  if (r != GHOSTTY_SUCCESS) return NULL;
+  rv->fmt = ptr;
+  rv->fmt_len = len;
+  *out_len = len;
+  return ptr;
 }

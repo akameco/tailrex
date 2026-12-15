@@ -36,6 +36,14 @@ export class TerminalView {
   private opening = false;
   fit: boolean;
   size: { cols: number; rows: number } | null = null;
+  // Reflow mode: show a copy of the terminal re-wrapped to this screen's
+  // width, without resizing the real terminal.
+  private reflow = false;
+  private rvt: VtTerminal | null = null;
+  private rvtPromise: Promise<VtTerminal> | null = null;
+  private reflowAt = 0;
+  private reflowTimer: ReturnType<typeof setTimeout> | null = null;
+  private reflowOffset = 0; // lines scrolled up from the bottom
 
   constructor(private o: TerminalViewOptions) {
     this.rex = o.rex;
@@ -180,6 +188,7 @@ export class TerminalView {
 
   private draw() {
     if (!this.vt?.restored) return;
+    if (this.reflow) return this.drawReflow();
     const f = this.vt.render();
     if (!f) return;
     this.lastFrame = f;
@@ -187,7 +196,68 @@ export class TerminalView {
   }
 
   get atBottom() {
+    if (this.reflow) return this.reflowOffset === 0;
     return this.lastFrame?.atBottom ?? true;
+  }
+
+  get reflowing() {
+    return this.reflow;
+  }
+
+  setReflow(on: boolean) {
+    if (this.reflow === on) return;
+    this.reflow = on;
+    this.reflowOffset = 0;
+    this.renderer.hideCursor = on;
+    this.renderer.invalidate();
+    if (on) {
+      this.release();
+      this.reflowAt = 0;
+    } else {
+      this.scheduleFit();
+    }
+    this.schedule();
+  }
+
+  // Rebuild the reflowed copy at most every 150ms while output streams in.
+  private drawReflow() {
+    const wait = this.reflowAt + 150 - performance.now();
+    if (wait > 0) {
+      this.reflowTimer ??= setTimeout(() => {
+        this.reflowTimer = null;
+        this.schedule();
+      }, wait);
+      return;
+    }
+    void this.rebuildReflow();
+  }
+
+  private async rebuildReflow() {
+    const vt = this.vt;
+    if (!vt?.restored) return;
+    this.reflowAt = performance.now();
+    this.rvtPromise ??= VtTerminal.create(this.o.module);
+    const rvt = (this.rvt ??= await this.rvtPromise);
+    if (!this.reflow || this.disposed) return;
+    const box = this.o.container;
+    const { cols, rows } = this.renderer.gridFor(box.clientWidth, box.clientHeight);
+    // Start over each time with an empty terminal, then write the real
+    // terminal's lines, which wrap to this width as they go in.
+    rvt.initBlank(Math.max(10, cols), Math.max(4, rows));
+    rvt.write(vt.formatVt());
+    rvt.scrollToBottom();
+    this.reflowOffset = Math.min(this.reflowOffset, rvt.scrollbackRows());
+    if (this.reflowOffset > 0) rvt.scroll(-this.reflowOffset);
+    const f = rvt.render();
+    const base = vt.render();
+    if (!f) return;
+    if (base) {
+      // Keep the real terminal's default colors (Rex's theme).
+      f.bg = base.bg;
+      f.fg = base.fg;
+    }
+    this.lastFrame = f;
+    this.renderer.draw(f, box.clientWidth);
   }
 
   setFontSize(px: number) {
@@ -211,7 +281,7 @@ export class TerminalView {
   // Take the block and size its terminal to this screen.
   private async applyFit() {
     this.fitTimer = null;
-    if (!this.fit || this.disposed || document.hidden) return;
+    if (!this.fit || this.reflow || this.disposed || document.hidden) return;
     const box = this.o.container;
     if (box.clientWidth < 50 || box.clientHeight < 50) return;
     const { cols, rows } = this.renderer.gridFor(box.clientWidth, box.clientHeight);
@@ -249,12 +319,18 @@ export class TerminalView {
 
   // Scroll the local scrollback by whole lines. Negative is up.
   scrollLines(n: number) {
-    this.vt?.scroll(n);
+    if (this.reflow) {
+      this.reflowOffset = Math.max(0, this.reflowOffset - n);
+      this.reflowAt = 0;
+    } else this.vt?.scroll(n);
     this.schedule();
   }
 
   scrollToBottom() {
-    this.vt?.scrollToBottom();
+    if (this.reflow) {
+      this.reflowOffset = 0;
+      this.reflowAt = 0;
+    } else this.vt?.scrollToBottom();
     this.schedule();
   }
 
@@ -277,6 +353,8 @@ export class TerminalView {
     if (this.fitTimer) clearTimeout(this.fitTimer);
     this.stream?.close();
     this.vt?.dispose();
+    this.rvt?.dispose();
+    if (this.reflowTimer) clearTimeout(this.reflowTimer);
     this.release();
     // Stay attached: the next view may use the same session, and attachments
     // end with the connection anyway.

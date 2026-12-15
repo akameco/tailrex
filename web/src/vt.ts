@@ -43,6 +43,8 @@ type Exports = {
   rv_scroll(rv: number, delta: number): void;
   rv_mode(rv: number, mode: number, ansi: boolean): number;
   rv_render(rv: number): number;
+  rv_format_vt(rv: number, lenPtr: number): number;
+  rv_scrollback_rows(rv: number): number;
 };
 
 let modulePromise: Promise<WebAssembly.Module> | null = null;
@@ -128,6 +130,25 @@ export class VtTerminal {
 
   scrollToBottom() {
     this.ex.rv_scroll(this.rv, 0);
+  }
+
+  // How many rows the view can scroll up from the bottom.
+  scrollbackRows(): number {
+    return this.ex.rv_scrollback_rows(this.rv) >>> 0;
+  }
+
+  // The screen and scrollback as VT bytes with wrapped rows joined, for
+  // writing into a terminal of another width (see rv_format_vt).
+  formatVt(): Uint8Array {
+    const slot = this.ex.ghostty_wasm_alloc(8);
+    try {
+      const ptr = this.ex.rv_format_vt(this.rv, slot);
+      const len = new DataView(this.ex.memory.buffer).getUint32(slot, true);
+      if (!ptr || !len) return new Uint8Array(0);
+      return new Uint8Array(this.ex.memory.buffer, ptr, len).slice();
+    } finally {
+      this.ex.ghostty_wasm_free(slot, 8);
+    }
   }
 
   // DEC private mode (ansi=false) or ANSI mode value; -1 when unknown.

@@ -665,3 +665,8 @@ button {
 .setting[hidden] {
   display: none;
 }
+
+#reflow-btn.on {
+  color: var(--accent);
+  background: var(--panel-2);
+}
