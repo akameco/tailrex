@@ -10,14 +10,32 @@ import { openSnippets } from "./snippets";
 
 const LONG_PRESS_MS = 500;
 const CTRL_C = { key: "key_c", mods: "ctrl", codepoint: "c".codePointAt(0)! };
-const DEFAULT_TEXT_KEYS = ["/", "-", "|", "~"];
+const DEFAULT_TEXT_KEYS = ["/", "-"];
 const WORD_LABEL = /^[A-Z][a-z]+$/;
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+const ICONS = {
+  attach: ["M20.5 11.5 12 20a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4L15 7.5"],
+  paste: ["M9 3.5h6v3H9z", "M9 5H5.5v15.5h13V5H15"],
+};
 
 type Key =
   | { kind: "key"; label: string; key: string; area?: string }
   | { kind: "mod"; label: string; mod: keyof Mods }
   | { kind: "text"; slot: number }
-  | { kind: "action"; label: string; run: () => unknown; area?: string; wide?: boolean };
+  | { kind: "action"; label: string; run: () => unknown; area?: string; icon?: keyof typeof ICONS };
+
+function icon(name: keyof typeof ICONS) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  for (const d of ICONS[name]) {
+    const path = document.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  return svg;
+}
 
 async function pasteClipboard() {
   const text = await navigator.clipboard.readText().catch(() =>
@@ -37,20 +55,20 @@ function toggleSoftKeyboard() {
 }
 
 const KEYS: Key[] = [
-  { kind: "action", label: "⌨", run: toggleSoftKeyboard },
   { kind: "key", label: "Esc", key: "escape" },
   { kind: "key", label: "Tab", key: "tab" },
   { kind: "mod", label: "Ctrl", mod: "ctrl" },
   { kind: "mod", label: "Alt", mod: "alt" },
   { kind: "mod", label: "Shift", mod: "shift" },
+  { kind: "action", label: t("ファイルを送る", "Attach a file"), run: pickFiles, icon: "attach" },
+  { kind: "action", label: "⌨", run: toggleSoftKeyboard },
   { kind: "action", label: "^C", run: () => pressKey(CTRL_C.key, CTRL_C.mods, CTRL_C.codepoint) },
   ...DEFAULT_TEXT_KEYS.map((_, slot): Key => ({ kind: "text", slot })),
-  { kind: "action", label: t("貼付", "Paste"), run: pasteClipboard, wide: true },
   { kind: "key", label: "←", key: "arrow_left", area: "kb-left" },
   { kind: "key", label: "↑", key: "arrow_up", area: "kb-up" },
   { kind: "key", label: "→", key: "arrow_right", area: "kb-right" },
+  { kind: "action", label: t("貼り付け", "Paste"), run: pasteClipboard, area: "kb-paste", icon: "paste" },
   { kind: "key", label: "↓", key: "arrow_down", area: "kb-down" },
-  { kind: "action", label: "+", run: pickFiles, area: "kb-attach" },
   { kind: "action", label: "★", run: openSnippets, area: "kb-snip" },
   { kind: "key", label: "⏎", key: "enter", area: "kb-enter" },
 ];
@@ -118,13 +136,20 @@ function keyButton(key: Key, texts: string[]) {
     isOn && "on",
     isLocked && "locked",
     key.kind === "text" && "kb-text",
-    key.kind === "action" && key.wide && "wide",
     "area" in key && key.area,
   );
+  const iconName = key.kind === "action" ? key.icon : undefined;
+  const spokenLabel = iconName && "label" in key ? key.label : null;
   const button = h(
     "button",
-    { className, onpointerdown: (e: Event) => e.preventDefault(), onclick: () => press(key, texts) },
-    ...(key.kind === "text" ? [texts[key.slot]!] : labelContent(key.label)),
+    {
+      className,
+      "aria-label": spokenLabel,
+      title: spokenLabel,
+      onpointerdown: (e: Event) => e.preventDefault(),
+      onclick: () => press(key, texts),
+    },
+    ...(key.kind === "text" ? [texts[key.slot]!] : iconName ? [icon(iconName)] : labelContent(key.label)),
   );
   if (key.kind === "text") onLongPress(button, () => void editTextKey(key.slot));
   return button;
