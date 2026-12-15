@@ -10,7 +10,6 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/akameco/rex-web/actions/workflows/ci.yml"><img src="https://github.com/akameco/rex-web/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT"></a>
   <a href="README.ja.md">日本語</a>
 </p>
