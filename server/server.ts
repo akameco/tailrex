@@ -139,8 +139,15 @@ const server = Bun.serve<WsData>({
       return new Response("not found\n", { status: 404 });
     }
     const ext = path.slice(path.lastIndexOf("."));
-    // File names aren't hashed, so every file revalidates.
-    const headers = { "content-type": types[ext] ?? "application/octet-stream", "cache-control": "no-cache" };
+    // File names aren't hashed, so every file revalidates. No other site may
+    // frame the app: a page open on this Mac could overlay it and steal taps
+    // on a terminal (clickjacking).
+    const headers = {
+      "content-type": types[ext] ?? "application/octet-stream",
+      "cache-control": "no-cache",
+      "content-security-policy": "frame-ancestors 'self'",
+      "x-frame-options": "SAMEORIGIN",
+    };
     return new Response(file, { headers });
   },
   websocket: {
