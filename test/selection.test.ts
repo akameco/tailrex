@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { VtTerminal, loadVtModule, orderSelection, selectionText, wordAt } from "../web/src/vt";
+import { VtTerminal, lineAt, loadVtModule, orderSelection, selectionText, urlAt, wholeScreenSelection, wordAt } from "../web/src/vt";
 
 const wasmPath = join(import.meta.dir, "../vt/zig-out/bin/rexvt.wasm");
 
@@ -43,4 +43,30 @@ test.skipIf(!existsSync(wasmPath))("wordAt selects wide characters even when tap
   const selection = wordAt(f, 6, 0);
   expect(selection).toEqual({ startCol: 3, startRow: 0, endCol: 8, endRow: 0 });
   expect(selectionText(f, selection)).toBe("日本語");
+});
+
+test.skipIf(!existsSync(wasmPath))("urlAt detects wrapped URLs and trims surrounding wrappers", async () => {
+  const f = await term(12, 4, "url=(https://example.com/abc)!");
+  const hit = urlAt(f, 2, 1);
+  expect(hit?.url).toBe("https://example.com/abc");
+  expect(hit ? selectionText(f, hit.selection) : "").toBe("https://example.com/abc");
+  expect(urlAt(f, 0, 0)).toBeNull();
+});
+
+test.skipIf(!existsSync(wasmPath))("lineAt selects a whole soft-wrapped logical line without adjacent lines", async () => {
+  const f = await term(10, 4, "first line wraps\r\nsecond");
+  const first = lineAt(f, 1);
+  expect(selectionText(f, first)).toBe("first line wraps");
+  const second = lineAt(f, 2);
+  expect(selectionText(f, second)).toBe("second");
+});
+
+test.skipIf(!existsSync(wasmPath))("wholeScreenSelection omits trailing blank rows", async () => {
+  const f = await term(20, 6, "top\r\nmiddle\r\n");
+  const whole = wholeScreenSelection(f);
+  expect(whole).toEqual({ startCol: 0, startRow: 0, endCol: 5, endRow: 1 });
+  expect(whole ? selectionText(f, whole) : "").toBe("top\nmiddle");
+
+  const empty = await term(10, 4, "");
+  expect(wholeScreenSelection(empty)).toBeNull();
 });

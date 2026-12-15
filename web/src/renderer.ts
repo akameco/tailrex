@@ -9,6 +9,7 @@ const FAINT_ALPHA = 0.6;
 const SQUEEZE_WIDER_THAN = 1.05;
 const SELECTION_FILL = "rgba(122,162,247,0.38)";
 const SEARCH_MATCH_FILL = "rgba(120,160,255,0.45)";
+const HOVER_LINK_COLOR = "#7aa2f7";
 const UNDERLINE = { single: 1, double: 2, curly: 3, dotted: 4, dashed: 5 } as const;
 
 const CursorStyle = { bar: 0, block: 1, underline: 2, hollow: 3 } as const;
@@ -50,12 +51,14 @@ export class Renderer {
   hideCursor = false;
   zoom = 1;
   selection: Selection | null = null;
+  hoverLink: Selection | null = null;
   readonly #ctx: CanvasRenderingContext2D;
   #baseline = 12;
   #devicePixelRatio = 1;
   #scale = 1;
   #lastDrawn: Frame | null = null;
   #lastHadSelection = false;
+  #lastHadHoverLink = false;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -147,6 +150,8 @@ export class Renderer {
     const comparable =
       !this.selection &&
       !this.#lastHadSelection &&
+      !this.hoverLink &&
+      !this.#lastHadHoverLink &&
       previous &&
       previous.cols === f.cols &&
       previous.rows === f.rows &&
@@ -156,9 +161,20 @@ export class Renderer {
         : null;
     for (let row = 0; row < f.rows; row++) if (!this.#canSkipRow(comparable, f, row)) this.#drawRow(f, row);
     if (!this.hideCursor) this.#drawCursor(f);
+    if (this.hoverLink) this.#drawHoverLink(f, this.hoverLink);
     if (this.selection) this.#drawSelection(f, this.selection);
     this.#lastDrawn = f;
     this.#lastHadSelection = this.selection !== null;
+    this.#lastHadHoverLink = this.hoverLink !== null;
+  }
+
+  #drawHoverLink(f: Frame, selection: Selection) {
+    this.#ctx.fillStyle = HOVER_LINK_COLOR;
+    for (let row = Math.max(0, selection.startRow); row <= Math.min(selection.endRow, f.rows - 1); row++) {
+      const from = row === selection.startRow ? selection.startCol : 0;
+      const to = row === selection.endRow ? Math.min(selection.endCol, f.cols - 1) : f.cols - 1;
+      if (to >= from) this.#ctx.fillRect(from * this.cellW, (row + 1) * this.cellH - 1, (to - from + 1) * this.cellW, 1);
+    }
   }
 
   #drawSelection(f: Frame, selection: Selection) {

@@ -3,14 +3,14 @@ import { clickReport, scrollAction } from "../core/mouse-report";
 import { distanceAndMidpoint, type Point } from "../core/zoom";
 import { $ } from "../dom";
 import { input, pressKey, sink } from "../terminal-input";
-import { orderSelection, wordAt, type Point as Cell } from "../vt";
-import { clearSelection, setSelection, showSelectionBar } from "./selection";
+import { lineAt, orderSelection, urlAt, wordAt, type Point as Cell } from "../vt";
+import { clearSelection, openUrl, setSelection, showSelectionBar } from "./selection";
 import { openTextView } from "./textview";
 
 const LONG_PRESS_MS = 450;
 const LONG_PRESS_VIBRATION_MS = 12;
-const DOUBLE_TAP_MS = 320;
-const DOUBLE_TAP_RADIUS_PX = 28;
+const TAP_CHAIN_MS = 320;
+const TAP_CHAIN_RADIUS_PX = 28;
 const TAP_SLOP_PX = { mouse: 4, touch: 14 } as const;
 const TOUCH_AIM_ABOVE_CELLS = 0.6;
 const PRIMARY_BUTTON = 0;
@@ -33,7 +33,23 @@ const touches = new Map<number, Point>();
 let gesture: Gesture | null = null;
 let pinch: { startDistance: number; fingers: [number, number] } | null = null;
 let wheelPx = 0;
-let lastTap: { time: number; point: Point } | null = null;
+let tapChain: { count: number; time: number; point: Point } | null = null;
+
+const isLinkModifier = (e: { metaKey: boolean; ctrlKey: boolean }) => e.metaKey || e.ctrlKey;
+
+function clearHoverLink() {
+  app.view?.setHoverLink(null);
+  box().classList.remove("link-cursor");
+}
+
+function updateHoverLink(e: PointerEvent) {
+  const { view } = app;
+  if (!view?.mounted || !view.frame || !isLinkModifier(e)) return clearHoverLink();
+  const cell = view.cellAt(e.clientX, e.clientY);
+  const hit = urlAt(view.frame, cell.col, cell.row);
+  view.setHoverLink(hit?.selection ?? null);
+  box().classList.toggle("link-cursor", hit !== null);
+}
 
 const pointOf = (e: PointerEvent): Point => ({ x: e.clientX, y: e.clientY });
 
@@ -125,7 +141,11 @@ function onPointerMove(e: PointerEvent) {
     if (pair) view?.pinchMove(pair.distance / pinch.startDistance, pair.midpoint);
     return;
   }
-  if (!gesture || !view) return;
+  if (!gesture) {
+    if (e.pointerType === "mouse") updateHoverLink(e);
+    return;
+  }
+  if (!view) return;
   if (gesture.mode === "select") return extendSelection(gesture, e);
 
   const slop = gesture.isMouse ? TAP_SLOP_PX.mouse : TAP_SLOP_PX.touch;
@@ -178,9 +198,35 @@ function releaseFinger(e: PointerEvent): boolean {
   return pinch !== null || touches.size > 0;
 }
 
-function isDoubleTap(point: Point, now: number): boolean {
-  if (!lastTap) return false;
-  return now - lastTap.time <= DOUBLE_TAP_MS && Math.hypot(point.x - lastTap.point.x, point.y - lastTap.point.y) <= DOUBLE_TAP_RADIUS_PX;
+function nextTapCount(point: Point, now: number): number {
+  const chained =
+    tapChain !== null &&
+    now - tapChain.time <= TAP_CHAIN_MS &&
+    Math.hypot(point.x - tapChain.point.x, point.y - tapChain.point.y) <= TAP_CHAIN_RADIUS_PX;
+  const count = chained ? tapChain!.count + 1 : 1;
+  tapChain = { count, time: now, point };
+  return count;
+}
+
+function selectTargetAt(kind: "url" | "word" | "line", at: Point): boolean {
+  const { view } = app;
+  if (!view?.frame) return false;
+  const cell = view.cellAt(at.x, at.y);
+  if (kind === "line") {
+    setSelection(lineAt(view.frame, cell.row));
+    showSelectionBar();
+    return true;
+  }
+  const hit = urlAt(view.frame, cell.col, cell.row);
+  if (kind === "url") {
+    if (!hit) return false;
+    setSelection(hit.selection);
+    showSelectionBar();
+    return true;
+  }
+  setSelection(hit ? hit.selection : wordAt(view.frame, cell.col, cell.row));
+  showSelectionBar();
+  return true;
 }
 
 function onPointerUp(e: PointerEvent) {
@@ -188,31 +234,41 @@ function onPointerUp(e: PointerEvent) {
   const ended = gesture;
   endGesture();
   if (!ended) return;
-  if (ended.mode === "select") return showSelectionBar();
+  if (ended.mode === "select") {
+    tapChain = null;
+    return showSelectionBar();
+  }
   if (ended.moved) {
-    lastTap = null;
+    tapChain = null;
     return;
   }
-  if (app.view?.selection) {
-    lastTap = null;
-    return clearSelection();
-  }
   const view = app.view;
-  if (!ended.isMouse && view?.frame && !view.modes().mouse && !view.reflowing) {
-    const now = performance.now();
-    if (isDoubleTap(ended.start, now)) {
-      lastTap = null;
-      const cell = view.cellAt(ended.start.x, ended.start.y);
-      setSelection(wordAt(view.frame, cell.col, cell.row));
-      showSelectionBar();
+  if (ended.isMouse && isLinkModifier(e) && view?.frame) {
+    const cell = view.cellAt(ended.start.x, ended.start.y);
+    const hit = urlAt(view.frame, cell.col, cell.row);
+    if (hit) {
+      tapChain = null;
+      clearSelection();
+      openUrl(hit.url);
       return;
     }
-    lastTap = { time: now, point: ended.start };
-  } else {
-    lastTap = null;
+  }
+  const count = nextTapCount(ended.start, performance.now());
+  if (ended.isMouse) {
+    if (count >= 3 && selectTargetAt("line", ended.start)) return;
+    if (count === 2 && selectTargetAt("word", ended.start)) return;
+    if (view?.selection) return clearSelection();
+    sendClick(ended.start);
+    input.focus();
+    return;
+  }
+  if (count === 1 && view?.selection) return clearSelection();
+  if (view && !view.modes().mouse) {
+    if (count >= 3 && selectTargetAt("line", ended.start)) return;
+    if (count === 2 && selectTargetAt("word", ended.start)) return;
+    if (count === 1 && selectTargetAt("url", ended.start)) return;
   }
   sendClick(ended.start);
-  if (ended.isMouse) input.focus();
 }
 
 function onWheel(e: WheelEvent) {
@@ -236,5 +292,10 @@ export function setUpGestures() {
     releaseFinger(e);
     endGesture();
   });
+  terminal.addEventListener("pointerleave", clearHoverLink);
   terminal.addEventListener("wheel", onWheel, { passive: false });
+  document.addEventListener("keyup", (e) => {
+    if (!isLinkModifier(e)) clearHoverLink();
+  });
+  addEventListener("blur", clearHoverLink);
 }

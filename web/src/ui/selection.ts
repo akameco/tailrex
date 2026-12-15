@@ -1,8 +1,9 @@
 import { app } from "../app";
+import { extractUrl } from "../core/url";
 import { $ } from "../dom";
 import { t } from "../i18n";
-import { orderSelection, type Selection } from "../vt";
-import { copyOrShow } from "./overlay";
+import { orderSelection, wholeScreenSelection, type Selection } from "../vt";
+import { copyOrShow, toast } from "./overlay";
 
 const HANDLE_AIM_ABOVE_CELLS = 1.2;
 const BAR_GAP_PX = 10;
@@ -38,18 +39,32 @@ function placeHandles() {
   }
 }
 
+export function openUrl(url: string) {
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
 export function showSelectionBar() {
   const { view } = app;
   const selection = view?.selection;
   const bar = selectionBar();
   bar.hidden = !selection;
   if (!view || !selection) return;
+  const openButton = $("#sel-open");
+  const url = extractUrl(view.selectedText());
+  openButton.hidden = url === null;
+  openButton.dataset.url = url ?? "";
+
+  const viewportW = visualViewport?.width ?? innerWidth;
+  const viewportH = visualViewport?.height ?? innerHeight;
   const first = view.cellClientRect(selection.startCol, selection.startRow);
   const last = view.cellClientRect(selection.endCol, selection.endRow);
   const above = first.top - bar.offsetHeight - BAR_GAP_PX;
-  const top = above > BAR_MIN_TOP_PX ? above : last.top + last.height + BAR_BELOW_OFFSET_PX;
-  bar.style.top = `${Math.min(top, innerHeight - bar.offsetHeight - SCREEN_MARGIN_PX)}px`;
-  bar.style.left = `${Math.min(Math.max(SCREEN_MARGIN_PX, first.left), innerWidth - bar.offsetWidth - SCREEN_MARGIN_PX)}px`;
+  const below = last.top + last.height + BAR_BELOW_OFFSET_PX;
+  const top = above > BAR_MIN_TOP_PX ? above : Math.min(below, viewportH - bar.offsetHeight - SCREEN_MARGIN_PX);
+  const anchorLeft =
+    selection.startRow === selection.endRow ? first.left + (last.left + last.width - first.left - bar.offsetWidth) / 2 : first.left;
+  bar.style.top = `${Math.max(BAR_MIN_TOP_PX, top)}px`;
+  bar.style.left = `${Math.min(Math.max(SCREEN_MARGIN_PX, anchorLeft), Math.max(SCREEN_MARGIN_PX, viewportW - bar.offsetWidth - SCREEN_MARGIN_PX))}px`;
 }
 
 export async function copySelection() {
@@ -62,12 +77,18 @@ export async function copySelection() {
 function selectWholeScreen() {
   const frame = app.view?.frame;
   if (!frame) return;
-  setSelection({ startCol: 0, startRow: 0, endCol: frame.cols - 1, endRow: frame.rows - 1 });
+  const whole = wholeScreenSelection(frame);
+  if (!whole) return;
+  setSelection(whole);
   showSelectionBar();
 }
 
 function dragHandle(end: (typeof ENDS)[number]) {
   const handle = $(`#sel-${end}`);
+  const finishDrag = (e: PointerEvent) => {
+    if (handle.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId);
+    showSelectionBar();
+  };
   handle.addEventListener("pointerdown", (e) => {
     e.stopPropagation();
     e.preventDefault();
@@ -81,10 +102,8 @@ function dragHandle(end: (typeof ENDS)[number]) {
     const fixedEnd = end === "start" ? { col: selection.endCol, row: selection.endRow } : { col: selection.startCol, row: selection.startRow };
     setSelection(orderSelection(fixedEnd, view.cellAt(e.clientX, e.clientY - view.cellHeight * HANDLE_AIM_ABOVE_CELLS)));
   });
-  handle.addEventListener("pointerup", (e) => {
-    handle.releasePointerCapture(e.pointerId);
-    showSelectionBar();
-  });
+  handle.addEventListener("pointerup", finishDrag);
+  handle.addEventListener("pointercancel", finishDrag);
 }
 
 const isCopyShortcut = (e: KeyboardEvent) =>
@@ -92,10 +111,32 @@ const isCopyShortcut = (e: KeyboardEvent) =>
 
 export function setUpSelection() {
   for (const end of ENDS) dragHandle(end);
+  $("#sel-open").addEventListener("click", () => {
+    const url = $("#sel-open").dataset.url;
+    if (!url) return;
+    clearSelection();
+    openUrl(url);
+  });
   $("#sel-copy").addEventListener("click", () => void copySelection());
   $("#sel-all").addEventListener("click", selectWholeScreen);
   $("#sel-close").addEventListener("click", clearSelection);
   for (const button of selectionBar().querySelectorAll("button")) button.addEventListener("pointerdown", (e) => e.preventDefault());
+
+  document.addEventListener("copy", (e) => {
+    if (document.querySelector("dialog[open]")) return;
+    const text = app.view?.selectedText() ?? "";
+    if (!text || !e.clipboardData) return;
+    e.preventDefault();
+    e.clipboardData.setData("text/plain", text);
+    clearSelection();
+    toast(t("コピーしました", "Copied"));
+  });
+
+  visualViewport?.addEventListener("resize", () => {
+    if (!app.view?.selection) return;
+    placeHandles();
+    if (!selectionBar().hidden) showSelectionBar();
+  });
 
   document.addEventListener(
     "keydown",
