@@ -91,7 +91,7 @@ rex-web gives whoever can open it a shell on your Mac, so it is locked down by d
 
 - The server listens on `127.0.0.1` only. `tailscale serve` makes it reachable inside your tailnet over HTTPS, never from the internet (that would be `tailscale funnel` — don't).
 - Requests through Tailscale must come from an allowed tailnet login: by default, the Mac's own Tailscale user. Set `REX_WEB_ALLOWED_LOGINS` (comma-separated) to change it.
-- WebSockets and every state-changing request must come from the app's own origin, so other sites can't drive your terminal.
+- WebSockets and every state-changing request must come from the app's own origin, so other sites can't drive your terminal. Other sites can't frame the app either (`frame-ancestors 'self'`). The one exception is origins you list in `REX_WEB_FRAME_ORIGINS`: they can frame it and type into the current pane, so list only pages you trust, such as your own extension.
 - Notification answers use a one-time token, expire after 30 minutes, and are refused if the prompt has changed.
 - Push messages are end-to-end encrypted to your phone; the push service can't read them. The VAPID key lives in `.rex-web/vapid.json` (mode 0600) unless you set `REX_WEB_VAPID_PUBLIC_KEY` / `REX_WEB_VAPID_PRIVATE_KEY`.
 
@@ -105,6 +105,7 @@ rex-web gives whoever can open it a shell on your Mac, so it is locked down by d
 | `REX_WEB_PUSH_MAC_IDLE_SECS` | `60` | Don't notify if the Mac was used more recently than this |
 | `REX_WEB_UPLOAD_DIR` | `~/Downloads/rex-web` | Where uploads go |
 | `REX_WEB_UPLOAD_MAX_MB` | `100` | Largest upload |
+| `REX_WEB_FRAME_ORIGINS` | (none) | Comma-separated origins that may frame the app and send it text and files with `postMessage`, such as `chrome-extension://<id>` for a side panel |
 
 ## Development
 

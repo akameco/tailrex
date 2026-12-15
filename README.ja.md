@@ -85,7 +85,7 @@ rex-web を開ける人は Mac のシェルを使えるので、既定で閉じ�
 
 - サーバーは `127.0.0.1` だけで待ち受ける。`tailscale serve` で tailnet の中から HTTPS で届くようにするだけで、インターネットには出さない（`tailscale funnel` は使わないこと）
 - Tailscale 経由の接続は、許可した tailnet のログインに限る。既定は Mac の Tailscale ユーザー。`REX_WEB_ALLOWED_LOGINS`（カンマ区切り）で変えられる
-- WebSocket と、状態を変えるリクエストは、アプリ自身の Origin からのものだけを通す。ほかのサイトからはターミナルを操作できない
+- WebSocket と、状態を変えるリクエストは、アプリ自身の Origin からのものだけを通す。ほかのサイトからはターミナルを操作できない。iframe への埋め込みも許さない（`frame-ancestors 'self'`）。例外は `REX_WEB_FRAME_ORIGINS` に書いた Origin で、埋め込みと、今のペインへの入力ができる。自分の拡張など、信頼できるものだけを書く
 - 通知からの返答は使い捨てのトークンで、30 分で切れ、確認の内容が変わっていたら送らない
 - プッシュの本文はスマホの鍵で暗号化され、プッシュサービスには読めない。VAPID の鍵は `.rex-web/vapid.json`（0600）に置く。`REX_WEB_VAPID_PUBLIC_KEY` と `REX_WEB_VAPID_PRIVATE_KEY` があればそちらを使う
 
@@ -99,6 +99,7 @@ rex-web を開ける人は Mac のシェルを使えるので、既定で閉じ�
 | `REX_WEB_PUSH_MAC_IDLE_SECS` | `60` | Mac がこれより最近使われていたら通知しない |
 | `REX_WEB_UPLOAD_DIR` | `~/Downloads/rex-web` | 送ったファイルの置き場所 |
 | `REX_WEB_UPLOAD_MAX_MB` | `100` | 送れるファイルの大きさの上限 |
+| `REX_WEB_FRAME_ORIGINS` | なし | iframe に埋め込み、`postMessage` で文字とファイルを送ってよい Origin（カンマ区切り）。サイドパネルの拡張なら `chrome-extension://<ID>` |
 
 ## 開発
 
