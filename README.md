@@ -1,92 +1,136 @@
 <p align="center">
-  <img src="web/icon.svg" width="128" height="128" alt="rex-web のアイコン">
+  <img src="web/icon.svg" width="112" height="112" alt="">
 </p>
 
-# rex-web
+<h1 align="center">rex-web</h1>
 
-Mac で動く [Rex](https://superlogical.com) のセッションを、Android などのブラウザから Tailscale 越しに使う PWA。
+<p align="center">
+  Your Mac's <a href="https://superlogical.com">Rex</a> terminal sessions, on your phone.<br>
+  Answer Claude Code from a notification, read long output, send a screenshot — over Tailscale, nothing exposed to the internet.
+</p>
 
-- サイドバー: セッションとタブの一覧、プログラムの状態（working / blocked など）、セッションの作成・名前変更・並べ替え・終了、タブの作成・名前変更・終了
-- ターミナル: libghostty-vt（WebAssembly）で Rex のスナップショットとライブ出力を描画し、キー入力・IME・貼り付けを送る。ペインの切り替えと分割
-- スマホ向け: Esc / Tab / Ctrl / Alt / 矢印などの補助キー、スワイプでのスクロール、画面の大きさに合わせたリサイズ
+<p align="center">
+  <a href="https://github.com/akameco/rex-web/actions/workflows/ci.yml"><img src="https://github.com/akameco/rex-web/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT"></a>
+  <a href="README.ja.md">日本語</a>
+</p>
 
-## 仕組み
+<p align="center">
+  <img src="docs/terminal.png" width="260" alt="A Rex session on a phone, with the key bar">
+  <img src="docs/search.png" width="260" alt="Searching the scrollback">
+  <img src="docs/snippets.png" width="260" alt="Snippets sent with one tap">
+</p>
+
+> An unofficial companion for Rex. The UI is in Japanese for now; English is planned.
+
+## Why
+
+You start Claude Code (or a build, or a deploy) on your Mac and walk away. It stops to ask "may I run this?" and waits for you. rex-web tells your phone, lets you say yes from the notification, and gives you the real terminal — not a screenshot, not a chat summary — when you want to look.
+
+It is the same Rex session: the Mac keeps running everything, and the phone is one more window into it.
+
+## Features
+
+**Know when something needs you**
+- Web Push when a pane starts waiting for input or finishes, sent only while you are away from the Mac
+- **Allow / Deny** right in the notification for Claude Code permission prompts. The server checks the prompt is still the same one before typing the answer
+- The sidebar shows what each tab is waiting for; tap to jump there
+
+**A terminal that works on a phone**
+- Rendered by [libghostty-vt](https://github.com/ghostty-org/ghostty) compiled to WebAssembly: colors, wide characters, alternate screen, mouse reporting, exactly like the Mac
+- Key bar with Esc, Tab, Ctrl, Alt, arrows and paste; the keyboard opens only when you ask for it
+- Taps are clicks for programs that read the mouse (Claude Code's buttons, vim, less)
+- Pinch to zoom, drawn sharp at every size
+- **Readable view**: re-wraps the output to the phone's width without resizing the Mac's terminal
+- Or **fit**: the pane takes the phone's size, and gives it back to the Mac the moment you touch the Mac again
+
+**Read and copy**
+- Long press opens the scrollback as plain text: native selection, copy, and search
+- Select and copy in the terminal itself, with wrapped URLs copied as one line
+
+**Send things to the Mac**
+- 📎 or Android's share sheet: photos, screenshots, logs go to `~/Downloads/rex-web` and their paths are typed into the terminal — handy for "look at this screenshot" in Claude Code
+- ★ snippets: `/clear`, `continue`, `git status`… sent with Enter in one tap
+
+**Manage sessions**
+- Create, rename, reorder and close sessions and tabs; split and close panes
+- Installable PWA that offers updates when you rebuild
+
+## Quick start
+
+You need a Mac running Rex, [Tailscale](https://tailscale.com) on the Mac and on your phone, and [bun](https://bun.sh).
+
+```sh
+git clone https://github.com/akameco/rex-web && cd rex-web
+bun run setup
+```
+
+`setup` builds the app (downloading a prebuilt `rexvt.wasm` if [zig](https://ziglang.org) 0.17 isn't installed), keeps the server running with a LaunchAgent, publishes it on your tailnet with `tailscale serve`, and prints the URL. Open it in Chrome on your phone and choose **Add to Home screen**.
+
+To remove it: `bun run uninstall`.
+
+## How it works
 
 ```
-Android の Chrome（PWA）
-   │  https://<mac>.<tailnet>.ts.net:7443   tailscale serve（tailnet の中だけ）
+Phone (PWA)
+   │  https://<mac>.<tailnet>.ts.net:7443     tailscale serve: tailnet only, TLS
    ▼
-server/server.ts（127.0.0.1:7298）
-   ├─ dist/ の静的ファイル（app.js, rexvt.wasm など）
-   └─ /api/control, /api/data を Rex の Unix ソケットへ中継
+server/server.ts on 127.0.0.1:7298 (bun)
+   ├─ the app (dist/)
+   ├─ /api/control, /api/data  →  Rex's Unix socket (WebSocket relay)
+   ├─ /api/push/*               →  Web Push for waiting panes
+   └─ /api/upload               →  ~/Downloads/rex-web
 ```
 
-Rex は Origin が自分のアドレスでない WebSocket を拒否するので、ブラウザから直接はつなげない。中継サーバーは次のことを確かめる。
+The browser restores each pane from Rex's Ghostty snapshot, then feeds the live byte stream into libghostty-vt and draws the screen on a canvas. Programs report their state (working, blocked, done) to Rex with OSC 7501; Claude Code does this on its own.
 
-- Origin が中継サーバー自身のホストであること（ほかのサイトからの WebSocket を防ぐ）
-- `tailscale serve` 経由のときは、`Tailscale-User-Login` が許可したログインであること（既定は Mac の Tailscale ユーザー。`REX_WEB_ALLOWED_LOGINS` でカンマ区切りに指定できる）
-- それ以外はループバックからの接続だけを通す
+## Security
 
-## セットアップ（macOS）
+rex-web gives whoever can open it a shell on your Mac, so it is locked down by default:
 
-必要なもの: bun、zig 0.17、Tailscale、動いている Rex。
+- The server listens on `127.0.0.1` only. `tailscale serve` makes it reachable inside your tailnet over HTTPS, never from the internet (that would be `tailscale funnel` — don't).
+- Requests through Tailscale must come from an allowed tailnet login: by default, the Mac's own Tailscale user. Set `REX_WEB_ALLOWED_LOGINS` (comma-separated) to change it.
+- WebSockets and every state-changing request must come from the app's own origin, so other sites can't drive your terminal.
+- Notification answers use a one-time token, expire after 30 minutes, and are refused if the prompt has changed.
+- Push messages are end-to-end encrypted to your phone; the push service can't read them. The VAPID key lives in `.rex-web/vapid.json` (mode 0600) unless you set `REX_WEB_VAPID_PUBLIC_KEY` / `REX_WEB_VAPID_PRIVATE_KEY`.
+
+## Configuration
+
+| Variable | Default | |
+| --- | --- | --- |
+| `REX_WEB_PORT` | `7298` | Local port |
+| `REX_WEB_HTTPS_PORT` | `7443` | Port for `tailscale serve` (setup only) |
+| `REX_WEB_ALLOWED_LOGINS` | the Mac's Tailscale login | Who may connect |
+| `REX_WEB_PUSH_MAC_IDLE_SECS` | `60` | Don't notify if the Mac was used more recently than this |
+| `REX_WEB_UPLOAD_DIR` | `~/Downloads/rex-web` | Where uploads go |
+| `REX_WEB_UPLOAD_MAX_MB` | `100` | Largest upload |
+
+## Development
 
 ```sh
 bun install
-bun run build                        # vt/ を wasm にビルドし、web/ を dist/ にまとめる
-bun scripts/launchd.ts install       # サーバーを LaunchAgent で常駐させる（ログは .rex-web/server.log）
-tailscale serve --bg --https=7443 http://127.0.0.1:7298
-```
-
-Android では Tailscale アプリで同じ tailnet に入り、Chrome で `https://<mac>.<tailnet>.ts.net:7443/` を開いて「ホーム画面に追加」する。
-
-止めるとき:
-
-```sh
-bun scripts/launchd.ts uninstall
-tailscale serve --https=7443 off
-```
-
-## 読みやすい表示
-
-上部の ↩︎ ボタンで切り替える。ターミナルの大きさは変えずに、中身をこの画面の幅で折り返し直して表示する。
-
-- libghostty-vt の formatter で画面とスクロールバックを、折り返しを解いた VT シーケンスとして取り出し、この画面の幅の別の端末に書き込んで再整形する。出力が続くあいだは 150ms ごとに作り直す
-- 普通の出力やログは読みやすくなる。罫線の枠・表・画面下に固定された行など、幅を前提に描かれたものは崩れる
-- この表示のあいだは、タップをマウスのクリックとして送らず、スワイプはこの表示の中だけでスクロールする
-
-## 入力待ちの通知
-
-サイドバー下の「入力待ちを通知する」をオンにすると、その端末に Web Push で通知が届く（オンにした直後にテスト通知が 1 件届く）。
-
-- 通知するのは、ターミナルのプログラム（Claude Code など）が OSC 7501 で `blocked` を報告したときと、`working` から `done` に変わったとき。2 秒以内に作業に戻ったら送らない
-- Mac のキーボードかマウスが直近 60 秒以内に使われていたら送らない（`REX_WEB_PUSH_MAC_IDLE_SECS` で変えられる）。アプリを画面に出しているときも表示しない
-- 通知をタップすると、そのペインを開く
-- 通知は Google などのプッシュサービスを経由する。本文は端末の鍵で暗号化されていて、プッシュサービスには読めない
-- 署名用の鍵（VAPID）は初回に作って `.rex-web/vapid.json` に置く。`REX_WEB_VAPID_PUBLIC_KEY` と `REX_WEB_VAPID_PRIVATE_KEY` があればそちらを使う。購読は `.rex-web/push-subscriptions.json` に保存する
-
-## 開発
-
-```sh
-bun run start        # サーバーを前面で起動
-bun run build:web    # web/ だけビルドし直す
-bun test             # 単体テストと、ローカルの Rex を使う結合テスト
+bun run build        # zig build of vt/ → wasm, then bundle web/ into dist/
+bun run start        # run the server in the foreground
+bun test             # unit tests; integration tests run when a local Rex is up
 bun run typecheck
 ```
 
-- `vt/src/rexvt.c`: libghostty-vt の薄いラッパー。スナップショットの復元と、画面をセルの配列にして JS に渡す
-- `web/src/rex.ts`: Rex API（control / data 接続、APC メッセージの切り出し、再接続）
-- `web/src/termstream.ts`: data 接続を libghostty-vt につなぐ
-- `web/src/renderer.ts`: canvas への描画
-- `web/src/input.ts`: キーボード・IME・補助キー
-- `web/src/store.ts`: セッション・タブ・状態の同期
-- `web/src/main.ts`: 画面
-- `server/notify.ts`: 入力待ちを見張って Web Push を送る
+| Path | |
+| --- | --- |
+| `vt/src/rexvt.c` | Thin C wrapper over libghostty-vt: snapshot restore, cells for JS, reflow, formatter |
+| `web/src/rex.ts` | Rex API client (control and data WebSockets) |
+| `web/src/terminal-view.ts` | One pane: stream, rendering, selection, zoom, readable view |
+| `web/src/renderer.ts` | Canvas renderer |
+| `web/src/main.ts` | The app |
+| `server/server.ts` | Relay, auth, static files |
+| `server/notify.ts` | Watches for waiting panes, sends Web Push, takes answers |
 
-Rex の API 仕様は、Rex サーバーの `/llms.txt` にある。
+Rex documents its API at `/llms.txt` on its socket: `curl --unix-socket ~/Library/Application\ Support/rex/server.sock http://localhost/llms.txt`.
 
-## 注意
+## Credits
 
-- 「この画面の大きさに合わせる」がオンのとき、開いたペインの所有者になってサイズを変える。Mac の Rex.app には枠付きで表示される。ページを閉じるかバックグラウンドにすると所有者を返す
-- 「選んだタブを Mac でも表示する」がオンのとき、タブやペインを選ぶとセッションのアクティブなタブも切り替わる
-- Ghostty のスナップショット形式はまだ互換性の保証がない。Rex を更新して表示が崩れたら、`vt/build.zig.zon` の ghostty を Rex が使う版に合わせて上げる
+Terminal emulation by [Ghostty](https://github.com/ghostty-org/ghostty)'s libghostty-vt (MIT, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). Rex is made by Superlogical; this project is not affiliated with it.
+
+## License
+
+[MIT](LICENSE)

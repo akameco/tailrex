@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "setup": "bun scripts/setup.ts",
+    "uninstall": "bun scripts/setup.ts uninstall",
     "build:vt": "cd vt && zig build --release=small",
     "build:web": "bun scripts/build.ts",
     "build": "bun run build:vt && bun run build:web",
@@ -19,5 +21,11 @@
   },
   "dependencies": {
     "web-push": "^4.0.0"
+  },
+  "description": "Use your Mac's Rex terminal sessions from your phone: a PWA over Tailscale, rendered with libghostty-vt",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/akameco/rex-web.git"
   }
 }

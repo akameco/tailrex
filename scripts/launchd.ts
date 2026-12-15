@@ -39,8 +39,21 @@ if (cmd === "install") {
 </plist>
 `,
   );
-  launchctl("bootout", `${domain}/${label}`);
-  launchctl("bootstrap", domain, plist);
+  // bootout returns before the old agent is gone, and bootstrap fails until
+  // it is: wait for it, then retry a few times.
+  const quiet = (...args: string[]) => Bun.spawnSync(["launchctl", ...args], { stdout: "ignore", stderr: "ignore" }).exitCode;
+  quiet("bootout", `${domain}/${label}`);
+  for (let i = 0; i < 50 && quiet("print", `${domain}/${label}`) === 0; i++) Bun.sleepSync(100);
+  let loaded = false;
+  for (let i = 0; i < 10 && !loaded; i++) {
+    loaded = quiet("bootstrap", domain, plist) === 0;
+    if (!loaded) Bun.sleepSync(300);
+  }
+  if (!loaded) {
+    launchctl("bootstrap", domain, plist);
+    console.error(`couldn't load ${plist}`);
+    process.exit(1);
+  }
   console.log(`installed ${plist}`);
 } else if (cmd === "uninstall") {
   launchctl("bootout", `${domain}/${label}`);
