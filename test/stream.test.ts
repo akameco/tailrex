@@ -1,6 +1,3 @@
-// Integration test against the local Rex server: open a terminal's data
-// stream, restore it with libghostty-vt (wasm), and compare the screen
-// with what Rex itself reports. Skips when no Rex server is running.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -18,7 +15,15 @@ let rex: RexControl;
 let sessionId = "";
 let blockId = "";
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number) => Bun.sleep(ms);
+
+const writeToShell = (data: string) =>
+  rex.call("block.method", { session_id: sessionId, block_id: blockId, method: "write", args: { data } });
+
+async function rexScreenText(): Promise<string> {
+  const res = await rex.call("block.method", { session_id: sessionId, block_id: blockId, method: "format", args: { format: "text" } });
+  return res.content ?? "";
+}
 
 beforeAll(async () => {
   if (!enabled) return;
@@ -33,12 +38,7 @@ beforeAll(async () => {
   blockId = view.view?.windows?.[0]?.focused_block_id ?? view.windows?.[0]?.focused_block_id;
   expect(blockId).toStartWith("block:");
   await sleep(800);
-  await rex.call("block.method", {
-    session_id: sessionId,
-    block_id: blockId,
-    method: "write",
-    args: { data: "printf '\\033[1;31mRED\\033[0m 日本語 ok\\n'\n" },
-  });
+  await writeToShell("printf '\\033[1;31mRED\\033[0m 日本語 ok\\n'\n");
   await sleep(800);
 });
 
@@ -73,27 +73,15 @@ test.skipIf(!enabled)("restores a live terminal from its snapshot", async () => 
   const text = frameToText(frame);
   expect(text).toContain("RED 日本語 ok");
 
-  // Live output after the snapshot reaches the mirror too.
-  await rex.call("block.method", {
-    session_id: sessionId,
-    block_id: blockId,
-    method: "write",
-    args: { data: "echo live-$((40+2))\n" },
-  });
+  await writeToShell("echo live-$((40+2))\n");
   await sleep(800);
-  expect(frameToText(vt.render()!)).toContain("live-42");
+  const outputAfterSnapshot = frameToText(vt.render()!);
+  expect(outputAfterSnapshot).toContain("live-42");
 
-  // Same screen as the server's own plain-text rendering.
-  const fmt = await rex.call("block.method", {
-    session_id: sessionId,
-    block_id: blockId,
-    method: "format",
-    args: { format: "text" },
-  });
-  const serverText: string = fmt.content ?? "";
-  expect(serverText).toContain("live-42");
-  const lastServerLine = serverText.trimEnd().split("\n").filter(Boolean).at(-2);
-  if (lastServerLine) expect(frameToText(vt.render()!)).toContain(lastServerLine.trim());
+  const rexScreen = await rexScreenText();
+  expect(rexScreen).toContain("live-42");
+  const lastRexLine = rexScreen.trimEnd().split("\n").filter(Boolean).at(-2);
+  if (lastRexLine) expect(frameToText(vt.render()!)).toContain(lastRexLine.trim());
   ts.close();
   vt.dispose();
 }, 15000);

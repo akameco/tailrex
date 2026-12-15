@@ -17,3 +17,9 @@ test("uploads of the same name at once each get their own file", async () => {
   expect(readdirSync(dir).sort()).toEqual(["shot-2.png", "shot-3.png", "shot-4.png", "shot.png"]);
   expect(paths.map((p) => readFileSync(p, "utf8")).sort()).toEqual([...bodies].sort());
 });
+
+test("uploads need a length and are capped", async () => {
+  const request = (headers: Record<string, string>) => new Request("http://x/api/upload", { method: "POST", body: "x", headers });
+  expect((await upload(request({ "content-length": "abc" }))).status).toBe(411);
+  expect((await upload(request({ "content-length": String(101 * 1024 * 1024) }))).status).toBe(413);
+});

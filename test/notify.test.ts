@@ -1,7 +1,3 @@
-// Integration test against the local Rex server: a program reports a
-// Claude Code permission prompt (OSC 7501), the notifier sends a push with
-// answer buttons, and answering types "1" into the terminal. Skips when no
-// Rex server is running.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,9 +7,19 @@ import { rexSocketPath, rexSocketUrl } from "../server/rexsocket";
 import { RexControl } from "../web/src/rex";
 
 const sock = rexSocketPath();
-const enabled = existsSync(sock);
-const url = enabled ? rexSocketUrl(sock, join(import.meta.dir, "../.rex-web")) : (p: string) => p;
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const rexIsRunning = existsSync(sock);
+const url = rexIsRunning ? rexSocketUrl(sock, join(import.meta.dir, "../.rex-web")) : (p: string) => p;
+const sleep = (ms: number) => Bun.sleep(ms);
+
+const NOTIFIER_BASELINE_MS = 5_500;
+const UNREACHABLE_PUSH_SERVICE = {
+  endpoint: "https://127.0.0.1:9/push",
+  keys: {
+    p256dh: "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM",
+    auth: "tBHItJI5svbpez7KI4CCXg",
+  },
+};
+const CTRL_C = "\x03";
 
 let rex: RexControl;
 let notifier: Notifier;
@@ -30,6 +36,9 @@ async function screen(): Promise<string> {
   return String(res.content ?? "");
 }
 
+const reportStatusCommand = (fields: string) => `printf '\\e]7501;${fields}\\e\\\\'`;
+const echoKeystrokesCommand = "stty -icanon; command cat -v";
+
 async function until<T>(fn: () => T | undefined, ms = 8000): Promise<T> {
   const end = Date.now() + ms;
   for (;;) {
@@ -40,8 +49,10 @@ async function until<T>(fn: () => T | undefined, ms = 8000): Promise<T> {
   }
 }
 
+const promptPush = () => until(() => sent.find((p) => p.blockId === blockId && p.token));
+
 beforeAll(async () => {
-  if (!enabled) return;
+  if (!rexIsRunning) return;
   process.env.REX_WEB_PUSH_MAC_IDLE_SECS = "0";
   rex = new RexControl(url("/api/control"), { name: "rex-web-test", version: "0", platform: "other" });
   await rex.connect();
@@ -53,51 +64,45 @@ beforeAll(async () => {
   const view = await rex.call("session.attach", { session_id: sessionId });
   blockId = view.view?.windows?.[0]?.focused_block_id ?? view.windows?.[0]?.focused_block_id;
   await sleep(800);
-  // Echo what is typed, so the answer shows up on screen.
-  await write("clear; stty -icanon; command cat -v\n");
+  await write(`clear; ${echoKeystrokesCommand}\n`);
 
-  const dir = mkdtempSync(join(tmpdir(), "rex-web-notify-"));
-  notifier = await startNotifier({ stateDir: dir, controlUrl: url("/api/control"), onSend: (p) => sent.push(p) });
-  // Nowhere to deliver; the payload is all the test needs.
-  await notifier.subscribe({ endpoint: "https://127.0.0.1:9/push", keys: { p256dh: "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM", auth: "tBHItJI5svbpez7KI4CCXg" } });
-  await sleep(5500); // the notifier's warm-up
+  const stateDir = mkdtempSync(join(tmpdir(), "rex-web-notify-"));
+  notifier = await startNotifier({ stateDir, controlUrl: url("/api/control"), onPayload: (payload) => sent.push(payload) });
+  await notifier.subscribe(UNREACHABLE_PUSH_SERVICE);
+  await sleep(NOTIFIER_BASELINE_MS);
 }, 20000);
 
 afterAll(async () => {
-  if (!enabled) return;
+  if (!rexIsRunning) return;
   if (sessionId) await rex.call("session.destroy", { session_id: sessionId }).catch(() => {});
   rex.close();
 });
 
-test.skipIf(!enabled)("a permission prompt can be answered from the notification", async () => {
-  // The status comes from the program's output, so print it from the shell.
-  await rex.call("block.method", { session_id: sessionId, block_id: blockId, method: "write", args: { data: "\x03" } });
-  await write("printf '\\e]7501;state=working:app=claude-code\\e\\\\'\n");
+test.skipIf(!rexIsRunning)("a permission prompt can be answered from the notification", async () => {
+  await write(CTRL_C);
+  await write(`${reportStatusCommand("state=working:app=claude-code")}\n`);
   await sleep(1200);
-  await write("printf '\\e]7501;state=blocked:kind=permission:app=claude-code:msg=Run ls?\\e\\\\'; command cat -v\n");
+  await write(`${reportStatusCommand("state=blocked:kind=permission:app=claude-code:msg=Run ls?")}; ${echoKeystrokesCommand}\n`);
 
-  const push = await until(() => sent.find((p) => p.blockId === blockId && p.token));
+  const push = await promptPush();
   expect(push.actions.map((a: any) => a.action)).toEqual(["allow", "deny"]);
   expect(push.title).toContain("許可待ち");
 
-  expect(await notifier.act(push.token, "allow")).toEqual({ ok: true });
+  expect(await notifier.answerPrompt(push.token, "allow")).toEqual({ ok: true });
   await until(async () => ((await screen()).includes("1") ? true : undefined) as any);
   expect(await screen()).toMatch(/cat -v\n1/);
 
-  // A token answers once.
-  expect(await notifier.act(push.token, "allow")).toEqual({ ok: false, reason: "unknown" });
+  expect(await notifier.answerPrompt(push.token, "allow")).toEqual({ ok: false, reason: "unknown" });
 }, 30000);
 
-test.skipIf(!enabled)("an answer is not sent once the prompt is gone", async () => {
+test.skipIf(!rexIsRunning)("an answer is not sent once the prompt is gone", async () => {
   sent.length = 0;
-  await write("\x03");
-  await write("printf '\\e]7501;state=working:app=claude-code\\e\\\\'\n");
+  await write(CTRL_C);
+  await write(`${reportStatusCommand("state=working:app=claude-code")}\n`);
   await sleep(1200);
-  await write("printf '\\e]7501;state=blocked:kind=permission:app=claude-code:msg=Edit file?\\e\\\\'\n");
-  const push = await until(() => sent.find((p) => p.blockId === blockId && p.token));
-  // The program moves on before the button is pressed.
-  await write("printf '\\e]7501;state=working:app=claude-code\\e\\\\'\n");
+  await write(`${reportStatusCommand("state=blocked:kind=permission:app=claude-code:msg=Edit file?")}\n`);
+  const push = await promptPush();
+  await write(`${reportStatusCommand("state=working:app=claude-code")}\n`);
   await sleep(800);
-  expect(await notifier.act(push.token, "allow")).toEqual({ ok: false, reason: "changed" });
+  expect(await notifier.answerPrompt(push.token, "allow")).toEqual({ ok: false, reason: "changed" });
 }, 30000);
-

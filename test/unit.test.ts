@@ -13,7 +13,10 @@ function run(nonce: string, chunks: string[]) {
     (m) => events.push(m),
   );
   for (const c of chunks) f.push(enc(c));
-  // Join adjacent output so chunking doesn't change the expectation.
+  return mergeAdjacentText(events);
+}
+
+function mergeAdjacentText(events: (string | RexMessage)[]) {
   const out: (string | RexMessage)[] = [];
   for (const e of events) {
     if (typeof e === "string" && typeof out.at(-1) === "string") out[out.length - 1] += e;
@@ -56,46 +59,4 @@ test("charToKey finds the US-layout key for a character", () => {
   expect(charToKey("C")).toBe("key_c");
   expect(charToKey("[")).toBe("bracket_left");
   expect(charToKey("あ")).toBeNull();
-});
-
-import { trigger } from "../server/notify";
-
-test("notify when a program starts waiting for the user", () => {
-  const st = (status: string) => ({ status });
-  expect(trigger(st("working"), st("blocked"))).toBe("blocked");
-  expect(trigger(undefined, st("blocked"))).toBe("blocked");
-  expect(trigger(st("blocked"), st("blocked"))).toBeNull();
-  expect(trigger(st("working"), st("done"))).toBe("done");
-  expect(trigger(undefined, st("done"))).toBeNull();
-  expect(trigger(st("done"), st("working"))).toBeNull();
-});
-
-import { answersFor } from "../server/notify";
-
-test("only Claude Code permission prompts get answer buttons", () => {
-  expect(answersFor({ status: "blocked", kind: "permission", app: "claude-code" }).map((a) => [a.action, a.keys])).toEqual([
-    ["allow", "1"],
-    ["deny", "\x1b"],
-  ]);
-  expect(answersFor({ status: "blocked", kind: "question", app: "claude-code" })).toEqual([]);
-  expect(answersFor({ status: "blocked", kind: "permission", app: "cargo" })).toEqual([]);
-  expect(answersFor({ status: "done", app: "claude-code" })).toEqual([]);
-});
-
-import { freePath, safeName } from "../server/upload";
-
-test("uploaded file names are safe to type unquoted", () => {
-  expect(safeName("Screenshot 2026-12-15 at 10.00.00.png")).toBe("Screenshot_2026-12-15_at_10.00.00.png");
-  expect(safeName("../../etc/passwd")).toBe("passwd");
-  expect(safeName("スクショ (1).JPG")).toBe("スクショ_1.JPG");
-  expect(safeName("$(rm -rf ~);.sh")).toBe("rm_-rf.sh");
-  expect(safeName("")).toBe("file");
-  expect(safeName(".bashrc")).toBe("bashrc");
-});
-
-test("freePath doesn't overwrite", () => {
-  const dir = require("node:fs").mkdtempSync(require("node:path").join(require("node:os").tmpdir(), "rw-"));
-  const a = freePath(dir, "a.png");
-  require("node:fs").writeFileSync(a, "x");
-  expect(freePath(dir, "a.png")).toBe(`${dir}/a-2.png`);
 });
