@@ -9,7 +9,7 @@ const FAINT_ALPHA = 0.6;
 const SQUEEZE_WIDER_THAN = 1.05;
 const SELECTION_FILL = "rgba(122,162,247,0.38)";
 const SEARCH_MATCH_FILL = "rgba(120,160,255,0.45)";
-const DOUBLE_UNDERLINE = 2;
+const UNDERLINE = { single: 1, double: 2, curly: 3, dotted: 4, dashed: 5 } as const;
 
 const CursorStyle = { bar: 0, block: 1, underline: 2, hollow: 3 } as const;
 
@@ -55,6 +55,7 @@ export class Renderer {
   #devicePixelRatio = 1;
   #scale = 1;
   #lastDrawn: Frame | null = null;
+  #lastHadSelection = false;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -110,6 +111,7 @@ export class Renderer {
   #fitCanvas(f: Frame, boxWidth: number) {
     const devicePixelRatio = window.devicePixelRatio || 1;
     const naturalWidth = f.cols * this.cellW;
+    if (boxWidth <= 0 || naturalWidth <= 0) return;
     const scale = Math.min(1, boxWidth / naturalWidth) * this.zoom;
     const cssWidth = Math.floor(naturalWidth * scale);
     const cssHeight = Math.floor(f.rows * this.cellH * scale);
@@ -143,13 +145,20 @@ export class Renderer {
 
     const previous = this.#lastDrawn;
     const comparable =
-      !this.selection && previous && previous.cols === f.cols && previous.rows === f.rows && previous.bg === f.bg && previous.fg === f.fg
+      !this.selection &&
+      !this.#lastHadSelection &&
+      previous &&
+      previous.cols === f.cols &&
+      previous.rows === f.rows &&
+      previous.bg === f.bg &&
+      previous.fg === f.fg
         ? previous
         : null;
     for (let row = 0; row < f.rows; row++) if (!this.#canSkipRow(comparable, f, row)) this.#drawRow(f, row);
     if (!this.hideCursor) this.#drawCursor(f);
     if (this.selection) this.#drawSelection(f, this.selection);
     this.#lastDrawn = f;
+    this.#lastHadSelection = this.selection !== null;
   }
 
   #drawSelection(f: Frame, selection: Selection) {
@@ -181,14 +190,44 @@ export class Renderer {
   #drawForeground(f: Frame, cell: Cell, left: number, top: number) {
     const underline = underlineOf(cell.attrs);
     const strike = cell.attrs & ATTR.strike;
-    if (isSpacerCell(cell) || cell.attrs & ATTR.invisible || (!cell.text && !underline && !strike)) return;
+    const overline = cell.attrs & ATTR.overline;
+    if (isSpacerCell(cell) || cell.attrs & ATTR.invisible || (!cell.text && !underline && !strike && !overline)) return;
     const ctx = this.#ctx;
     const width = this.cellW * cell.columns;
     ctx.fillStyle = css(cell.fg, cell.attrs & ATTR.faint ? FAINT_ALPHA : 1);
     if (cell.text) this.#drawGlyph(cellText(f.words, cell.text), cell.attrs, left, top, width);
-    if (underline) ctx.fillRect(left, top + this.cellH - 2, width, 1);
-    if (underline === DOUBLE_UNDERLINE) ctx.fillRect(left, top + this.cellH - 4, width, 1);
+    if (underline) this.#drawUnderline(underline, left, top, width);
+    if (overline) ctx.fillRect(left, top, width, 1);
     if (strike) ctx.fillRect(left, top + Math.round(this.cellH / 2), width, 1);
+  }
+
+  #drawUnderline(style: number, left: number, top: number, width: number) {
+    const ctx = this.#ctx;
+    const y = top + this.cellH - 2;
+    if (style === UNDERLINE.single) {
+      ctx.fillRect(left, y, width, 1);
+      return;
+    }
+    if (style === UNDERLINE.double) {
+      ctx.fillRect(left, y, width, 1);
+      ctx.fillRect(left, top + this.cellH - 4, width, 1);
+      return;
+    }
+    ctx.save();
+    ctx.strokeStyle = ctx.fillStyle;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    if (style === UNDERLINE.curly) {
+      const midY = top + this.cellH - 2;
+      ctx.moveTo(left, midY);
+      for (let x = 0; x <= width; x += 2) ctx.lineTo(left + x, midY + Math.sin((x / 3) * Math.PI) * 1.2);
+    } else {
+      ctx.setLineDash(style === UNDERLINE.dotted ? [1, 2] : [4, 2]);
+      ctx.moveTo(left, y + 0.5);
+      ctx.lineTo(left + width, y + 0.5);
+    }
+    ctx.stroke();
+    ctx.restore();
   }
 
   #drawGlyph(text: string, attrs: number, left: number, top: number, width: number) {

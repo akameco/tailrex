@@ -79,6 +79,14 @@ class Debouncer<Key> {
       }, this.delayMs),
     );
   }
+  cancel(key: Key) {
+    clearTimeout(this.#timers.get(key));
+    this.#timers.delete(key);
+  }
+  clear() {
+    for (const timer of this.#timers.values()) clearTimeout(timer);
+    this.#timers.clear();
+  }
 }
 
 type SessionSummary = { session_id: string; label: string };
@@ -125,7 +133,20 @@ export class Store {
   #replaceList(list: SessionSummary[]) {
     const known = new Map(this.sessions.map((s) => [s.session_id, s.view]));
     this.sessions = list.map((s) => ({ ...s, view: known.get(s.session_id) ?? null }));
+    this.#pruneDetachedBlocks();
     this.#emit();
+  }
+
+  #pruneDetachedBlocks() {
+    if (this.sessions.some((s) => s.view === null)) return;
+    const alive = new Set<string>();
+    for (const session of this.sessions) {
+      for (const window of session.view?.windows ?? []) {
+        for (const block of windowBlocks(window)) alive.add(block.block_id);
+      }
+    }
+    for (const blockId of this.status.keys()) if (!alive.has(blockId)) this.status.delete(blockId);
+    for (const blockId of this.titles.keys()) if (!alive.has(blockId)) this.titles.delete(blockId);
   }
 
   async #reloadList() {
@@ -142,11 +163,13 @@ export class Store {
       if (!session || (session.view && view.revision < session.view.revision)) return;
       session.view = view;
       session.label = view.label;
+      this.#pruneDetachedBlocks();
       this.#emit();
       for (const window of view.windows) for (const block of windowBlocks(window)) this.#loadStatusSoon(id, block.block_id);
     } catch (error) {
       if ((error as { code?: string } | null)?.code !== "session_not_found") return;
       this.sessions = this.sessions.filter((s) => s.session_id !== id);
+      this.#pruneDetachedBlocks();
       this.#emit();
     }
   }
@@ -178,7 +201,14 @@ export class Store {
   #onSessionEvent(sessionId: string, event: RexEvent) {
     if (event.type === "block_event") return this.#onBlockEvent(sessionId, event.payload ?? {});
     if (event.type === "session_label_changed") this.#relabel(sessionId, event.payload?.label);
-    if (event.type === "block_closed") this.status.delete(event.payload?.block_id);
+    if (event.type === "block_closed") {
+      const closedId = event.payload?.block_id;
+      if (typeof closedId === "string") {
+        this.#statusLoad.cancel(closedId);
+        this.status.delete(closedId);
+        this.titles.delete(closedId);
+      }
+    }
     this.#sessionRefresh.run(sessionId, () => this.refreshSession(sessionId));
   }
 

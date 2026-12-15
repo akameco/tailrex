@@ -70,9 +70,19 @@ const CONNECTION_BANNER = { open: "", connecting: t("接続しています…", 
 
 function terminalBanner() {
   if (rex.state !== "open") return CONNECTION_BANNER[rex.state];
-  if (app.terminalStatus === "ready") return "";
-  if (app.terminalStatus === "closed") return t("このペインは閉じられました", "This pane was closed");
-  return app.terminalStatus;
+  const status = app.terminalStatus;
+  if (status === "ready") return "";
+  if (status === "connecting") return t("接続しています…", "Connecting…");
+  if (status === "closed") return t("このペインは閉じられました", "This pane was closed");
+  if (status.startsWith("reconnecting (")) {
+    const detail = status.slice("reconnecting (".length, -1);
+    return t(`再接続しています（${detail}）…`, `Reconnecting (${detail})…`);
+  }
+  if (status.startsWith("error: ")) {
+    const message = status.slice("error: ".length);
+    return t(`エラー: ${message}`, `Error: ${message}`);
+  }
+  return status;
 }
 
 export function renderStatus() {

@@ -5,9 +5,12 @@ export type VapidKeys = { publicKey: string; privateKey: string };
 export type PushOptions = { vapid: VapidKeys; subject: string; ttl: number; urgency?: "very-low" | "low" | "normal" | "high" };
 
 const P256 = { name: "ECDH", namedCurve: "P-256" } as const;
+const P256_PUBLIC_KEY_BYTES = 65;
+const P256_UNCOMPRESSED_PREFIX = 0x04;
 const RECORD_SIZE = 4096;
 const LAST_RECORD_DELIMITER = 2;
 const VAPID_LIFETIME_SECONDS = 12 * 60 * 60;
+const PUSH_TIMEOUT_MS = 15_000;
 
 type Bytes = Uint8Array<ArrayBuffer>;
 
@@ -33,12 +36,17 @@ export async function generateVapidKeys(): Promise<VapidKeys> {
   return { publicKey: toBase64Url(publicKey), privateKey: d! };
 }
 
-const publicJwk = (rawPublicKey: Bytes) => ({
-  kty: "EC",
-  crv: "P-256",
-  x: toBase64Url(rawPublicKey.subarray(1, 33)),
-  y: toBase64Url(rawPublicKey.subarray(33, 65)),
-});
+function publicJwk(rawPublicKey: Bytes) {
+  if (rawPublicKey.byteLength !== P256_PUBLIC_KEY_BYTES || rawPublicKey[0] !== P256_UNCOMPRESSED_PREFIX) {
+    throw new Error("invalid P-256 public key");
+  }
+  return {
+    kty: "EC",
+    crv: "P-256",
+    x: toBase64Url(rawPublicKey.subarray(1, 33)),
+    y: toBase64Url(rawPublicKey.subarray(33, 65)),
+  };
+}
 
 export async function vapidAuthorization(endpoint: string, vapid: VapidKeys, subject: string, now = Date.now()) {
   const jwk = { ...publicJwk(fromBase64Url(vapid.publicKey)), d: vapid.privateKey };
@@ -57,6 +65,9 @@ export async function encryptPayload(
   salt: Bytes = crypto.getRandomValues(new Uint8Array(16)),
 ): Promise<Bytes> {
   const uaPublic = fromBase64Url(subscription.keys.p256dh);
+  if (uaPublic.byteLength !== P256_PUBLIC_KEY_BYTES || uaPublic[0] !== P256_UNCOMPRESSED_PREFIX) {
+    throw new Error("invalid subscriber public key");
+  }
   const authSecret = fromBase64Url(subscription.keys.auth);
   if (!sender) {
     const pair = await crypto.subtle.generateKey(P256, true, ["deriveBits"]);
@@ -69,7 +80,7 @@ export async function encryptPayload(
   const nonce = await hkdf(salt, ikm, encoder.encode("Content-Encoding: nonce\0"), 12);
 
   const plaintext = concat(encoder.encode(payload), Uint8Array.of(LAST_RECORD_DELIMITER));
-  if (plaintext.length + 16 > RECORD_SIZE) throw new Error(`push payload too large: ${payload.length} bytes`);
+  if (plaintext.length + 16 > RECORD_SIZE) throw new Error(`push payload too large: ${plaintext.length - 1} bytes`);
   const aes = await crypto.subtle.importKey("raw", cek, "AES-GCM", false, ["encrypt"]);
   const ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, aes, plaintext));
 
@@ -91,5 +102,6 @@ export async function sendPush(subscription: PushSubscription, payload: string, 
       ...(options.urgency && { Urgency: options.urgency }),
     },
     body: await encryptPayload(subscription, payload),
+    signal: AbortSignal.timeout(PUSH_TIMEOUT_MS),
   });
 }

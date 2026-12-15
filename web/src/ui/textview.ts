@@ -18,6 +18,7 @@ const counter = () => $("#textview-count");
 let fullText = "";
 let marks: HTMLElement[] = [];
 let currentMark = -1;
+let loadGeneration = 0;
 
 async function loadText(target: PaneTarget) {
   try {
@@ -31,13 +32,16 @@ async function loadText(target: PaneTarget) {
 export async function openTextView() {
   const target = app.current;
   if (!target) return;
+  const generation = ++loadGeneration;
   body().textContent = t("読み込み中…", "Loading…");
   body().style.fontSize = `${settings.fontSize}px`;
   searchField().value = "";
   counter().textContent = "";
   textView().showModal();
   imeField().blur();
-  fullText = await loadText(target);
+  const loaded = await loadText(target);
+  if (generation !== loadGeneration || !textView().open) return;
+  fullText = loaded;
   body().textContent = fullText;
   marks = [];
   body().scrollTop = body().scrollHeight;

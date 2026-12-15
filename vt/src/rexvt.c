@@ -34,37 +34,51 @@ static uint32_t rgb(GhosttyColorRgb c) {
   return ((uint32_t)c.r << 16) | ((uint32_t)c.g << 8) | (uint32_t)c.b;
 }
 
-static bool ensure_cap(RV *rv, size_t words) {
+static bool ensure_cap(RV *rv, size_t words, size_t used_words) {
   if (words <= rv->cap) return true;
+  size_t max_words = SIZE_MAX / sizeof(uint32_t);
+  if (words > max_words) return false;
   size_t cap = rv->cap ? rv->cap : 4096;
-  while (cap < words) cap *= 2;
+  while (cap < words) {
+    if (cap > max_words / 2) {
+      cap = words;
+      break;
+    }
+    cap *= 2;
+  }
   uint32_t *buf = ghostty_wasm_alloc(cap * sizeof(uint32_t));
   if (!buf) return false;
-  if (rv->buf) ghostty_wasm_free(rv->buf, rv->cap * sizeof(uint32_t));
+  if (rv->buf) {
+    for (size_t i = 0; i < used_words; i++) buf[i] = rv->buf[i];
+    ghostty_wasm_free(rv->buf, rv->cap * sizeof(uint32_t));
+  }
   rv->buf = buf;
   rv->cap = cap;
   return true;
+}
+
+EXPORT void rv_free(RV *rv) {
+  if (!rv) return;
+  if (rv->term) ghostty_terminal_free(rv->term);
+  if (rv->cells) ghostty_render_state_row_cells_free(rv->cells);
+  if (rv->rows) ghostty_render_state_row_iterator_free(rv->rows);
+  if (rv->rs) ghostty_render_state_free(rv->rs);
+  if (rv->buf) ghostty_wasm_free(rv->buf, rv->cap * sizeof(uint32_t));
+  if (rv->fmt) ghostty_free(NULL, rv->fmt, rv->fmt_len);
+  ghostty_wasm_free(rv, sizeof(RV));
 }
 
 EXPORT RV *rv_new(void) {
   RV *rv = ghostty_wasm_alloc(sizeof(RV));
   if (!rv) return NULL;
   *rv = (RV){0};
-  if (ghostty_render_state_new(NULL, &rv->rs) != GHOSTTY_SUCCESS) return NULL;
-  if (ghostty_render_state_row_iterator_new(NULL, &rv->rows) != GHOSTTY_SUCCESS) return NULL;
-  if (ghostty_render_state_row_cells_new(NULL, &rv->cells) != GHOSTTY_SUCCESS) return NULL;
+  if (ghostty_render_state_new(NULL, &rv->rs) != GHOSTTY_SUCCESS ||
+      ghostty_render_state_row_iterator_new(NULL, &rv->rows) != GHOSTTY_SUCCESS ||
+      ghostty_render_state_row_cells_new(NULL, &rv->cells) != GHOSTTY_SUCCESS) {
+    rv_free(rv);
+    return NULL;
+  }
   return rv;
-}
-
-EXPORT void rv_free(RV *rv) {
-  if (!rv) return;
-  if (rv->term) ghostty_terminal_free(rv->term);
-  ghostty_render_state_row_cells_free(rv->cells);
-  ghostty_render_state_row_iterator_free(rv->rows);
-  ghostty_render_state_free(rv->rs);
-  if (rv->buf) ghostty_wasm_free(rv->buf, rv->cap * sizeof(uint32_t));
-  if (rv->fmt) ghostty_free(NULL, rv->fmt, rv->fmt_len);
-  ghostty_wasm_free(rv, sizeof(RV));
 }
 
 // Try to restore a terminal from the snapshot at the start of `data`.
@@ -141,8 +155,7 @@ EXPORT uint32_t *rv_render(RV *rv) {
   ghostty_render_state_get(rv->rs, GHOSTTY_RENDER_STATE_DATA_ROWS, &rows);
 
   size_t ncells = (size_t)cols * rows;
-  // Room for the header, the cells, and a first guess at the text pool.
-  if (!ensure_cap(rv, HEADER_WORDS + ncells * CELL_WORDS + 1024)) return NULL;
+  if (!ensure_cap(rv, HEADER_WORDS + ncells * CELL_WORDS + 1024, 0)) return NULL;
 
   GhosttyRenderStateColors colors = GHOSTTY_INIT_SIZED(GhosttyRenderStateColors);
   ghostty_render_state_get(rv->rs, GHOSTTY_RENDER_STATE_DATA_COLORS, &colors);
@@ -186,7 +199,7 @@ EXPORT uint32_t *rv_render(RV *rv) {
         if (n == 1) {
           c[0] = cps[0];
         } else if (n > 1) {
-          if (!ensure_cap(rv, pool + n + 1)) return NULL;
+          if (!ensure_cap(rv, pool + n + 1, pool)) return NULL;
           h = rv->buf;
           c = rv->buf + HEADER_WORDS + (y * cols + x) * CELL_WORDS;
           c[0] = TEXT_POOL_FLAG | (uint32_t)pool;

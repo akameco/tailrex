@@ -41,3 +41,14 @@ test("signs a VAPID token the public key verifies", async () => {
   const valid = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, verifier, fromBase64Url(signature!), new TextEncoder().encode(`${head}.${claims}`));
   expect(valid).toBe(true);
 });
+
+test("rejects oversized payloads with UTF-8 byte count and invalid subscriber keys", async () => {
+  const huge = "あ".repeat(1400);
+  await expect(
+    encryptPayload({ endpoint: "https://push.example.net/x", keys: { p256dh: RFC8291.uaPublic, auth: RFC8291.authSecret } }, huge),
+  ).rejects.toThrow("push payload too large: 4200 bytes");
+
+  await expect(
+    encryptPayload({ endpoint: "https://push.example.net/x", keys: { p256dh: "AAAA", auth: RFC8291.authSecret } }, "hi"),
+  ).rejects.toThrow("invalid subscriber public key");
+});

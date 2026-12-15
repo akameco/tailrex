@@ -9,6 +9,7 @@ export class ReflowView {
   #copyReady: VtTerminal | null = null;
   #lastBuiltAt = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
+  #disposed = false;
 
   constructor(private readonly module: WebAssembly.Module) {}
 
@@ -37,9 +38,15 @@ export class ReflowView {
   }
 
   async build(source: VtTerminal, grid: Grid): Promise<Frame | null> {
+    if (this.#disposed) return null;
     this.#lastBuiltAt = performance.now();
     this.#copy ??= VtTerminal.create(this.module);
-    const copy = (this.#copyReady = await this.#copy);
+    const copy = await this.#copy;
+    if (this.#disposed) {
+      copy.dispose();
+      return null;
+    }
+    this.#copyReady = copy;
     copy.initBlank(grid.cols, grid.rows);
     copy.write(source.formatVt());
     copy.scrollToBottom();
@@ -52,7 +59,9 @@ export class ReflowView {
   }
 
   dispose() {
+    this.#disposed = true;
     clearTimeout(this.#timer);
     this.#copyReady?.dispose();
+    this.#copyReady = null;
   }
 }

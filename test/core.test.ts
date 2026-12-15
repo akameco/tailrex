@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { boxGlyphRects } from "../web/src/box-glyphs";
+import { boxGlyphRects, boxGlyphShape } from "../web/src/box-glyphs";
 import { headline, DONE_STAYS_NEWS_MS } from "../web/src/core/headline";
 import { InputQueue, type PendingInput } from "../web/src/core/input-queue";
 import { MAX_WHEEL_STEPS, clickReport, scrollAction } from "../web/src/core/mouse-report";
@@ -174,6 +174,15 @@ describe("misc", () => {
   test("box glyphs are drawn as rectangles", () => {
     const box = { x: 0, y: 0, w: 8, h: 16 };
     expect(boxGlyphRects("─", box)).toHaveLength(2);
+    expect(boxGlyphRects("━", box)).toHaveLength(2);
+    expect(boxGlyphRects("╋", box)).toHaveLength(4);
+    expect(boxGlyphRects("═", box)).toHaveLength(4);
+    expect(boxGlyphRects("╬", box)).toHaveLength(8);
+    expect(boxGlyphRects("▁", box)).toEqual([[0, 14, 8, 2]]);
+    expect(boxGlyphRects("▏", box)).toEqual([[0, 0, 1, 16]]);
+    expect(boxGlyphShape("░", box)).toEqual({ rects: [[0, 0, 8, 16]], alpha: 0.25 });
+    expect(boxGlyphShape("▒", box)).toEqual({ rects: [[0, 0, 8, 16]], alpha: 0.5 });
+    expect(boxGlyphShape("▓", box)).toEqual({ rects: [[0, 0, 8, 16]], alpha: 0.75 });
     expect(boxGlyphRects("█", box)).toEqual([[0, 0, 8, 16]]);
     expect(boxGlyphRects("a", box)).toBeNull();
   });

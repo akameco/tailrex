@@ -62,6 +62,7 @@ export function select(sessionId: string, windowId?: string, blockId?: string, {
 
 async function showTerminal() {
   clearSelection();
+  $("#scroll-bottom").hidden = true;
   app.view?.dispose();
   app.view = null;
   const box = $("#term-box");
@@ -81,6 +82,9 @@ async function showTerminal() {
     onStatus: (status) => {
       app.terminalStatus = status;
       renderStatus();
+    },
+    onAtBottom: (atBottom) => {
+      $("#scroll-bottom").hidden = atBottom;
     },
     onExit: () => {},
   });

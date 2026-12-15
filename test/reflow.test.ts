@@ -39,3 +39,28 @@ test.skipIf(!existsSync(wasmPath))("the reflowed copy keeps scrollback to scroll
   narrow.write(enc.encode("fresh"));
   expect(narrow.scrollbackRows()).toBe(0);
 });
+
+test.skipIf(!existsSync(wasmPath))("render buffer reallocation preserves cells and grapheme clusters", async () => {
+  const term = await vt();
+  term.initBlank(80, 30);
+  const family = "👨\u200d👩\u200d👧\u200d👦";
+  term.write(enc.encode(`HEAD ${family.repeat(200)} TAIL`));
+  const frame = term.render()!;
+  expect(frame.cols).toBe(80);
+  expect(frame.rows).toBe(30);
+  const text = frameToText(frame);
+  expect(text).toContain("HEAD");
+  expect(text).toContain(family);
+  expect(text).toContain("TAIL");
+});
+
+test.skipIf(!existsSync(wasmPath))("dispose is idempotent and guards subsequent calls", async () => {
+  const term = await vt();
+  term.initBlank(10, 4);
+  term.dispose();
+  term.dispose();
+  expect(term.render()).toBeNull();
+  expect(term.scrollbackRows()).toBe(0);
+  expect(term.formatVt()).toEqual(new Uint8Array(0));
+  expect(term.isModeOn(1000)).toBe(false);
+});

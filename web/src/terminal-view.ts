@@ -19,6 +19,7 @@ export type TerminalViewOptions = {
   fit: boolean;
   onStatus(status: string): void;
   onExit(code: number): void;
+  onAtBottom?(atBottom: boolean): void;
 };
 
 const RETRY_AFTER_STREAM_END_MS = 800;
@@ -41,6 +42,9 @@ export class TerminalView {
   #reflow: ReflowView | null = null;
   #lastFrame: Frame | null = null;
   #frameRequest = 0;
+  #retryTimer: ReturnType<typeof setTimeout> | undefined;
+  #repanTimer: ReturnType<typeof setTimeout> | undefined;
+  #lastAtBottom: boolean | null = null;
   #opening = false;
   #disposed = false;
 
@@ -66,7 +70,11 @@ export class TerminalView {
     this.#renderer.invalidate();
     this.#schedule();
     this.#fit.schedule();
-    setTimeout(() => this.#zoom.keepInside(), REPAN_AFTER_RESIZE_MS);
+    clearTimeout(this.#repanTimer);
+    this.#repanTimer = setTimeout(() => {
+      this.#repanTimer = undefined;
+      this.#zoom.keepInside();
+    }, REPAN_AFTER_RESIZE_MS);
   }
 
   #onZoomLevel(level: number) {
@@ -175,6 +183,8 @@ export class TerminalView {
 
   async open() {
     if (this.#opening || this.#disposed) return;
+    clearTimeout(this.#retryTimer);
+    this.#retryTimer = undefined;
     this.#opening = true;
     this.options.onStatus("connecting");
     try {
@@ -195,13 +205,15 @@ export class TerminalView {
       this.#stream.open(ticket);
     } catch (error) {
       this.options.onStatus(`error: ${(error as Error | null)?.message ?? error}`);
-      setTimeout(() => void this.open(), RETRY_AFTER_ERROR_MS);
+      if (!this.#disposed) this.#retryTimer = setTimeout(() => void this.open(), RETRY_AFTER_ERROR_MS);
     } finally {
       this.#opening = false;
     }
   }
 
   #closeStream() {
+    clearTimeout(this.#retryTimer);
+    this.#retryTimer = undefined;
     this.#stream?.close();
     this.#vt?.dispose();
     this.#vt = null;
@@ -221,7 +233,7 @@ export class TerminalView {
         if (this.#stream !== stream || this.#disposed) return;
         if (reason === "block_closed") return this.options.onStatus("closed");
         this.options.onStatus(`reconnecting (${detail})`);
-        setTimeout(() => void this.open(), RETRY_AFTER_STREAM_END_MS);
+        this.#retryTimer = setTimeout(() => void this.open(), RETRY_AFTER_STREAM_END_MS);
       },
     });
     return stream;
@@ -271,6 +283,11 @@ export class TerminalView {
   #show(frame: Frame) {
     this.#lastFrame = frame;
     this.#renderer.draw(frame, this.#box.clientWidth);
+    const bottom = this.atBottom;
+    if (this.#lastAtBottom !== bottom) {
+      this.#lastAtBottom = bottom;
+      this.options.onAtBottom?.(bottom);
+    }
   }
 
   setReflow(on: boolean) {
@@ -345,6 +362,7 @@ export class TerminalView {
     this.#disposed = true;
     this.#resizeObserver.disconnect();
     cancelAnimationFrame(this.#frameRequest);
+    clearTimeout(this.#repanTimer);
     this.#fit.cancel();
     this.#closeStream();
     this.#reflow?.dispose();

@@ -55,6 +55,7 @@ setRender(renderAll);
 setUpSidebar();
 setUpSidebarView();
 $("#new-session").addEventListener("click", () => void newSession());
+$("#scroll-bottom").addEventListener("click", () => app.view?.scrollToBottom());
 setUpPaneMenu();
 setUpSettings();
 setUpSelection();

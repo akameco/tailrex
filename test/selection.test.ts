@@ -37,3 +37,10 @@ test.skipIf(!existsSync(wasmPath))("wordAt picks the run of non-blank cells", as
   const w = wordAt(f, 6, 0);
   expect(selectionText(f, w)).toBe("~/dev/rex-web");
 });
+
+test.skipIf(!existsSync(wasmPath))("wordAt selects wide characters even when tapping the trailing cell", async () => {
+  const f = await term(30, 2, "go 日本語 now");
+  const selection = wordAt(f, 6, 0);
+  expect(selection).toEqual({ startCol: 3, startRow: 0, endCol: 8, endRow: 0 });
+  expect(selectionText(f, selection)).toBe("日本語");
+});

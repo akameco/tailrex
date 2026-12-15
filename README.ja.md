@@ -20,31 +20,32 @@
   <img src="docs/snippets.png" width="260" alt="ワンタップで送る定型文">
 </p>
 
-> Rex の非公式なコンパニオンです。画面はブラウザの言語に合わせて日本語か英語になります（`localStorage` の `rex-web.lang` に `ja` / `en` を入れると固定できます）。
+> Rex の非公式なコンパニオンです。画面はブラウザの言語に合わせて日本語か英語になり、サイドバーの下部設定からいつでも切り替えられます。
 
 ## できること
 
 **呼ばれたらわかる**
 - ペインが入力待ちになったとき・作業を終えたときに Web Push で通知。Mac を使っている間は送らない
 - Claude Code の許可の確認には、通知に **許可 / 拒否** のボタンが付く。サーバーは同じ確認がまだ出ていることを確かめてからキーを送る
-- サイドバーに、各タブが何を待っているかを表示。タップでそこへ移る
+- サイドバーの目のアイコンでセッションツリーと状態別一覧（入力待ち・作業中・エラー・完了）を切り替え、タップでそのペインへ移る
 
 **スマホで使えるターミナル**
 - [libghostty-vt](https://github.com/ghostty-org/ghostty) を WebAssembly にして描画。色・全角・代替画面・マウスまで Mac と同じ
-- Esc / Tab / Ctrl / Alt / 矢印 / 貼付 の補助キー。キーボードは ⌨ を押したときだけ開く
+- キーボード切替・Esc・Tab・Ctrl・Alt・Shift・矢印・Enter・貼付を備えた補助キー。キーボードはキーボードボタンを押したときだけ開く
 - マウスを読むプログラム（Claude Code のボタン、vim、less）には、タップをクリックとして送る
 - 2 本指で拡大。拡大後の大きさで描き直すので文字がぼけない
 - **読みやすい表示**（↩︎）: Mac のターミナルの大きさは変えずに、中身をスマホの幅で折り返し直す
 - **この画面の大きさに合わせる**: ペインをスマホの大きさにする。Mac を触ると Mac の大きさに戻り、スマホを触るとまた合わせる
+- スクロールバック中は右下に**一番下へ戻る**（`↓`）ボタンを表示
 
 **読む・コピーする**
 - 長押しでスクロールバックをテキストで開く。OS の選択・コピーと、検索が使える
-- ターミナル上でも選んでコピーできる。折り返された URL は 1 行としてコピーされる
+- ターミナル上でダブルタップすると単語や URL を選択でき、ハンドルで範囲を調整してコピーできる。折り返された URL は 1 行としてコピーされる
 
 **Mac に送る**
-- `+` か Android の共有メニューから、写真・スクショ・ログを `~/Downloads/rex-web` に送り、そのパスをターミナルに入力する。Claude Code に「このスクショを見て」と頼むときに便利
-- ★ の定型文: `/clear`、`continue`、`git status` などを Enter 付きでワンタップで送る。追加・削除できる
-- 文字のキー（初期は `/` `-` `|` `~`）は長押しで中身を変えられる。Enter は付けずに入力する。空にすると元に戻る
+- 添付アイコンか Android の共有メニューから、写真・スクショ・ログを `~/Downloads/rex-web` に送り、そのパスをターミナルに入力する。Claude Code に「このスクショを見て」と頼むときに便利
+- 定型文アイコン: `/clear`、`continue`、`git status` などを Enter 付きでワンタップで送る。追加・削除できる
+- 文字のキー（初期は `/` `-`）は長押しで中身を変えられる。Enter は付けずに入力する。空にすると元に戻る
 
 **セッションの管理**
 - セッションとタブの作成・名前変更・並べ替え・終了、ペインの分割と終了
@@ -61,7 +62,7 @@ bun run setup
 
 `setup` は、アプリのビルド（[zig](https://ziglang.org) 0.17 が無ければビルド済みの `rexvt.wasm` をダウンロード）、LaunchAgent でのサーバーの常駐、`tailscale serve` での tailnet への公開を行い、開く URL を表示する。スマホの Chrome でその URL を開き、「ホーム画面に追加」する。
 
-やめるとき: `bun run uninstall`
+状態の診断: `bun run doctor`、やめるとき: `bun run uninstall`
 
 ## 仕組み
 
@@ -83,10 +84,10 @@ server/server.ts（127.0.0.1:7298、bun）
 rex-web を開ける人は Mac のシェルを使えるので、既定で閉じている。
 
 - サーバーは `127.0.0.1` だけで待ち受ける。`tailscale serve` で tailnet の中から HTTPS で届くようにするだけで、インターネットには出さない（`tailscale funnel` は使わないこと）
-- Tailscale 経由の接続は、許可した tailnet のログインに限る。既定は Mac の Tailscale ユーザー。`REX_WEB_ALLOWED_LOGINS`（カンマ区切り）で変えられる
-- WebSocket と、状態を変えるリクエストは、アプリ自身の Origin からのものだけを通す。ほかのサイトからはターミナルを操作できない。iframe への埋め込みも許さない（`frame-ancestors 'self'`）。例外は `REX_WEB_FRAME_ORIGINS` に書いた Origin で、埋め込みと、今のペインへの入力ができる。自分の拡張など、信頼できるものだけを書く
+- Tailscale 経由の接続は、ループバック経由かつ許可した `Tailscale-User-Login` に限る。既定は Mac の Tailscale ユーザー。`REX_WEB_ALLOWED_LOGINS`（カンマ区切り）で変えられる
+- WebSocket と、状態を変えるリクエストは、アプリ自身の Origin（`Host` および HTTPS プロトコル）からのものだけを通す。静的配信には厳格な Content-Security-Policy、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`、iframe 埋め込み禁止（`frame-ancestors 'self'` / `X-Frame-Options: SAMEORIGIN`）を適用する。例外は `REX_WEB_FRAME_ORIGINS` に書いた Origin で、埋め込みと今のペインへの入力ができる。自分の拡張など、信頼できるものだけを書く
 - 通知からの返答は使い捨てのトークンで、30 分で切れ、確認の内容が変わっていたら送らない
-- プッシュの本文はスマホの鍵で暗号化され、プッシュサービスには読めない。VAPID の鍵は `.rex-web/vapid.json`（0600）に置く。`REX_WEB_VAPID_PUBLIC_KEY` と `REX_WEB_VAPID_PRIVATE_KEY` があればそちらを使う
+- プッシュの本文はスマホの鍵で暗号化され、プッシュサービスには読めない。VAPID の鍵や購読情報は `.rex-web/` に `0600` で保存する。`REX_WEB_VAPID_PUBLIC_KEY` と `REX_WEB_VAPID_PRIVATE_KEY` があればそちらを使う
 
 ## 設定
 
@@ -106,8 +107,8 @@ rex-web を開ける人は Mac のシェルを使えるので、既定で閉じ�
 bun install
 bun run build        # vt/ を zig で wasm にし、web/ を dist/ にまとめる
 bun run start        # サーバーを前面で起動
-bun test             # 単体テスト。ローカルで Rex が動いていれば結合テストも
-bun run typecheck
+bun run check        # 型チェックと単体・結合テスト
+bun run doctor       # Rex・wasm・LaunchAgent・サーバー・Tailscale の状態を診断
 ```
 
 | パス | |

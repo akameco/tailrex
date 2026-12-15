@@ -20,7 +20,7 @@
   <img src="docs/snippets.png" width="260" alt="Snippets sent with one tap">
 </p>
 
-> An unofficial companion for Rex. The UI follows your browser's language: English or Japanese.
+> An unofficial companion for Rex. The UI follows your browser's language (English or Japanese) and can be switched in the sidebar settings.
 
 ## Why
 
@@ -33,24 +33,25 @@ It is the same Rex session: the Mac keeps running everything, and the phone is o
 **Know when something needs you**
 - Web Push when a pane starts waiting for input or finishes, sent only while you are away from the Mac
 - **Allow / Deny** right in the notification for Claude Code permission prompts. The server checks the prompt is still the same one before typing the answer
-- The sidebar shows what each tab is waiting for; tap to jump there
+- The sidebar lets you toggle between the session tree and a status-grouped view (the eye button) showing waiting, working, error, and done panes; tap to jump there
 
 **A terminal that works on a phone**
 - Rendered by [libghostty-vt](https://github.com/ghostty-org/ghostty) compiled to WebAssembly: colors, wide characters, alternate screen, mouse reporting, exactly like the Mac
-- Key bar with Esc, Tab, Ctrl, Alt, arrows and paste; the keyboard opens only when you ask for it
+- Key bar with keyboard toggle, Esc, Tab, Ctrl, Alt, Shift, arrows, Enter, and paste; the soft keyboard opens only when you ask for it
 - Taps are clicks for programs that read the mouse (Claude Code's buttons, vim, less)
 - Pinch to zoom, drawn sharp at every size
 - **Readable view**: re-wraps the output to the phone's width without resizing the Mac's terminal
 - Or **fit**: the pane takes the phone's size, and gives it back to the Mac the moment you touch the Mac again
+- **Jump to bottom** (`↓`) button appears while scrolled back
 
 **Read and copy**
 - Long press opens the scrollback as plain text: native selection, copy, and search
-- Select and copy in the terminal itself, with wrapped URLs copied as one line
+- Double tap selects a word or URL on the terminal; drag handles adjust the selection, with wrapped URLs copied as one line
 
 **Send things to the Mac**
-- `+` or Android's share sheet: photos, screenshots, logs go to `~/Downloads/rex-web` and their paths are typed into the terminal — handy for "look at this screenshot" in Claude Code
-- ★ snippets: `/clear`, `continue`, `git status`… sent with Enter in one tap
-- Text keys (`/` `-` `|` `~` to start): long press to change what they type, without Enter; leave it empty to restore
+- Attach icon or Android's share sheet: photos, screenshots, logs go to `~/Downloads/rex-web` and their paths are typed into the terminal — handy for "look at this screenshot" in Claude Code
+- Snippets icon: `/clear`, `continue`, `git status`… sent with Enter in one tap; add or remove your own
+- Text keys (`/` `-` to start): long press to change what they type, without Enter; leave it empty to restore
 
 **Manage sessions**
 - Create, rename, reorder and close sessions and tabs; split and close panes
@@ -67,7 +68,7 @@ bun run setup
 
 `setup` builds the app (downloading a prebuilt `rexvt.wasm` if [zig](https://ziglang.org) 0.17 isn't installed), keeps the server running with a LaunchAgent, publishes it on your tailnet with `tailscale serve`, and prints the URL. Open it in Chrome on your phone and choose **Add to Home screen**.
 
-To remove it: `bun run uninstall`.
+To check your installation at any time: `bun run doctor`. To remove it: `bun run uninstall`.
 
 ## How it works
 
@@ -89,10 +90,10 @@ The browser restores each pane from Rex's Ghostty snapshot, then feeds the live 
 rex-web gives whoever can open it a shell on your Mac, so it is locked down by default:
 
 - The server listens on `127.0.0.1` only. `tailscale serve` makes it reachable inside your tailnet over HTTPS, never from the internet (that would be `tailscale funnel` — don't).
-- Requests through Tailscale must come from an allowed tailnet login: by default, the Mac's own Tailscale user. Set `REX_WEB_ALLOWED_LOGINS` (comma-separated) to change it.
-- WebSockets and every state-changing request must come from the app's own origin, so other sites can't drive your terminal. Other sites can't frame the app either (`frame-ancestors 'self'`). The one exception is origins you list in `REX_WEB_FRAME_ORIGINS`: they can frame it and type into the current pane, so list only pages you trust, such as your own extension.
+- Requests through Tailscale must arrive over loopback and carry an allowed `Tailscale-User-Login` header: by default, the Mac's own Tailscale user. Set `REX_WEB_ALLOWED_LOGINS` (comma-separated) to change it.
+- WebSockets and every state-changing request must come from the app's own origin (matching `Host` and HTTPS protocol when behind `tailscale serve`), so other sites can't drive your terminal. Static responses enforce strict Content-Security-Policy, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `frame-ancestors 'self'` (`X-Frame-Options: SAMEORIGIN`). The one exception for framing is origins you list in `REX_WEB_FRAME_ORIGINS`: they can frame it and type into the current pane, so list only pages you trust, such as your own extension.
 - Notification answers use a one-time token, expire after 30 minutes, and are refused if the prompt has changed.
-- Push messages are end-to-end encrypted to your phone; the push service can't read them. The VAPID key lives in `.rex-web/vapid.json` (mode 0600) unless you set `REX_WEB_VAPID_PUBLIC_KEY` / `REX_WEB_VAPID_PRIVATE_KEY`.
+- Push messages are end-to-end encrypted to your phone; the push service can't read them. The VAPID key and push subscriptions live in `.rex-web/` with mode `0600` unless you set `REX_WEB_VAPID_PUBLIC_KEY` / `REX_WEB_VAPID_PRIVATE_KEY`.
 
 ## Configuration
 
@@ -112,8 +113,8 @@ rex-web gives whoever can open it a shell on your Mac, so it is locked down by d
 bun install
 bun run build        # zig build of vt/ → wasm, then bundle web/ into dist/
 bun run start        # run the server in the foreground
-bun test             # unit tests; integration tests run when a local Rex is up
-bun run typecheck
+bun run check        # typecheck + unit/integration tests
+bun run doctor       # inspect local Rex, wasm, LaunchAgent, server, and Tailscale
 ```
 
 | Path | |
@@ -127,6 +128,11 @@ bun run typecheck
 | `server/notify.ts` | Watches for waiting panes, sends Web Push, takes answers |
 
 Rex documents its API at `/llms.txt` on its socket: `curl --unix-socket ~/Library/Application\ Support/rex/server.sock http://localhost/llms.txt`.
+
+## Notes
+
+- When **Show the chosen tab on the Mac too** is enabled, selecting a tab or pane also switches the active tab in Rex on your Mac.
+- Ghostty's snapshot format does not yet guarantee cross-version compatibility. If rendering breaks after updating Rex, update the `ghostty` dependency in `vt/build.zig.zon` to match Rex's version and run `bun run build`.
 
 ## Credits
 

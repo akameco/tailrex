@@ -113,7 +113,7 @@ let toastTimer: ReturnType<typeof setTimeout> | undefined;
 export function toast(message: string) {
   const el = $("#toast");
   el.textContent = message;
-  el.hidePopover();
+  if (el.matches(":popover-open")) el.hidePopover();
   el.showPopover();
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.hidePopover(), TOAST_MS);

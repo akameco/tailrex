@@ -8,9 +8,12 @@ type Frame = string | Uint8Array<ArrayBuffer>;
 type BunClientWebSocket = WebSocket & { terminate(): void };
 
 const MAX_FRAME_BYTES = 4 * 1024 * 1024;
+const MAX_QUEUED_FRAMES = 256;
+const MAX_QUEUED_BYTES = MAX_FRAME_BYTES;
 const NORMAL_CLOSURE = 1000;
 const NO_STATUS_RECEIVED = 1005;
 const ABNORMAL_CLOSURE = 1006;
+const POLICY_VIOLATION = 1008;
 const RESUMABLE_DROP = 4006;
 const CODES_FORBIDDEN_IN_CLOSE_FRAMES = new Set([NO_STATUS_RECEIVED, ABNORMAL_CLOSURE]);
 
@@ -21,6 +24,7 @@ export const firstProtocol = (header: string | null) => (header ?? "").split(","
 
 class Relay {
   #waitingForOpen: Frame[] = [];
+  #queuedBytes = 0;
 
   constructor(
     readonly client: ServerWebSocket<RelayData>,
@@ -34,12 +38,26 @@ class Relay {
   }
 
   toUpstream(frame: Frame) {
-    if (this.upstream.readyState === WebSocket.OPEN) this.upstream.send(frame);
-    else this.#waitingForOpen.push(frame);
+    if (this.upstream.readyState === WebSocket.OPEN) {
+      this.upstream.send(frame);
+      return;
+    }
+    if (this.upstream.readyState !== WebSocket.CONNECTING) return;
+    const frameBytes = typeof frame === "string" ? Buffer.byteLength(frame) : frame.byteLength;
+    if (this.#waitingForOpen.length >= MAX_QUEUED_FRAMES || this.#queuedBytes + frameBytes > MAX_QUEUED_BYTES) {
+      this.#waitingForOpen = [];
+      this.#queuedBytes = 0;
+      this.dropKeepingResumable();
+      this.#closeClient(POLICY_VIOLATION, "queue overflow");
+      return;
+    }
+    this.#waitingForOpen.push(frame);
+    this.#queuedBytes += frameBytes;
   }
 
   endSession() {
-    this.upstream.close(NORMAL_CLOSURE);
+    if (this.upstream.readyState === WebSocket.OPEN) this.upstream.close(NORMAL_CLOSURE);
+    else this.upstream.terminate();
   }
 
   dropKeepingResumable() {
@@ -49,9 +67,11 @@ class Relay {
   #flush() {
     for (const frame of this.#waitingForOpen) this.upstream.send(frame);
     this.#waitingForOpen = [];
+    this.#queuedBytes = 0;
   }
 
   #toClient(data: string | ArrayBuffer) {
+    if (this.client.readyState !== WebSocket.OPEN) return;
     if (typeof data === "string") this.client.sendText(data);
     else this.client.sendBinary(new Uint8Array(data));
   }
