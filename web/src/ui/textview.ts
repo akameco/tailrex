@@ -1,11 +1,12 @@
 import { app, blockMethod, errorText, type PaneTarget } from "../app";
-import { findMatches, splitByMatches, wrapIndex } from "../core/search";
+import { findMatches, wrapIndex } from "../core/search";
 import { readNewestText } from "../core/tail";
+import { buildTextSegments } from "../core/url";
 import { $, h } from "../dom";
 import { t } from "../i18n";
 import { settings } from "../settings";
 import { imeField } from "../terminal-input";
-import { copyOrShow, toast } from "./overlay";
+import { copyOrShow } from "./overlay";
 
 const SEARCH_DEBOUNCE_MS = 200;
 const TRAILING_NEWLINES = /\n+$/;
@@ -42,17 +43,37 @@ export async function openTextView() {
   const loaded = await loadText(target);
   if (generation !== loadGeneration || !textView().open) return;
   fullText = loaded;
-  body().textContent = fullText;
-  marks = [];
+  renderBody();
   body().scrollTop = body().scrollHeight;
 }
 
-function highlight(query: string) {
+function renderBody(query = "") {
   const matches = findMatches(fullText, query);
-  const { plain, marked } = splitByMatches(fullText, matches);
-  marks = marked.map((text) => h("mark", {}, text));
+  const segments = buildTextSegments(fullText, matches);
+  marks = [];
   currentMark = -1;
-  body().replaceChildren(...plain.flatMap((text, i) => (marks[i] ? [text, marks[i]] : [text])));
+  const nodes: (Node | string)[] = [];
+  let activeLink: HTMLAnchorElement | null = null;
+  let activeUrl: string | null = null;
+  for (const segment of segments) {
+    if (segment.url !== activeUrl) {
+      if (activeLink) nodes.push(activeLink);
+      activeUrl = segment.url;
+      activeLink = activeUrl
+        ? h("a", { className: "term-link", href: activeUrl, target: "_blank", rel: "noopener noreferrer" })
+        : null;
+    }
+    let node: Node | string = segment.text;
+    if (segment.marked) {
+      const mark = h("mark", {}, segment.text);
+      marks.push(mark);
+      node = mark;
+    }
+    if (activeLink) activeLink.append(node);
+    else nodes.push(node);
+  }
+  if (activeLink) nodes.push(activeLink);
+  body().replaceChildren(...nodes);
   if (query) goToMark(marks.length - 1);
   else counter().textContent = "";
 }
@@ -72,26 +93,27 @@ function goToMark(index: number) {
 
 async function copyFromTextView() {
   const selected = getSelection()?.toString() ?? "";
-  try {
-    await navigator.clipboard.writeText(selected || body().textContent || "");
-    toast(selected ? t("選択部分をコピーしました", "Copied the selection") : t("すべてコピーしました", "Copied all"));
-  } catch {
-    toast(t("コピーできませんでした", "Couldn't copy"));
-  }
+  const text = selected || body().textContent || "";
+  if (!text) return;
+  await copyOrShow(text, {
+    copied: selected ? t("選択部分をコピーしました", "Copied the selection") : t("すべてコピーしました", "Copied all"),
+    title: t("テキスト", "Text"),
+  });
 }
 
 export async function copyScreen() {
   const target = app.current;
   if (!target) return;
   const { content } = await blockMethod(target, "format", { format: "text" });
-  await copyOrShow(String(content ?? ""), { copied: t("コピーしました", "Copied"), title: t("画面のテキスト", "Screen text") });
+  const text = String(content ?? "").replace(TRAILING_NEWLINES, "");
+  await copyOrShow(text, { copied: t("コピーしました", "Copied"), title: t("画面のテキスト", "Screen text") });
 }
 
 export function setUpTextView() {
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   searchField().addEventListener("input", () => {
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => highlight(searchField().value), SEARCH_DEBOUNCE_MS);
+    searchTimer = setTimeout(() => renderBody(searchField().value), SEARCH_DEBOUNCE_MS);
   });
   searchField().addEventListener("keydown", (e) => {
     if (e.key === "Escape") textView().close();

@@ -28,6 +28,12 @@ const REPAN_AFTER_RESIZE_MS = 50;
 const CONNECTING_STATUS_DELAY_MS = 200;
 const NO_MODES: TerminalModes = { mouse: false, sgr: false, alternateScreen: false };
 
+function sameSelection(a: Selection | null, b: Selection | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.startCol === b.startCol && a.startRow === b.startRow && a.endCol === b.endCol && a.endRow === b.endRow;
+}
+
 export class TerminalView {
   readonly sessionId: string;
   readonly blockId: string;
@@ -174,6 +180,12 @@ export class TerminalView {
 
   setSelection(selection: Selection | null) {
     this.#renderer.selection = selection;
+    this.#redrawAll();
+  }
+
+  setHoverLink(selection: Selection | null) {
+    if (sameSelection(this.#renderer.hoverLink, selection)) return;
+    this.#renderer.hoverLink = selection;
     this.#redrawAll();
   }
 

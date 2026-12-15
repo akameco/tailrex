@@ -127,11 +127,36 @@ export async function attempt(what: string, task: () => Promise<unknown>) {
   }
 }
 
-export async function copyOrShow(text: string, { copied, title }: { copied: string; title: string }) {
+function legacyCopy(text: string): boolean {
+  const host = document.querySelector("dialog[open]") ?? document.body;
+  const area = Object.assign(document.createElement("textarea"), { value: text, readOnly: true });
+  Object.assign(area.style, { position: "fixed", left: "-9999px", top: "0", opacity: "0" });
+  host.append(area);
+  area.focus();
+  area.select();
+  area.setSelectionRange(0, text.length);
+  let copied = false;
   try {
-    await navigator.clipboard.writeText(text);
-    toast(copied);
+    copied = document.execCommand("copy");
   } catch {
-    showTextDialog(title, text);
+    copied = false;
+  } finally {
+    area.remove();
   }
+  return copied;
+}
+
+export async function writeClipboard(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {}
+  return legacyCopy(text);
+}
+
+export async function copyOrShow(text: string, { copied, title }: { copied: string; title: string }) {
+  if (await writeClipboard(text)) toast(copied);
+  else showTextDialog(title, text);
 }

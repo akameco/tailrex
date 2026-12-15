@@ -1,3 +1,5 @@
+import { findUrls } from "./core/url";
+
 export const HEADER_WORDS = 16;
 export const CELL_WORDS = 4;
 
@@ -297,3 +299,82 @@ export function wordAt(f: Frame, col: number, row: number): Selection {
 }
 
 export const frameToText = (f: Frame) => Array.from({ length: f.rows }, (_, row) => rowText(f, row).trimEnd()).join("\n");
+
+function logicalRowSpan(f: Frame, row: number): { startRow: number; endRow: number } {
+  let startRow = row;
+  while (startRow > 0 && rowSoftWraps(f, startRow - 1)) startRow -= 1;
+  let endRow = row;
+  while (endRow + 1 < f.rows && rowSoftWraps(f, endRow)) endRow += 1;
+  return { startRow, endRow };
+}
+
+function lastNonBlankCol(f: Frame, row: number): number {
+  for (let col = f.cols - 1; col >= 0; col--) {
+    const { text, attrs } = cell(f, col, row);
+    if (isSpacer(attrs)) {
+      if (widthOf(attrs) === WIDE.spacerTail && col > 0 && cell(f, col - 1, row).text !== 0) return col;
+      continue;
+    }
+    if (text !== 0 && cellText(f.words, text) !== " ") return col;
+  }
+  return -1;
+}
+
+export function lineAt(f: Frame, row: number): Selection {
+  if (f.cols <= 0 || f.rows <= 0) return { startCol: 0, startRow: 0, endCol: 0, endRow: 0 };
+  const clampedRow = Math.max(0, Math.min(row, f.rows - 1));
+  const { startRow, endRow } = logicalRowSpan(f, clampedRow);
+  let nonBlankEndRow = endRow;
+  let endCol = -1;
+  while (nonBlankEndRow >= startRow) {
+    endCol = lastNonBlankCol(f, nonBlankEndRow);
+    if (endCol >= 0) break;
+    nonBlankEndRow -= 1;
+  }
+  return endCol >= 0 ? { startCol: 0, startRow, endCol, endRow: nonBlankEndRow } : { startCol: 0, startRow, endCol: 0, endRow: startRow };
+}
+
+export function wholeScreenSelection(f: Frame): Selection | null {
+  if (f.cols <= 0 || f.rows <= 0) return null;
+  for (let row = f.rows - 1; row >= 0; row--) {
+    const endCol = lastNonBlankCol(f, row);
+    if (endCol >= 0) return { startCol: 0, startRow: 0, endCol, endRow: row };
+  }
+  return null;
+}
+
+export function urlAt(f: Frame, col: number, row: number): { url: string; selection: Selection } | null {
+  if (col < 0 || row < 0 || col >= f.cols || row >= f.rows) return null;
+  let targetCol = col;
+  const targetWidth = widthOf(cell(f, targetCol, row).attrs);
+  if (targetWidth === WIDE.spacerTail && targetCol > 0) targetCol -= 1;
+  else if (targetWidth === WIDE.spacerHead) return null;
+
+  const { startRow, endRow } = logicalRowSpan(f, row);
+  let line = "";
+  const charCells: { start: Point; end: Point }[] = [];
+  let targetCharIndex = -1;
+
+  for (let r = startRow; r <= endRow; r++) {
+    for (let c = 0; c < f.cols; c++) {
+      const { text, attrs } = cell(f, c, r);
+      if (isSpacer(attrs)) continue;
+      const ch = cellText(f.words, text) || " ";
+      const endCol = widthOf(attrs) === WIDE.wide && c + 1 < f.cols ? c + 1 : c;
+      if (r === row && c === targetCol) targetCharIndex = line.length;
+      line += ch;
+      for (let k = 0; k < ch.length; k++) charCells.push({ start: { col: c, row: r }, end: { col: endCol, row: r } });
+    }
+  }
+  if (targetCharIndex < 0) return null;
+
+  for (const match of findUrls(line)) {
+    if (targetCharIndex >= match.index && targetCharIndex < match.index + match.length) {
+      const first = charCells[match.index];
+      const last = charCells[match.index + match.length - 1];
+      if (!first || !last) return null;
+      return { url: match.url, selection: orderSelection(first.start, last.end) };
+    }
+  }
+  return null;
+}

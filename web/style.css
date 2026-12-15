@@ -521,6 +521,10 @@ button {
   padding: 2px;
   user-select: none;
   -webkit-touch-callout: none;
+
+  &.link-cursor {
+    cursor: pointer;
+  }
 }
 
 .term-canvas {
@@ -864,6 +868,12 @@ dialog {
   border: 2px solid var(--on-accent);
   z-index: 30;
   touch-action: none;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: -11px;
+  }
 }
 
 #sel-bar {
@@ -885,6 +895,7 @@ dialog {
   }
 }
 
+#sel-open,
 #sel-copy {
   color: var(--accent);
   font-weight: 600;
@@ -951,6 +962,12 @@ dialog {
       background: var(--blocked);
       color: var(--on-accent);
     }
+  }
+
+  a.term-link {
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
 }
 

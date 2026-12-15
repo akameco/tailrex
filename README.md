@@ -45,8 +45,8 @@ It is the same Rex session: the Mac keeps running everything, and the phone is o
 - **Jump to bottom** (`↓`) button appears while scrolled back
 
 **Read and copy**
-- Long press opens the scrollback as plain text: native selection, copy, and search
-- Double tap selects a word or URL on the terminal; drag handles adjust the selection, with wrapped URLs copied as one line
+- Long press opens the scrollback as plain text: native selection, copy, search, and clickable URL links
+- Tap a URL (or `Cmd/Ctrl + click` on desktop) to open or copy it; double tap selects a word and triple tap selects a logical line, with wrapped URLs copied as one line
 
 **Send things to the Mac**
 - Attach icon or Android's share sheet: photos, screenshots, logs go to `~/Downloads/rex-web` and their paths are typed into the terminal — handy for "look at this screenshot" in Claude Code
