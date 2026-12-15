@@ -49,8 +49,9 @@ It is the same Rex session: the Mac keeps running everything, and the phone is o
 - Select and copy in the terminal itself, with wrapped URLs copied as one line
 
 **Send things to the Mac**
-- 📎 or Android's share sheet: photos, screenshots, logs go to `~/Downloads/rex-web` and their paths are typed into the terminal — handy for "look at this screenshot" in Claude Code
+- `+` or Android's share sheet: photos, screenshots, logs go to `~/Downloads/rex-web` and their paths are typed into the terminal — handy for "look at this screenshot" in Claude Code
 - ★ snippets: `/clear`, `continue`, `git status`… sent with Enter in one tap
+- Text keys (`/` `-` `|` `~` to start): long press to change what they type, without Enter; leave it empty to restore
 
 **Manage sessions**
 - Create, rename, reorder and close sessions and tabs; split and close panes

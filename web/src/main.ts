@@ -588,7 +588,8 @@ function renderStatus() {
 
 // Six keys a row on the left; the arrows sit in a block on the right
 // (see .kb-up etc. in style.css).
-const KEYS: { label: string; key?: string; mod?: "ctrl" | "alt" | "shift"; text?: string; act?: string; wide?: boolean; cls?: string }[] = [
+// Text keys (slot) type their text without Enter; a long press changes it.
+const KEYS: { label: string; key?: string; mod?: "ctrl" | "alt" | "shift"; slot?: number; act?: string; wide?: boolean; cls?: string }[] = [
   { label: "⌨", act: "keyboard" },
   { label: "Esc", key: "escape" },
   { label: "Tab", key: "tab" },
@@ -596,36 +597,80 @@ const KEYS: { label: string; key?: string; mod?: "ctrl" | "alt" | "shift"; text?
   { label: "Alt", mod: "alt" },
   { label: "Shift", mod: "shift" },
   { label: "^C", act: "ctrl-c" },
-  { label: "/", text: "/" },
-  { label: "-", text: "-" },
-  { label: "|", text: "|" },
-  { label: "~", text: "~" },
+  { label: "", slot: 0 },
+  { label: "", slot: 1 },
+  { label: "", slot: 2 },
+  { label: "", slot: 3 },
   { label: t("貼付", "Paste"), act: "paste", wide: true },
   { label: "←", key: "arrow_left", cls: "kb-left" },
   { label: "↑", key: "arrow_up", cls: "kb-up" },
   { label: "→", key: "arrow_right", cls: "kb-right" },
   { label: "↓", key: "arrow_down", cls: "kb-down" },
-  { label: "📎", act: "attach", cls: "kb-attach" },
+  { label: "+", act: "attach", cls: "kb-attach" },
   { label: "★", act: "snippets", cls: "kb-snip" },
 ];
+
+const TEXT_KEYS = ["/", "-", "|", "~"];
+function loadTextKeys(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem("rex-web.textkeys") ?? "null");
+    if (Array.isArray(v)) return TEXT_KEYS.map((d, i) => (typeof v[i] === "string" && v[i] ? v[i] : d));
+  } catch {}
+  return [...TEXT_KEYS];
+}
+async function editTextKey(slot: number) {
+  const list = loadTextKeys();
+  const text = await dialog({
+    title: t("キーの文字を変える", "Change this key"),
+    message: t(`タップでこの文字を入力します（Enter は送りません）。空にすると「${TEXT_KEYS[slot]}」に戻ります。`, `A tap types this text (no Enter). Leave it empty to go back to "${TEXT_KEYS[slot]}".`),
+    value: list[slot],
+    ok: t("保存", "Save"),
+  });
+  if (text === null) return;
+  list[slot] = text || TEXT_KEYS[slot]!;
+  localStorage.setItem("rex-web.textkeys", JSON.stringify(list));
+  renderKeybar();
+}
 
 function renderKeybar() {
   const bar = $("#keybar");
   const mods = input.mods;
+  const texts = loadTextKeys();
   bar.replaceChildren(
     ...KEYS.map((k) => {
       const on = k.mod ? mods[k.mod] : false;
       const locked = k.mod ? input.locked[k.mod] : false;
+      const text = k.slot !== undefined ? texts[k.slot]! : undefined;
+      // A long press on a text key edits it instead of typing.
+      let timer = 0;
+      let long = false;
+      const cancel = () => clearTimeout(timer);
       return h(
         "button",
         {
-          class: `kb${on ? " on" : ""}${locked ? " locked" : ""}${k.wide ? " wide" : ""}${k.cls ? ` ${k.cls}` : ""}`,
-          // Keep the soft keyboard open: don't take focus from the textarea.
-          onpointerdown: (e: Event) => e.preventDefault(),
+          class: `kb${on ? " on" : ""}${locked ? " locked" : ""}${k.wide ? " wide" : ""}${text !== undefined ? " kb-text" : ""}${k.cls ? ` ${k.cls}` : ""}`,
+          onpointerdown: (e: Event) => {
+            // Keep the soft keyboard open: don't take focus from the textarea.
+            e.preventDefault();
+            if (k.slot === undefined) return;
+            long = false;
+            timer = window.setTimeout(() => {
+              long = true;
+              editTextKey(k.slot!);
+            }, 500);
+          },
+          onpointerup: cancel,
+          onpointercancel: cancel,
+          onpointerleave: cancel,
+          oncontextmenu: (e: Event) => k.slot !== undefined && e.preventDefault(),
           onclick: async () => {
+            if (long) {
+              long = false;
+              return;
+            }
             if (k.mod) input.toggleMod(k.mod);
             else if (k.key) input.pressKey(k.key);
-            else if (k.text) input.typeText(k.text);
+            else if (text !== undefined) input.typeText(text);
             else if (k.act === "ctrl-c") sink.key({ key: "key_c", mods: "ctrl", text: "", unshifted_codepoint: 99 });
             else if (k.act === "keyboard") {
               // Go by whether the keyboard is on screen, not by focus: the
@@ -649,7 +694,7 @@ function renderKeybar() {
         },
         // Word keys (Esc, Shift…) draw the capital big and the rest small, so
         // "Shift" still fits a narrow key.
-        ...(/^[A-Z][a-z]+$/.test(k.label) ? [h("span", { class: "kb-cap" }, k.label.charAt(0)), h("span", { class: "kb-rest" }, k.label.slice(1))] : [k.label]),
+        ...(text !== undefined ? [text] : /^[A-Z][a-z]+$/.test(k.label) ? [h("span", { class: "kb-cap" }, k.label.charAt(0)), h("span", { class: "kb-rest" }, k.label.slice(1))] : [k.label]),
       );
     }),
   );
@@ -657,7 +702,7 @@ function renderKeybar() {
 
 // ---------------------------------------------------------------------------
 // Files from the phone: saved on the Mac, then their paths are typed into
-// the terminal (the 📎 key, or Android's share sheet via sw.js).
+// the terminal (the + key, or Android's share sheet via sw.js).
 
 function shellQuote(p: string) {
   return /^[\w@%+=:,./~-]+$/.test(p) ? p : `'${p.replace(/'/g, "'\\''")}'`;
