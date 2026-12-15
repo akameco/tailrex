@@ -11,12 +11,11 @@
     "build": "bun run build:vt && bun run build:web",
     "start": "bun server/server.ts",
     "dev": "bun run build && bun server/server.ts",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p web/sw",
+    "typecheck": "bun check && bun check -p web/sw",
     "test": "bun test"
   },
   "devDependencies": {
-    "@types/bun": "^1.4.5",
-    "typescript": "^7.0.2"
+    "@types/bun": "^1.4.5"
   },
   "description": "Use your Mac's Rex terminal sessions from your phone: a PWA over Tailscale, rendered with libghostty-vt",
   "license": "MIT",
