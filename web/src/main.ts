@@ -663,10 +663,40 @@ $("#pane-menu").addEventListener("click", (e) =>
     { label: "テキストを選択…", run: () => openTextView() },
     { label: "画面のテキストをコピー", run: () => copyScreen() },
     { label: "画面をクリア", run: () => current && rex.call("block.method", { session_id: current.sessionId, block_id: current.blockId, method: "clear", args: {} }) },
+    { label: "再読み込み", run: () => reloadApp() },
     null,
     { label: "ペインを閉じる", run: () => closePane(), danger: true },
   ]),
 );
+
+// ---------------------------------------------------------------------------
+// Updates. An installed PWA has no reload button, so the app reloads itself
+// on request and tells when the server has a newer build (dist/version.json).
+
+function reloadApp() {
+  // Hand the pane back first, so the Mac gets its size back meanwhile.
+  view?.release();
+  location.reload();
+}
+
+let loadedVersion: string | null = null;
+
+async function checkVersion() {
+  try {
+    const { version } = await fetch("./version.json", { cache: "no-store" }).then((r) => r.json());
+    if (typeof version !== "string") return;
+    loadedVersion ??= version;
+    $("#update-bar").hidden = version === loadedVersion;
+  } catch {}
+}
+
+$("#update-reload").addEventListener("click", () => reloadApp());
+$("#update-later").addEventListener("click", () => ($("#update-bar").hidden = true));
+checkVersion();
+setInterval(checkVersion, 5 * 60_000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) checkVersion();
+});
 
 async function copyScreen() {
   const c = current;

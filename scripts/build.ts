@@ -49,4 +49,12 @@ if (existsSync(png512)) {
   cpSync(png512, join(dist, "icon-512.png"));
   Bun.spawnSync(["sips", "-z", "192", "192", png512, "--out", join(dist, "icon-192.png")]);
 }
+// A version that changes whenever a shipped file does. Open apps poll it
+// and offer to reload when it moves.
+const hash = new Bun.CryptoHasher("sha256");
+for (const f of ["index.html", "app.js", "style.css", "sw.js", "rexvt.wasm", "manifest.webmanifest"]) {
+  hash.update(await Bun.file(join(dist, f)).arrayBuffer());
+}
+await Bun.write(join(dist, "version.json"), JSON.stringify({ version: hash.digest("hex").slice(0, 12) }));
+
 console.log(`built ${dist}`);
