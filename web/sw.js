@@ -69,7 +69,7 @@ self.addEventListener("push", (e) => {
         renotify: true,
         icon: "./icon-192.png",
         badge: "./icon-192.png",
-        // Buttons such as 許可 / 拒否 for a prompt the server can answer.
+        // Buttons such as Allow / Deny for a prompt the server can answer.
         actions: Array.isArray(d.actions) ? d.actions : [],
         data: { sessionId: d.sessionId, windowId: d.windowId, blockId: d.blockId, token: d.token },
       });
@@ -89,8 +89,12 @@ async function answer(t, action) {
     if (res.ok) result = await res.json();
   } catch {}
   if (result.ok) return;
-  const why = result.reason === "changed" ? "画面が変わっていたので送りませんでした" : "送れませんでした";
-  await self.registration.showNotification("Rex", { body: `${why}。タップして開いてください`, tag: "rex-web-answer", data: t });
+  const ja = (self.navigator.language || "").toLowerCase().startsWith("ja");
+  const body =
+    result.reason === "changed"
+      ? ja ? "画面が変わっていたので送りませんでした。タップして開いてください" : "Not sent: the prompt had changed. Tap to open"
+      : ja ? "送れませんでした。タップして開いてください" : "Couldn't send. Tap to open";
+  await self.registration.showNotification("Rex", { body, tag: "rex-web-answer", data: t });
 }
 
 // Open the pane the notification is about.

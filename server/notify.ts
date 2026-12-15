@@ -17,7 +17,7 @@ export type ActResult = { ok: true } | { ok: false; reason: "unknown" | "changed
 
 export type Notifier = {
   publicKey: string;
-  subscribe(sub: PushSubscription): Promise<void>;
+  subscribe(sub: PushSubscription & { lang?: string }): Promise<void>;
   unsubscribe(endpoint: string): Promise<void>;
   test(endpoint: string): Promise<void>;
   // Answer a prompt from a notification's button.
@@ -26,12 +26,12 @@ export type Notifier = {
 
 // Buttons on a notification, for prompts we know how to answer. Claude
 // Code's permission prompt takes "1" for yes and Esc for no.
-type Answer = { action: string; title: string; keys: string };
+type Answer = { action: "allow" | "deny"; keys: string };
 export function answersFor(st: ProgramStatus): Answer[] {
   if (st.status === "blocked" && st.kind === "permission" && st.app === "claude-code") {
     return [
-      { action: "allow", title: "許可", keys: "1" },
-      { action: "deny", title: "拒否", keys: "\x1b" },
+      { action: "allow", keys: "1" },
+      { action: "deny", keys: "\x1b" },
     ];
   }
   return [];
@@ -72,7 +72,29 @@ export function trigger(prev: ProgramStatus | undefined, next: ProgramStatus | u
   return null;
 }
 
-const KIND_TEXT: Record<string, string> = { permission: "許可待ち", question: "質問への回答待ち", auth: "認証待ち" };
+// Notifications are written in the language of the phone that subscribed.
+export type Lang = "ja" | "en";
+const TEXT = {
+  ja: {
+    kind: { permission: "許可待ち", question: "質問への回答待ち", auth: "認証待ち" } as Record<string, string>,
+    waiting: "入力待ち",
+    done: "完了",
+    program: "プログラム",
+    allow: "許可",
+    deny: "拒否",
+    test: "通知のテストです",
+  },
+  en: {
+    kind: { permission: "Needs permission", question: "Has a question", auth: "Needs sign-in" } as Record<string, string>,
+    waiting: "Waiting for input",
+    done: "Done",
+    program: "A program",
+    allow: "Allow",
+    deny: "Deny",
+    test: "Test notification",
+  },
+};
+const langOf = (x: unknown): Lang => (x === "en" ? "en" : "ja");
 
 export async function startNotifier(opts: {
   stateDir: string;
@@ -96,14 +118,14 @@ export async function startNotifier(opts: {
   const idleSecs = Number(process.env.REX_WEB_PUSH_MAC_IDLE_SECS ?? 60);
   const delayMs = 2000;
 
-  async function send(payload: object, only?: string) {
-    opts.onSend?.(payload);
-    const body = JSON.stringify(payload);
+  async function send(make: (lang: Lang) => object, only?: string) {
+    opts.onSend?.(make("ja"));
     const targets = only ? subs.filter((s) => s.endpoint === only) : subs;
     await Promise.all(
       targets.map(async (s) => {
         try {
-          await webpush.sendNotification(s, body, { TTL: 600, urgency: "high" });
+          const { lang, ...sub } = s as typeof s & { lang?: string };
+          await webpush.sendNotification(sub, JSON.stringify(make(langOf(lang))), { TTL: 600, urgency: "high" });
         } catch (err: any) {
           // 404/410: the subscription is gone (app uninstalled, permission revoked).
           if (err?.statusCode === 404 || err?.statusCode === 410) {
@@ -160,8 +182,6 @@ export async function startNotifier(opts: {
       console.log(`push skipped (Mac in use): ${where.session.label} ${why}`);
       return;
     }
-    const app = st.app || store.titles.get(blockId) || "プログラム";
-    const state = why === "blocked" ? (KIND_TEXT[st.kind ?? ""] ?? "入力待ち") : "完了";
     console.log(`push: ${where.session.label} ${why}`);
     const answers = answersFor(st);
     let token: string | undefined;
@@ -169,7 +189,11 @@ export async function startNotifier(opts: {
       token = crypto.randomUUID();
       prompts.set(token, { sessionId: where.session.session_id, blockId, updatedAt: st.updatedAt, answers, expires: Date.now() + 30 * 60_000 });
     }
-    await send({
+    await send((lang) => {
+      const T = TEXT[lang];
+      const app = st.app || store.titles.get(blockId) || T.program;
+      const state = why === "blocked" ? (T.kind[st.kind ?? ""] ?? T.waiting) : T.done;
+      return {
       title: `${where.session.label}: ${state}`,
       body: st.msg ? `${app} — ${st.msg}` : app,
       tag: blockId,
@@ -177,7 +201,8 @@ export async function startNotifier(opts: {
       windowId: where.window.window_id,
       blockId,
       token,
-      actions: answers.map(({ action, title }) => ({ action, title })),
+      actions: answers.map(({ action }) => ({ action, title: T[action] })),
+      };
     });
   }
 
@@ -216,7 +241,9 @@ export async function startNotifier(opts: {
   return {
     publicKey: vapid.publicKey,
     async subscribe(sub) {
-      subs = [...subs.filter((s) => s.endpoint !== sub.endpoint), sub];
+      // Keep only what sending needs, plus the phone's language.
+      const keep = { endpoint: sub.endpoint, keys: { p256dh: String(sub.keys?.p256dh ?? ""), auth: String(sub.keys?.auth ?? "") }, lang: langOf(sub.lang) };
+      subs = [...subs.filter((s) => s.endpoint !== sub.endpoint), keep];
       await saveSubs();
     },
     async unsubscribe(endpoint) {
@@ -224,7 +251,7 @@ export async function startNotifier(opts: {
       await saveSubs();
     },
     async test(endpoint) {
-      await send({ title: "rex-web", body: "通知のテストです", tag: "rex-web-test" }, endpoint);
+      await send((lang) => ({ title: "rex-web", body: TEXT[lang].test, tag: "rex-web-test" }), endpoint);
     },
     act,
   };

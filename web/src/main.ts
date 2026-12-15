@@ -1,8 +1,11 @@
+import { lang, localizeDocument, t } from "./i18n";
 import { InputController, type InputSink, type KeySpec } from "./input";
 import { RexControl } from "./rex";
 import { Store, orderedBlocks, windowBlocks, worstStatus, type ProgramStatus, type SessionEntry, type WindowView } from "./store";
 import { TerminalView } from "./terminal-view";
 import { loadVtModule, orderSelection, wordAt, type Point, type Selection } from "./vt";
+
+localizeDocument();
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as T;
 const h = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, any> = {}, ...kids: (Node | string | null | false)[]) => {
@@ -167,7 +170,7 @@ async function showTerminal() {
   view = null;
   const box = $("#term-box");
   if (!current) {
-    box.replaceChildren(h("div", { class: "empty" }, "セッションを選んでください"));
+    box.replaceChildren(h("div", { class: "empty" }, t("セッションを選んでください", "Choose a session")));
     return;
   }
   const module = await modulePromise;
@@ -235,7 +238,7 @@ function dialog(opts: { title: string; message?: string; value?: string; ok?: st
       h(
         "div",
         { class: "dialog-actions" },
-        h("button", { type: "button", class: "btn", onclick: () => done(null) }, "キャンセル"),
+        h("button", { type: "button", class: "btn", onclick: () => done(null) }, t("キャンセル", "Cancel")),
         h("button", { type: "submit", class: `btn ${opts.danger ? "btn-danger" : "btn-primary"}` }, opts.ok ?? "OK"),
       ),
     );
@@ -278,7 +281,7 @@ async function run(label: string, fn: () => Promise<unknown>) {
   try {
     await fn();
   } catch (e: any) {
-    toast(`${label}に失敗しました: ${e?.message ?? e}`);
+    toast(t(`${label}に失敗しました: ${e?.message ?? e}`, `${label} failed: ${e?.message ?? e}`));
   }
 }
 
@@ -294,9 +297,9 @@ function toast(msg: string) {
 // Session and window actions
 
 async function newSession() {
-  const label = await dialog({ title: "新しいセッション", value: "", ok: "作成" });
+  const label = await dialog({ title: t("新しいセッション", "New session"), value: "", ok: t("作成", "Create") });
   if (label === null) return;
-  await run("セッションの作成", async () => {
+  await run(t("セッションの作成", "Creating the session"), async () => {
     const payload: any = { initial_windows: [{ layout: { block: { flavor: SHELL } } }] };
     if (label.trim()) payload.label = label.trim();
     const res = await rex.call("session.create", payload);
@@ -307,20 +310,20 @@ async function newSession() {
 }
 
 async function renameSession(s: SessionEntry) {
-  const label = await dialog({ title: "セッションの名前を変更", value: s.label, ok: "変更" });
+  const label = await dialog({ title: t("セッションの名前を変更", "Rename session"), value: s.label, ok: t("変更", "Rename") });
   if (label === null || !label.trim()) return;
-  await run("名前の変更", () => rex.call("session.set_label", { session_id: s.session_id, label: label.trim() }));
+  await run(t("名前の変更", "Renaming"), () => rex.call("session.set_label", { session_id: s.session_id, label: label.trim() }));
 }
 
 async function closeSession(s: SessionEntry) {
   const ok = await dialog({
-    title: `「${s.label}」を閉じますか？`,
-    message: "セッションの中のプログラムはすべて終了します。",
-    ok: "閉じる",
+    title: t(`「${s.label}」を閉じますか？`, `Close “${s.label}”?`),
+    message: t("セッションの中のプログラムはすべて終了します。", "Every program in the session will be ended."),
+    ok: t("閉じる", "Close"),
     danger: true,
   });
   if (!ok) return;
-  await run("セッションを閉じる", () => rex.call("session.destroy", { session_id: s.session_id }));
+  await run(t("セッションを閉じる", "Closing the session"), () => rex.call("session.destroy", { session_id: s.session_id }));
 }
 
 async function moveSession(s: SessionEntry, dir: -1 | 1) {
@@ -331,11 +334,11 @@ async function moveSession(s: SessionEntry, dir: -1 | 1) {
   const before = dir === -1 ? store.sessions[j] : store.sessions[j + 1];
   const payload: any = { session_id: s.session_id };
   if (before) payload.before_session_id = before.session_id;
-  await run("並べ替え", () => rex.call("session.move", payload));
+  await run(t("並べ替え", "Reordering"), () => rex.call("session.move", payload));
 }
 
 async function newWindow(s: SessionEntry) {
-  await run("タブの作成", async () => {
+  await run(t("タブの作成", "Creating the tab"), async () => {
     const res = await rex.call("session.new_window", { session_id: s.session_id, layout: { block: { flavor: SHELL } } });
     await store.refreshSession(s.session_id);
     expanded.add(s.session_id);
@@ -344,23 +347,23 @@ async function newWindow(s: SessionEntry) {
 }
 
 async function renameWindow(s: SessionEntry, w: WindowView) {
-  const label = await dialog({ title: "タブの名前を変更", value: w.label ?? "", ok: "変更" });
+  const label = await dialog({ title: t("タブの名前を変更", "Rename tab"), value: w.label ?? "", ok: t("変更", "Rename") });
   if (label === null || !label.trim()) return;
-  await run("名前の変更", () =>
+  await run(t("名前の変更", "Renaming"), () =>
     rex.call("session.set_window_label", { session_id: s.session_id, window_id: w.window_id, label: label.trim() }),
   );
 }
 
 async function closeWindow(s: SessionEntry, w: WindowView) {
-  const ok = await dialog({ title: `タブ「${w.label ?? ""}」を閉じますか？`, message: "タブの中のプログラムは終了します。", ok: "閉じる", danger: true });
+  const ok = await dialog({ title: t(`タブ「${w.label ?? ""}」を閉じますか？`, `Close tab “${w.label ?? ""}”?`), message: t("タブの中のプログラムは終了します。", "The programs in the tab will be ended."), ok: t("閉じる", "Close"), danger: true });
   if (!ok) return;
-  await run("タブを閉じる", () => rex.call("session.close_window", { session_id: s.session_id, window_id: w.window_id }));
+  await run(t("タブを閉じる", "Closing the tab"), () => rex.call("session.close_window", { session_id: s.session_id, window_id: w.window_id }));
 }
 
 async function splitPane(direction: "horizontal" | "vertical") {
   const c = current;
   if (!c) return;
-  await run("ペインの分割", async () => {
+  await run(t("ペインの分割", "Splitting the pane"), async () => {
     const res = await rex.call("session.new_split", {
       session_id: c.sessionId,
       anchor_id: c.blockId,
@@ -378,9 +381,9 @@ async function splitPane(direction: "horizontal" | "vertical") {
 async function closePane() {
   const c = current;
   if (!c) return;
-  const ok = await dialog({ title: "このペインを閉じますか？", message: "ペインのプログラムは終了します。", ok: "閉じる", danger: true });
+  const ok = await dialog({ title: t("このペインを閉じますか？", "Close this pane?"), message: t("ペインのプログラムは終了します。", "The pane's program will be ended."), ok: t("閉じる", "Close"), danger: true });
   if (!ok) return;
-  await run("ペインを閉じる", () => rex.call("block.close", { session_id: c.sessionId, block_id: c.blockId }));
+  await run(t("ペインを閉じる", "Closing the pane"), () => rex.call("block.close", { session_id: c.sessionId, block_id: c.blockId }));
 }
 
 // ---------------------------------------------------------------------------
@@ -392,7 +395,7 @@ function statusDot(st: ProgramStatus | null) {
   return h("span", { class: `dot dot-${st.status}`, title });
 }
 
-const KIND_LABEL: Record<string, string> = { permission: "許可待ち", question: "質問", auth: "認証待ち" };
+const KIND_LABEL: Record<string, string> = { permission: t("許可待ち", "Needs permission"), question: t("質問", "Question"), auth: t("認証待ち", "Needs sign-in") };
 
 // The status worth reading among some panes, as a line under the row:
 // blocked (with what it waits for), error, or done.
@@ -409,7 +412,7 @@ function statusLine(s: SessionEntry, panes: { w: WindowView; b: { block_id: stri
   }
   if (!best) return null;
   const { st } = best;
-  const head = st.status === "blocked" ? (KIND_LABEL[st.kind ?? ""] ?? "入力待ち") : st.status === "error" ? "エラー" : "完了";
+  const head = st.status === "blocked" ? (KIND_LABEL[st.kind ?? ""] ?? t("入力待ち", "Waiting")) : st.status === "error" ? t("エラー", "Error") : t("完了", "Done");
   const text = st.msg ? `${head}: ${st.msg}` : head;
   const target = best;
   return h(
@@ -431,7 +434,8 @@ function windowName(w: WindowView, i: number) {
   const blocks = orderedBlocks(w);
   const first = blocks.find((b) => b.block_id === w.focused_block_id) ?? blocks[0];
   if (w.label && !/^Window [0-9a-f]{8}$/.test(w.label)) return w.label;
-  return first ? blockName(first.block_id, `タブ ${i + 1}`) : `タブ ${i + 1}`;
+  const fallback = t(`タブ ${i + 1}`, `Tab ${i + 1}`);
+  return first ? blockName(first.block_id, fallback) : fallback;
 }
 
 function renderSidebar() {
@@ -448,7 +452,7 @@ function renderSidebar() {
         "button",
         {
           class: "twisty",
-          "aria-label": open ? "たたむ" : "開く",
+          "aria-label": open ? t("たたむ", "Collapse") : t("開く", "Expand"),
           onclick: () => {
             if (expanded.has(s.session_id)) expanded.delete(s.session_id);
             else expanded.add(s.session_id);
@@ -467,15 +471,15 @@ function renderSidebar() {
       ),
       h("button", {
         class: "more",
-        "aria-label": "セッションのメニュー",
+        "aria-label": t("セッションのメニュー", "Session menu"),
         onclick: (e: Event) =>
           menu(e.currentTarget as HTMLElement, [
-            { label: "新しいタブ", run: () => newWindow(s) },
-            { label: "名前を変更", run: () => renameSession(s) },
-            si > 0 ? { label: "上へ移動", run: () => moveSession(s, -1) } : null,
-            si < store.sessions.length - 1 ? { label: "下へ移動", run: () => moveSession(s, 1) } : null,
+            { label: t("新しいタブ", "New tab"), run: () => newWindow(s) },
+            { label: t("名前を変更", "Rename"), run: () => renameSession(s) },
+            si > 0 ? { label: t("上へ移動", "Move up"), run: () => moveSession(s, -1) } : null,
+            si < store.sessions.length - 1 ? { label: t("下へ移動", "Move down"), run: () => moveSession(s, 1) } : null,
             null,
-            { label: "セッションを閉じる", run: () => closeSession(s), danger: true },
+            { label: t("セッションを閉じる", "Close session"), run: () => closeSession(s), danger: true },
           ]),
       }, "⋯"),
     );
@@ -496,22 +500,22 @@ function renderSidebar() {
                   { class: "window-name", onclick: () => select(s.session_id, w.window_id, undefined, { focusServer: true }) },
                   statusDot(st),
                   h("span", { class: "label" }, windowName(w, wi)),
-                  blocks.length > 1 ? h("span", { class: "count" }, `${blocks.length} ペイン`) : null,
+                  blocks.length > 1 ? h("span", { class: "count" }, t(`${blocks.length} ペイン`, `${blocks.length} panes`)) : null,
                 ),
                 h("button", {
                   class: "more",
-                  "aria-label": "タブのメニュー",
+                  "aria-label": t("タブのメニュー", "Tab menu"),
                   onclick: (e: Event) =>
                     menu(e.currentTarget as HTMLElement, [
-                      { label: "名前を変更", run: () => renameWindow(s, w) },
+                      { label: t("名前を変更", "Rename"), run: () => renameWindow(s, w) },
                       null,
-                      { label: "タブを閉じる", run: () => closeWindow(s, w), danger: true },
+                      { label: t("タブを閉じる", "Close tab"), run: () => closeWindow(s, w), danger: true },
                     ]),
                 }, "⋯"),
                 statusLine(s, blocks.map((b) => ({ w, b }))),
               );
             }),
-            h("button", { class: "window-add", onclick: () => newWindow(s) }, "＋ 新しいタブ"),
+            h("button", { class: "window-add", onclick: () => newWindow(s) }, t("＋ 新しいタブ", "＋ New tab")),
           )
         : null;
     // What the most urgent program says, one line; tapping it opens that pane.
@@ -519,7 +523,7 @@ function renderSidebar() {
     const msg = !open ? statusLine(s, v ? (v.windows ?? []).flatMap((w) => orderedBlocks(w).map((b) => ({ w, b }))) : []) : null;
     return h("div", { class: "session" }, header, msg, windows);
   });
-  if (!items.length) items.push(h("div", { class: "empty-list" }, rex.state === "open" ? "セッションがありません" : "接続中…"));
+  if (!items.length) items.push(h("div", { class: "empty-list" }, rex.state === "open" ? t("セッションがありません", "No sessions") : t("接続中…", "Connecting…")));
   list.replaceChildren(...items);
 }
 
@@ -546,7 +550,7 @@ function renderTopbar() {
           windowName(x, i),
         );
       }),
-      h("button", { class: "tab tab-add", "aria-label": "新しいタブ", onclick: () => newWindow(s) }, "＋"),
+      h("button", { class: "tab tab-add", "aria-label": t("新しいタブ", "New tab"), onclick: () => newWindow(s) }, "＋"),
     );
     tabs.hidden = false;
   } else tabs.hidden = true;
@@ -575,10 +579,10 @@ function renderTopbar() {
 function renderStatus() {
   const dot = $("#conn");
   dot.className = `conn conn-${rex.state}`;
-  dot.title = rex.state === "open" ? "接続中" : rex.state === "connecting" ? "接続しています" : "切断";
+  dot.title = rex.state === "open" ? t("接続中", "Connected") : rex.state === "connecting" ? t("接続しています", "Connecting") : t("切断", "Disconnected");
   const el = $("#term-status");
-  const show = rex.state !== "open" ? (rex.state === "connecting" ? "接続しています…" : "切断されました。再接続します…") : termStatus && termStatus !== "ready" ? termStatus : "";
-  el.textContent = show === "closed" ? "このペインは閉じられました" : show;
+  const show = rex.state !== "open" ? (rex.state === "connecting" ? t("接続しています…", "Connecting…") : t("切断されました。再接続します…", "Disconnected. Reconnecting…")) : termStatus && termStatus !== "ready" ? termStatus : "";
+  el.textContent = show === "closed" ? t("このペインは閉じられました", "This pane was closed") : show;
   el.hidden = !show;
 }
 
@@ -596,7 +600,7 @@ const KEYS: { label: string; key?: string; mod?: "ctrl" | "alt" | "shift"; text?
   { label: "-", text: "-" },
   { label: "|", text: "|" },
   { label: "~", text: "~" },
-  { label: "貼付", act: "paste", wide: true },
+  { label: t("貼付", "Paste"), act: "paste", wide: true },
   { label: "←", key: "arrow_left", cls: "kb-left" },
   { label: "↑", key: "arrow_up", cls: "kb-up" },
   { label: "→", key: "arrow_right", cls: "kb-right" },
@@ -637,7 +641,7 @@ function renderKeybar() {
                 const text = await navigator.clipboard.readText();
                 if (text) sink.paste(text);
               } catch {
-                const text = await dialog({ title: "貼り付け", message: "クリップボードを読めませんでした。ここに貼り付けてください。", value: "", ok: "送る" });
+                const text = await dialog({ title: t("貼り付け", "Paste"), message: t("クリップボードを読めませんでした。ここに貼り付けてください。", "Couldn't read the clipboard. Paste here instead."), value: "", ok: t("送る", "Send") });
                 if (text) sink.paste(text);
               }
             }
@@ -663,18 +667,18 @@ async function uploadFiles(files: File[]) {
   if (!current || !files.length) return;
   const paths: string[] = [];
   for (const [i, f] of files.entries()) {
-    toast(files.length > 1 ? `送信中 ${i + 1}/${files.length}: ${f.name}` : `送信中: ${f.name}`);
+    toast(files.length > 1 ? t(`送信中 ${i + 1}/${files.length}: ${f.name}`, `Sending ${i + 1}/${files.length}: ${f.name}`) : t(`送信中: ${f.name}`, `Sending ${f.name}`));
     try {
       const res = await fetch("./api/upload", { method: "POST", headers: { "x-file-name": encodeURIComponent(f.name || "file") }, body: f });
-      if (!res.ok) throw new Error(res.status === 413 ? "大きすぎます" : String(res.status));
+      if (!res.ok) throw new Error(res.status === 413 ? t("大きすぎます", "too large") : String(res.status));
       paths.push((await res.json()).path);
     } catch (err) {
-      toast(`送れませんでした: ${f.name}（${String(err)}）`);
+      toast(t(`送れませんでした: ${f.name}（${String(err)}）`, `Couldn't send ${f.name} (${String(err)})`));
       return;
     }
   }
   sink.paste(paths.map(shellQuote).join(" ") + " ");
-  toast(paths.length > 1 ? `${paths.length} 個のファイルを送り、パスを貼り付けました` : "ファイルを送り、パスを貼り付けました");
+  toast(paths.length > 1 ? t(`${paths.length} 個のファイルを送り、パスを貼り付けました`, `Sent ${paths.length} files and pasted their paths`) : t("ファイルを送り、パスを貼り付けました", "Sent the file and pasted its path"));
 }
 
 function pickFiles() {
@@ -704,10 +708,10 @@ async function receiveShare() {
     else files.push(new File([await res.blob()], decodeURIComponent(res.headers.get("x-file-name") ?? "file"), { type: res.headers.get("content-type") ?? "" }));
     await cache.delete(req);
   }
-  if (!current) return toast("共有を受け取るペインがありません");
+  if (!current) return toast(t("共有を受け取るペインがありません", "No pane to send it to"));
   const where = blockName(current.blockId);
-  const what = files.length ? `${files.length} 個のファイル` : "テキスト";
-  const ok = await dialog({ title: "共有を受け取る", message: `${what}を「${where}」に送りますか？`, ok: "送る" });
+  const what = files.length ? t(`${files.length} 個のファイル`, files.length > 1 ? `${files.length} files` : "the file") : t("テキスト", "the text");
+  const ok = await dialog({ title: t("共有を受け取る", "Shared with rex-web"), message: t(`${what}を「${where}」に送りますか？`, `Send ${what} to “${where}”?`), ok: t("送る", "Send") });
   if (ok === null) return;
   if (files.length) await uploadFiles(files);
   else if (text) sink.paste(text);
@@ -740,20 +744,20 @@ function openSnippets() {
   if (!anchor) return;
   const list = loadSnippets();
   menu(anchor, [
-    ...list.map((t) => ({ label: t, run: () => sendSnippet(t) })),
+    ...list.map((text) => ({ label: text, run: () => sendSnippet(text) })),
     null,
     {
-      label: "追加…",
+      label: t("追加…", "Add…"),
       run: async () => {
-        const t = await dialog({ title: "よく使う入力を追加", message: "タップすると、この文字と Enter を送ります。", value: "", ok: "追加" });
-        if (t?.trim()) saveSnippets([...loadSnippets(), t.trim()]);
+        const text = await dialog({ title: t("よく使う入力を追加", "Add a snippet"), message: t("タップすると、この文字と Enter を送ります。", "A tap sends this text and Enter."), value: "", ok: t("追加", "Add") });
+        if (text?.trim()) saveSnippets([...loadSnippets(), text.trim()]);
       },
     },
     list.length
       ? {
-          label: "削除…",
+          label: t("削除…", "Remove…"),
           danger: true,
-          run: () => menu(anchor, list.map((t, i) => ({ label: `削除: ${t}`, danger: true, run: () => saveSnippets(list.filter((_, j) => j !== i)) }))),
+          run: () => menu(anchor, list.map((s, i) => ({ label: t(`削除: ${s}`, `Remove: ${s}`), danger: true, run: () => saveSnippets(list.filter((_, j) => j !== i)) }))),
         }
       : null,
   ]);
@@ -767,7 +771,7 @@ function openSnippets() {
 let phoneUsedAt = Date.now();
 function phoneUsed() {
   phoneUsedAt = Date.now();
-  if (view?.resumeFit()) toast("この画面の大きさに戻しました");
+  if (view?.resumeFit()) toast(t("この画面の大きさに戻しました", "Fitted to this screen again"));
 }
 for (const ev of ["pointerdown", "keydown"] as const) document.addEventListener(ev, phoneUsed, { capture: true, passive: true });
 
@@ -777,7 +781,7 @@ async function checkMac() {
     const { idle } = await fetch("./api/mac-idle", { cache: "no-store" }).then((r) => r.json());
     if (typeof idle !== "number") return;
     const macUsedAt = Date.now() - idle * 1000;
-    if (macUsedAt > phoneUsedAt + 1500 && view?.pauseFit()) toast("Mac が使われているので、Mac の大きさに戻しました。触ると戻ります");
+    if (macUsedAt > phoneUsedAt + 1500 && view?.pauseFit()) toast(t("Mac が使われているので、Mac の大きさに戻しました。触ると戻ります", "The Mac is in use, so the pane is back to its size. Touch to fit again"));
   } catch {}
 }
 setInterval(checkMac, 2500);
@@ -792,7 +796,7 @@ $("#reflow-btn").addEventListener("click", () => {
   saveSettings();
   view?.setReflow(settings.reflow);
   renderReflow();
-  toast(settings.reflow ? "読みやすい表示：この画面の幅で折り返します" : "通常の表示に戻しました");
+  toast(settings.reflow ? t("読みやすい表示：この画面の幅で折り返します", "Readable view: wrapped to this screen") : t("通常の表示に戻しました", "Back to the normal view"));
 });
 
 function renderSettings() {
@@ -833,14 +837,14 @@ if (!isMobile()) toggleSidebar(true);
 // Pane menu in the top bar.
 $("#pane-menu").addEventListener("click", (e) =>
   menu(e.currentTarget as HTMLElement, [
-    { label: "右に分割", run: () => splitPane("horizontal") },
-    { label: "下に分割", run: () => splitPane("vertical") },
-    { label: "テキストを選択…", run: () => openTextView() },
-    { label: "画面のテキストをコピー", run: () => copyScreen() },
-    { label: "画面をクリア", run: () => current && rex.call("block.method", { session_id: current.sessionId, block_id: current.blockId, method: "clear", args: {} }) },
-    { label: "再読み込み", run: () => reloadApp() },
+    { label: t("右に分割", "Split right"), run: () => splitPane("horizontal") },
+    { label: t("下に分割", "Split down"), run: () => splitPane("vertical") },
+    { label: t("テキストを選択…", "Select text…"), run: () => openTextView() },
+    { label: t("画面のテキストをコピー", "Copy screen text"), run: () => copyScreen() },
+    { label: t("画面をクリア", "Clear screen"), run: () => current && rex.call("block.method", { session_id: current.sessionId, block_id: current.blockId, method: "clear", args: {} }) },
+    { label: t("再読み込み", "Reload"), run: () => reloadApp() },
     null,
-    { label: "ペインを閉じる", run: () => closePane(), danger: true },
+    { label: t("ペインを閉じる", "Close pane"), run: () => closePane(), danger: true },
   ]),
 );
 
@@ -880,9 +884,9 @@ async function copyScreen() {
   const text = String(res.content ?? "");
   try {
     await navigator.clipboard.writeText(text);
-    toast("コピーしました");
+    toast(t("コピーしました", "Copied"));
   } catch {
-    showTextDialog("画面のテキスト", text);
+    showTextDialog(t("画面のテキスト", "Screen text"), text);
   }
 }
 
@@ -921,7 +925,7 @@ async function openTextView() {
   if (!c) return;
   const root = $("#textview");
   const pre = $("#textview-body");
-  pre.textContent = "読み込み中…";
+  pre.textContent = t("読み込み中…", "Loading…");
   pre.style.fontSize = `${settings.fontSize}px`;
   $<HTMLInputElement>("#textview-search").value = "";
   $("#textview-count").textContent = "";
@@ -929,9 +933,9 @@ async function openTextView() {
   ime.blur();
   try {
     const { text, cut } = await terminalText(c);
-    textViewText = (cut ? "…（古い部分は省略）\n" : "") + text.replace(/\n+$/, "");
+    textViewText = (cut ? t("…（古い部分は省略）\n", "… (older output left out)\n") : "") + text.replace(/\n+$/, "");
   } catch (err) {
-    textViewText = `読み込めませんでした: ${String(err)}`;
+    textViewText = t(`読み込めませんでした: ${String(err)}`, `Couldn't load: ${String(err)}`);
   }
   pre.textContent = textViewText;
   marks = [];
@@ -967,7 +971,7 @@ function searchTextView(query: string) {
 
 function gotoMark(i: number) {
   if (!marks.length) {
-    $("#textview-count").textContent = "0 件";
+    $("#textview-count").textContent = t("0 件", "No matches");
     return;
   }
   marks[markIndex]?.classList.remove("current");
@@ -1004,9 +1008,9 @@ $("#textview-copy").addEventListener("click", async () => {
   const text = sel || $("#textview-body").textContent || "";
   try {
     await navigator.clipboard.writeText(text);
-    toast(sel ? "選択部分をコピーしました" : "すべてコピーしました");
+    toast(sel ? t("選択部分をコピーしました", "Copied the selection") : t("すべてコピーしました", "Copied all"));
   } catch {
-    toast("コピーできませんでした");
+    toast(t("コピーできませんでした", "Couldn't copy"));
   }
 });
 // Keep the text selection when tapping the buttons.
@@ -1020,7 +1024,7 @@ function showTextDialog(title: string, text: string) {
   ta.value = text;
   root.replaceChildren(
     h("div", { class: "dialog-scrim", onclick: () => (root.hidden = true) }),
-    h("div", { class: "dialog-card" }, h("h2", {}, title), ta, h("div", { class: "dialog-actions" }, h("button", { class: "btn btn-primary", onclick: () => (root.hidden = true) }, "閉じる"))),
+    h("div", { class: "dialog-card" }, h("h2", {}, title), ta, h("div", { class: "dialog-actions" }, h("button", { class: "btn btn-primary", onclick: () => (root.hidden = true) }, t("閉じる", "Close")))),
   );
   root.hidden = false;
   ta.select();
@@ -1293,9 +1297,9 @@ async function copySelection() {
   clearSelection();
   try {
     await navigator.clipboard.writeText(text);
-    toast("コピーしました");
+    toast(t("コピーしました", "Copied"));
   } catch {
-    showTextDialog("選択したテキスト", text);
+    showTextDialog(t("選択したテキスト", "Selected text"), text);
   }
 }
 
@@ -1381,7 +1385,7 @@ rex.onState(async (state, resumed) => {
     reconcile();
     view?.poke(resumed);
   } catch (e: any) {
-    toast(`読み込みに失敗しました: ${e?.message ?? e}`);
+    toast(t(`読み込みに失敗しました: ${e?.message ?? e}`, `Loading failed: ${e?.message ?? e}`));
   }
 });
 store.subscribe(() => {
@@ -1457,7 +1461,7 @@ async function setNotify(on: boolean) {
   try {
     if (on) {
       if ((await Notification.requestPermission()) !== "granted") {
-        toast("通知が許可されていません。ブラウザの設定で許可してください");
+        toast(t("通知が許可されていません。ブラウザの設定で許可してください", "Notifications are blocked. Allow them in the browser's settings"));
         box.checked = false;
         return;
       }
@@ -1466,19 +1470,19 @@ async function setNotify(on: boolean) {
       const sub =
         (await reg.pushManager.getSubscription()) ??
         (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64UrlBytes(publicKey) }));
-      await postJson("/api/push/subscribe", sub.toJSON());
+      await postJson("/api/push/subscribe", { ...sub.toJSON(), lang });
       await postJson("/api/push/test", { endpoint: sub.endpoint });
-      toast("通知をオンにしました");
+      toast(t("通知をオンにしました", "Notifications on"));
     } else {
       const sub = await pushSubscription();
       if (sub) {
         await postJson("/api/push/unsubscribe", { endpoint: sub.endpoint }).catch(() => {});
         await sub.unsubscribe();
       }
-      toast("通知をオフにしました");
+      toast(t("通知をオフにしました", "Notifications off"));
     }
   } catch (err) {
-    toast(`通知の設定に失敗しました: ${String(err)}`);
+    toast(t(`通知の設定に失敗しました: ${String(err)}`, `Couldn't change notifications: ${String(err)}`));
   }
   await renderNotify();
 }

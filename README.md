@@ -21,7 +21,7 @@
   <img src="docs/snippets.png" width="260" alt="Snippets sent with one tap">
 </p>
 
-> An unofficial companion for Rex. The UI is in Japanese for now; English is planned.
+> An unofficial companion for Rex. The UI follows your browser's language: English or Japanese.
 
 ## Why
 

@@ -21,7 +21,7 @@
   <img src="docs/snippets.png" width="260" alt="ワンタップで送る定型文">
 </p>
 
-> Rex の非公式なコンパニオンです。
+> Rex の非公式なコンパニオンです。画面はブラウザの言語に合わせて日本語か英語になります（`localStorage` の `rex-web.lang` に `ja` / `en` を入れると固定できます）。
 
 ## できること
 

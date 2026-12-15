@@ -13,35 +13,35 @@
   </head>
   <body>
     <div id="app">
-      <aside id="sidebar" aria-label="セッション">
+      <aside id="sidebar" aria-label="セッション" data-en-label="Sessions">
         <header class="side-head">
           <span class="brand">Rex</span>
           <span id="conn" class="conn"></span>
-          <button id="new-session" class="icon-btn" aria-label="新しいセッション" title="新しいセッション">＋</button>
+          <button id="new-session" class="icon-btn" aria-label="新しいセッション" title="新しいセッション" data-en-label="New session">＋</button>
         </header>
         <nav id="session-list"></nav>
         <footer class="side-foot">
           <div class="setting">
-            <span>文字サイズ</span>
+            <span data-en="Text size">文字サイズ</span>
             <span class="stepper">
-              <button id="font-dec" class="icon-btn" aria-label="小さく">−</button>
+              <button id="font-dec" class="icon-btn" aria-label="小さく" data-en-label="Smaller">−</button>
               <span id="font-size">14px</span>
-              <button id="font-inc" class="icon-btn" aria-label="大きく">＋</button>
+              <button id="font-inc" class="icon-btn" aria-label="大きく" data-en-label="Larger">＋</button>
             </span>
           </div>
-          <label class="setting" id="notify-row"><span>入力待ちを通知する</span><input id="notify" type="checkbox" /></label>
-          <label class="setting"><span>この画面の大きさに合わせる</span><input id="fit" type="checkbox" /></label>
-          <label class="setting sub" id="yield-mac-row"><span>Mac を使っている間は Mac の大きさ</span><input id="yield-mac" type="checkbox" /></label>
-          <label class="setting"><span>選んだタブを Mac でも表示する</span><input id="follow-focus" type="checkbox" /></label>
+          <label class="setting" id="notify-row"><span data-en="Notify when input is needed">入力待ちを通知する</span><input id="notify" type="checkbox" /></label>
+          <label class="setting"><span data-en="Fit the pane to this screen">この画面の大きさに合わせる</span><input id="fit" type="checkbox" /></label>
+          <label class="setting sub" id="yield-mac-row"><span data-en="Give it back while the Mac is in use">Mac を使っている間は Mac の大きさ</span><input id="yield-mac" type="checkbox" /></label>
+          <label class="setting"><span data-en="Show the chosen tab on the Mac too">選んだタブを Mac でも表示する</span><input id="follow-focus" type="checkbox" /></label>
         </footer>
       </aside>
       <div id="scrim"></div>
       <main id="main">
         <header id="topbar">
-          <button id="menu-btn" class="icon-btn" aria-label="サイドバー">☰</button>
+          <button id="menu-btn" class="icon-btn" aria-label="サイドバー" data-en-label="Sidebar">☰</button>
           <div id="title">Rex</div>
-          <button id="reflow-btn" class="icon-btn" aria-label="読みやすい表示" aria-pressed="false" title="読みやすい表示（この画面の幅で折り返す）">↩︎</button>
-          <button id="pane-menu" class="icon-btn" aria-label="ペインのメニュー">⋯</button>
+          <button id="reflow-btn" class="icon-btn" aria-label="読みやすい表示" aria-pressed="false" title="読みやすい表示（この画面の幅で折り返す）" data-en-label="Readable view (wrap to this screen)">↩︎</button>
+          <button id="pane-menu" class="icon-btn" aria-label="ペインのメニュー" data-en-label="Pane menu">⋯</button>
         </header>
         <nav id="tabs" hidden></nav>
         <nav id="panes" hidden></nav>
@@ -53,32 +53,32 @@
         <div id="sel-start" class="sel-handle" hidden></div>
         <div id="sel-end" class="sel-handle" hidden></div>
         <div id="sel-bar" role="toolbar" hidden>
-          <button id="sel-copy">コピー</button>
-          <button id="sel-all">すべて選択</button>
-          <button id="sel-close" aria-label="選択をやめる">✕</button>
+          <button id="sel-copy" data-en="Copy">コピー</button>
+          <button id="sel-all" data-en="Select all">すべて選択</button>
+          <button id="sel-close" aria-label="選択をやめる" data-en-label="Clear selection">✕</button>
         </div>
         <nav id="keybar"></nav>
-        <textarea id="ime" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="ターミナルへの入力"></textarea>
+        <textarea id="ime" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="ターミナルへの入力" data-en-label="Terminal input"></textarea>
       </main>
     </div>
     <div id="menu" hidden></div>
     <div id="textview" hidden>
       <div class="textview-bar">
-        <input id="textview-search" class="field" type="search" placeholder="検索" enterkeyhint="search" autocomplete="off" />
+        <input id="textview-search" class="field" type="search" placeholder="検索" data-en-placeholder="Search" enterkeyhint="search" autocomplete="off" />
         <span id="textview-count"></span>
-        <button id="textview-prev" class="btn" aria-label="前（古い方）">↑</button>
-        <button id="textview-next" class="btn" aria-label="次（新しい方）">↓</button>
-        <button id="textview-copy" class="btn btn-primary">コピー</button>
-        <button id="textview-close" class="btn">閉じる</button>
+        <button id="textview-prev" class="btn" aria-label="前（古い方）" data-en-label="Previous (older)">↑</button>
+        <button id="textview-next" class="btn" aria-label="次（新しい方）" data-en-label="Next (newer)">↓</button>
+        <button id="textview-copy" class="btn btn-primary" data-en="Copy">コピー</button>
+        <button id="textview-close" class="btn" data-en="Close">閉じる</button>
       </div>
       <pre id="textview-body"></pre>
     </div>
     <div id="dialog" hidden></div>
     <div id="toast" hidden></div>
     <div id="update-bar" role="status" hidden>
-      <span>新しい版があります</span>
-      <button id="update-reload" class="btn btn-primary">更新</button>
-      <button id="update-later" class="btn" aria-label="あとで">✕</button>
+      <span data-en="A new version is ready">新しい版があります</span>
+      <button id="update-reload" class="btn btn-primary" data-en="Update">更新</button>
+      <button id="update-later" class="btn" aria-label="あとで" data-en-label="Later">✕</button>
     </div>
     <script type="module" src="./app.js"></script>
   </body>
