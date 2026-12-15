@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#3fa0ff"/>
+      <stop offset="0.45" stop-color="#b54cf0"/>
+      <stop offset="0.75" stop-color="#ff5fa8"/>
+      <stop offset="1" stop-color="#ffb02e"/>
+    </linearGradient>
+    <linearGradient id="dino" gradientUnits="userSpaceOnUse" x1="200" y1="200" x2="330" y2="440">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#ead2ff"/>
+    </linearGradient>
+    <clipPath id="win">
+      <rect x="76" y="150" width="360" height="270" rx="10"/>
+    </clipPath>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <g transform="translate(256 256) scale(0.8) translate(-256 -256)">
+  <!-- browser window -->
+  <rect x="76" y="96" width="360" height="324" rx="34" fill="#1d1430" fill-opacity="0.28" stroke="#fff" stroke-width="14"/>
+  <path d="M76 150 H436" stroke="#fff" stroke-width="12"/>
+  <circle cx="116" cy="123" r="10" fill="#fff"/>
+  <circle cx="148" cy="123" r="10" fill="#fff"/>
+  <circle cx="180" cy="123" r="10" fill="#fff"/>
+  <!-- dinosaur peeking up from the bottom of the window -->
+  <g clip-path="url(#win)">
+    <path fill="url(#dino)" d="M182 440 L182 400 A23 23 0 0 1 166 358 A23 23 0 0 1 160 314 A23 23 0 0 1 168 270 A23 23 0 0 1 188 232 A23 23 0 0 1 226 210 C246 202 268 200 292 200 C360 200 398 238 398 288 C398 336 362 366 312 366 C290 366 276 372 270 390 L262 440 Z"/>
+    <ellipse cx="262" cy="282" rx="15" ry="22" fill="#5b2a86"/>
+    <path d="M318 330 Q352 340 384 318" fill="none" stroke="#5b2a86" stroke-width="11" stroke-linecap="round"/>
+  </g>
+  </g>
+</svg>
