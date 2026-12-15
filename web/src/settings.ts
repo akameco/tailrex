@@ -19,10 +19,11 @@ export const settings = {
   followFocus: flag("followFocus", true),
   reflow: flag("reflow", false),
   yieldToMac: flag("yieldToMac", true),
+  statusList: flag("statusList", false),
 };
 
 type Flag = Exclude<keyof typeof settings, "fontSize">;
-const FLAGS: Flag[] = ["fit", "followFocus", "reflow", "yieldToMac"];
+const FLAGS: Flag[] = ["fit", "followFocus", "reflow", "yieldToMac", "statusList"];
 
 export function saveSettings() {
   write("fontSize", String(settings.fontSize));

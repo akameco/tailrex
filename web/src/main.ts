@@ -13,7 +13,7 @@ import { followVisualViewport, setUpSidebar } from "./ui/layout";
 import { toast } from "./ui/overlay";
 import { setUpSelection } from "./ui/selection";
 import { renderSettings, setUpSettings } from "./ui/settings-panel";
-import { renderSidebar } from "./ui/sidebar";
+import { renderSidebar, setUpSidebarView } from "./ui/sidebar";
 import { setUpTextView } from "./ui/textview";
 import { renderStatus, renderTopbar, setUpPaneMenu } from "./ui/topbar";
 import { $ } from "./dom";
@@ -53,6 +53,7 @@ startFromNotificationLink();
 setRender(renderAll);
 
 setUpSidebar();
+setUpSidebarView();
 $("#new-session").addEventListener("click", () => void newSession());
 setUpPaneMenu();
 setUpSettings();

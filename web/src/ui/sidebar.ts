@@ -4,7 +4,9 @@ import { $, cx, h } from "../dom";
 import { t } from "../i18n";
 import { expanded, select, toggleExpanded } from "../navigation";
 import { orderedBlocks, worstStatus, type SessionEntry, type WindowView } from "../store";
+import { saveSettings, settings } from "../settings";
 import { menu } from "./overlay";
+import { renderStatusList } from "./status-list";
 import { statusDot, statusLine, windowName, windowStatus } from "./status";
 
 const moreButton = (label: string, items: () => Parameters<typeof menu>[1]) =>
@@ -86,8 +88,25 @@ function sessionItem(session: SessionEntry, index: number) {
   );
 }
 
-export function renderSidebar() {
+const REFRESH_TIMES_MS = 30_000;
+
+function renderSessionTree() {
   const items = store.sessions.map(sessionItem);
   const empty = h("div", { className: "empty-list" }, rex.state === "open" ? t("セッションがありません", "No sessions") : t("接続中…", "Connecting…"));
   $("#session-list").replaceChildren(...(items.length ? items : [empty]));
+}
+
+export function renderSidebar() {
+  $("#sidebar-view").ariaPressed = String(settings.statusList);
+  if (settings.statusList) renderStatusList();
+  else renderSessionTree();
+}
+
+export function setUpSidebarView() {
+  $("#sidebar-view").addEventListener("click", () => {
+    settings.statusList = !settings.statusList;
+    saveSettings();
+    renderSidebar();
+  });
+  setInterval(() => settings.statusList && !document.hidden && renderStatusList(), REFRESH_TIMES_MS);
 }

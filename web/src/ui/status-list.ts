@@ -1,0 +1,64 @@
+import { app, rex, store } from "../app";
+import { groupByStatus, timeAgo, type ListedPane, type ListedStatus } from "../core/status-list";
+import { $, cx, h } from "../dom";
+import { t } from "../i18n";
+import { select } from "../navigation";
+import { orderedBlocks } from "../store";
+import { statusDot, windowName } from "./status";
+
+const GROUP_TITLE: Record<ListedStatus, string> = {
+  blocked: t("入力待ち", "Waiting"),
+  working: t("作業中", "Working"),
+  error: t("エラー", "Error"),
+  done: t("完了", "Done"),
+};
+
+function listedPanes(): ListedPane[] {
+  return store.sessions.flatMap((session) =>
+    (session.view?.windows ?? []).flatMap((window, windowIndex) =>
+      orderedBlocks(window).flatMap((block) => {
+        const status = store.status.get(block.block_id);
+        if (!status) return [];
+        return [
+          {
+            sessionId: session.session_id,
+            sessionLabel: session.label,
+            windowId: window.window_id,
+            blockId: block.block_id,
+            title: store.titles.get(block.block_id) || windowName(window, windowIndex),
+            status,
+          },
+        ];
+      }),
+    ),
+  );
+}
+
+function paneRow(pane: ListedPane, now: number) {
+  const detail = pane.status.msg ? `${pane.sessionLabel} · ${pane.status.msg}` : pane.sessionLabel;
+  return h(
+    "button",
+    {
+      className: cx("listed-pane", pane.blockId === app.current?.blockId && "current"),
+      title: [pane.title, pane.status.app, pane.status.msg].filter(Boolean).join(" · "),
+      onclick: () => select(pane.sessionId, pane.windowId, pane.blockId, { focusOnMac: true }),
+    },
+    statusDot(pane.status),
+    h("span", { className: "listed-title" }, pane.title),
+    h("span", { className: "listed-time" }, timeAgo(pane.status.updatedAt, now, t("今", "now"))),
+    h("span", { className: "listed-detail" }, detail),
+  );
+}
+
+export function renderStatusList() {
+  const now = Date.now();
+  const groups = groupByStatus(listedPanes()).map(({ status, panes }) =>
+    h("section", { className: cx("status-group", `status-group-${status}`) }, h("h3", {}, GROUP_TITLE[status]), ...panes.map((pane) => paneRow(pane, now))),
+  );
+  const empty = h(
+    "div",
+    { className: "empty-list" },
+    rex.state === "open" ? t("状態を知らせているプログラムはありません", "No program is reporting its status") : t("接続中…", "Connecting…"),
+  );
+  $("#session-list").replaceChildren(...(groups.length ? groups : [empty]));
+}
