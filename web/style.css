@@ -544,7 +544,7 @@ button {
 
 #keybar {
   display: grid;
-  grid-template-columns: repeat(9, minmax(0, 1fr));
+  grid-template-columns: repeat(9, minmax(0, 1fr)) minmax(0, 1.3fr);
   gap: 4px;
   padding: 5px 6px calc(5px + env(safe-area-inset-bottom));
   background: var(--panel);
@@ -613,6 +613,13 @@ button {
 }
 .kb-snip {
   grid-area: 2 / 9;
+}
+.kb-enter {
+  grid-area: 1 / 10 / span 2;
+  height: auto;
+  font-size: 18px;
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 #ime {

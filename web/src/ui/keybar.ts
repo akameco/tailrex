@@ -52,6 +52,7 @@ const KEYS: Key[] = [
   { kind: "key", label: "↓", key: "arrow_down", area: "kb-down" },
   { kind: "action", label: "+", run: pickFiles, area: "kb-attach" },
   { kind: "action", label: "★", run: openSnippets, area: "kb-snip" },
+  { kind: "key", label: "⏎", key: "enter", area: "kb-enter" },
 ];
 
 export function textKeys(): string[] {
