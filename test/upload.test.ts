@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 const dir = mkdtempSync(join(tmpdir(), "rex-web-upload-"));
 process.env.REX_WEB_UPLOAD_DIR = dir;
-const { upload } = await import("../server/upload");
+const { maxUploadBytes, upload } = await import("../server/upload");
 
 const post = (name: string, body: string) =>
   upload(new Request("http://x/api/upload", { method: "POST", body, headers: { "x-file-name": encodeURIComponent(name), "content-length": String(body.length) } }));
@@ -21,5 +21,28 @@ test("uploads of the same name at once each get their own file", async () => {
 test("uploads need a length and are capped", async () => {
   const request = (headers: Record<string, string>) => new Request("http://x/api/upload", { method: "POST", body: "x", headers });
   expect((await upload(request({ "content-length": "abc" }))).status).toBe(411);
+  expect((await upload(request({ "content-length": "-1" }))).status).toBe(400);
+  expect((await upload(request({ "content-length": "1.5" }))).status).toBe(400);
   expect((await upload(request({ "content-length": String(101 * 1024 * 1024) }))).status).toBe(413);
+});
+
+test("invalid REX_WEB_UPLOAD_MAX_MB falls back to default and body limit rejects lying content-length", async () => {
+  const previous = process.env.REX_WEB_UPLOAD_MAX_MB;
+  try {
+    process.env.REX_WEB_UPLOAD_MAX_MB = "not-a-number";
+    expect(maxUploadBytes()).toBe(100 * 1024 * 1024);
+    process.env.REX_WEB_UPLOAD_MAX_MB = "0";
+    expect(maxUploadBytes()).toBe(100 * 1024 * 1024);
+
+    process.env.REX_WEB_UPLOAD_MAX_MB = String(10 / (1024 * 1024));
+    const oversized = new Request("http://x/api/upload", {
+      method: "POST",
+      body: "0123456789abcdefghij",
+      headers: { "content-length": "5" },
+    });
+    expect((await upload(oversized)).status).toBe(413);
+  } finally {
+    if (previous === undefined) delete process.env.REX_WEB_UPLOAD_MAX_MB;
+    else process.env.REX_WEB_UPLOAD_MAX_MB = previous;
+  }
 });

@@ -51,7 +51,9 @@ async function shipPwaIcon(name: string) {
   if (await isOutdated(png, svg)) await renderSvgWithQuickLook(svg, png, name);
   if (!(await exists(png))) return;
   await cp(png, join(dist, `${name}-${LARGE_ICON_PX}.png`));
-  await $`sips -z ${SMALL_ICON_PX} ${SMALL_ICON_PX} ${png} --out ${join(dist, `${name}-${SMALL_ICON_PX}.png`)}`.quiet().nothrow();
+  const smallPng = join(dist, `${name}-${SMALL_ICON_PX}.png`);
+  await $`sips -z ${SMALL_ICON_PX} ${SMALL_ICON_PX} ${png} --out ${smallPng}`.quiet().nothrow();
+  if (!(await exists(smallPng))) await cp(png, smallPng);
 }
 
 async function writeContentVersion() {

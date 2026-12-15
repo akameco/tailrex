@@ -34,9 +34,17 @@
           <label class="setting"><span data-en="Fit the pane to this screen">この画面の大きさに合わせる</span><input id="fit" type="checkbox" /></label>
           <label class="setting sub" id="yield-mac-row"><span data-en="Give it back while the Mac is in use">Mac を使っている間は Mac の大きさ</span><input id="yield-mac" type="checkbox" /></label>
           <label class="setting"><span data-en="Show the chosen tab on the Mac too">選んだタブを Mac でも表示する</span><input id="follow-focus" type="checkbox" /></label>
+          <label class="setting">
+            <span data-en="Language">言語</span>
+            <select id="lang-select" class="select">
+              <option value="auto" data-en="Auto">自動</option>
+              <option value="ja">日本語</option>
+              <option value="en">English</option>
+            </select>
+          </label>
         </footer>
       </aside>
-      <div id="scrim"></div>
+      <div id="scrim" aria-hidden="true"></div>
       <main id="main">
         <header id="topbar">
           <button id="menu-btn" class="icon-btn" commandfor="app" command="--toggle-sidebar" aria-label="サイドバー" data-en-label="Sidebar">☰</button>
@@ -48,8 +56,9 @@
         <nav id="panes" hidden></nav>
         <section id="term-wrap">
           <div id="term-box"></div>
-          <div id="term-status" hidden></div>
+          <div id="term-status" aria-live="polite" hidden></div>
           <div id="composition" hidden></div>
+          <button id="scroll-bottom" class="icon-btn" hidden aria-label="一番下へ" title="一番下へ" data-en-label="Jump to bottom">↓</button>
         </section>
         <div id="sel-start" class="sel-handle" hidden></div>
         <div id="sel-end" class="sel-handle" hidden></div>

@@ -2,14 +2,17 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-const LABEL = "dev.rex-web.server";
+export const LAUNCHD_LABEL = "dev.rex-web.server";
 const USAGE = "usage: bun scripts/launchd.ts install|uninstall";
+const OWNER_READ_WRITE = 0o600;
 const root = join(import.meta.dir, "..");
-const plist = join(homedir(), "Library/LaunchAgents", `${LABEL}.plist`);
+const plist = join(homedir(), "Library/LaunchAgents", `${LAUNCHD_LABEL}.plist`);
 const logFile = join(root, ".rex-web", "server.log");
-const domain = `gui/${process.getuid!()}`;
-const service = `${domain}/${LABEL}`;
+const domain = `gui/${process.getuid?.() ?? 0}`;
+const service = `${domain}/${LAUNCHD_LABEL}`;
 const searchPath = [join(homedir(), ".bun/bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"].join(":");
+
+export const plistPath = () => plist;
 
 const launchctl = (...args: string[]) => Bun.spawnSync(["launchctl", ...args], { stdout: "inherit", stderr: "inherit" });
 const launchctlSucceeds = (...args: string[]) =>
@@ -23,39 +26,57 @@ function retry(attempts: number, intervalMs: number, attempt: () => boolean): bo
   return false;
 }
 
-const escapeXml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+export const escapeXml = (text: string) =>
+  text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
 
-// REX_WEB_* settings in the environment at install time carry over to the
-// agent, e.g. REX_WEB_FRAME_ORIGINS=chrome-extension://<id> bun scripts/launchd.ts install
-const agentEnv = () =>
-  Object.entries({ PATH: searchPath, ...Object.fromEntries(Object.entries(process.env).filter(([name]) => name.startsWith("REX_WEB_"))) })
+export function agentEnv(env: Record<string, string | undefined> = process.env, pathValue = searchPath): string {
+  const rexWebEntries = Object.entries(env).filter(([name]) => name.startsWith("REX_WEB_"));
+  return Object.entries({ PATH: pathValue, ...Object.fromEntries(rexWebEntries) })
     .map(([name, value]) => `<key>${escapeXml(name)}</key><string>${escapeXml(value ?? "")}</string>`)
     .join("");
+}
 
-const agentPlist = () => `<?xml version="1.0" encoding="UTF-8"?>
+export function agentPlist(
+  options: {
+    execPath?: string;
+    workDir?: string;
+    logPath?: string;
+    env?: Record<string, string | undefined>;
+  } = {},
+): string {
+  const execPath = options.execPath ?? process.execPath;
+  const workDir = options.workDir ?? root;
+  const logPath = options.logPath ?? logFile;
+  return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>Label</key><string>${LABEL}</string>
+  <key>Label</key><string>${LAUNCHD_LABEL}</string>
   <key>ProgramArguments</key>
-  <array><string>${escapeXml(process.execPath)}</string><string>server/server.ts</string></array>
-  <key>WorkingDirectory</key><string>${escapeXml(root)}</string>
+  <array><string>${escapeXml(execPath)}</string><string>server/server.ts</string></array>
+  <key>WorkingDirectory</key><string>${escapeXml(workDir)}</string>
   <key>EnvironmentVariables</key>
-  <dict>${agentEnv()}</dict>
+  <dict>${agentEnv(options.env)}</dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
-  <key>StandardOutPath</key><string>${escapeXml(logFile)}</string>
-  <key>StandardErrorPath</key><string>${escapeXml(logFile)}</string>
+  <key>StandardOutPath</key><string>${escapeXml(logPath)}</string>
+  <key>StandardErrorPath</key><string>${escapeXml(logPath)}</string>
 </dict>
 </plist>
 `;
+}
 
 const waitUntilUnloaded = () => retry(50, 100, () => !launchctlSucceeds("print", service));
 const bootstrapWithRetries = () => retry(10, 300, () => launchctlSucceeds("bootstrap", domain, plist));
 
 function install() {
-  mkdirSync(join(root, ".rex-web"), { recursive: true });
-  writeFileSync(plist, agentPlist());
+  mkdirSync(join(root, ".rex-web"), { recursive: true, mode: 0o700 });
+  writeFileSync(plist, agentPlist(), { mode: OWNER_READ_WRITE });
   launchctlSucceeds("bootout", service);
   waitUntilUnloaded();
   if (!bootstrapWithRetries()) {
@@ -72,13 +93,15 @@ function uninstall() {
   console.log(`removed ${plist}`);
 }
 
-const commands = new Map([
-  ["install", install],
-  ["uninstall", uninstall],
-]);
-const command = commands.get(process.argv[2] ?? "");
-if (!command) {
-  console.error(USAGE);
-  process.exit(1);
+if (import.meta.main) {
+  const commands = new Map([
+    ["install", install],
+    ["uninstall", uninstall],
+  ]);
+  const command = commands.get(process.argv[2] ?? "");
+  if (!command) {
+    console.error(USAGE);
+    process.exit(1);
+  }
+  command();
 }
-command();

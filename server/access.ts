@@ -21,18 +21,25 @@ export function parseLogins(commaSeparated: string): Set<string> {
 }
 
 export function checkAccess({ tailscaleLogin, forwardedFor, address }: Requester, allowedLogins: ReadonlySet<string>): Access {
+  const isLoopback = LOOPBACK_ADDRESSES.has(address ?? "");
   if (tailscaleLogin) {
+    if (!isLoopback) return { ok: false, why: "not a loopback request" };
     return allowedLogins.has(tailscaleLogin.toLowerCase())
       ? { ok: true, who: tailscaleLogin }
       : { ok: false, why: `login ${tailscaleLogin} is not allowed` };
   }
-  const isDirectLoopback = !forwardedFor && LOOPBACK_ADDRESSES.has(address ?? "");
-  return isDirectLoopback ? { ok: true, who: "local" } : { ok: false, why: "not a tailnet request from an allowed user" };
+  return !forwardedFor && isLoopback ? { ok: true, who: "local" } : { ok: false, why: "not a tailnet request from an allowed user" };
 }
 
 export function isSameOrigin(req: Request): boolean {
   const origin = req.headers.get("origin");
-  return !!origin && URL.parse(origin)?.host === req.headers.get("host");
+  const host = req.headers.get("host");
+  if (!origin || !host) return false;
+  const parsed = URL.parse(origin);
+  if (!parsed || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) return false;
+  const forwardedProto = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
+  if (forwardedProto === "https" && parsed.protocol !== "https:") return false;
+  return parsed.host === host;
 }
 
 export async function tailscaleSelfLogin(): Promise<string | null> {

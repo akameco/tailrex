@@ -50,7 +50,13 @@ type Exports = {
 
 let compiled: Promise<WebAssembly.Module> | null = null;
 
-export const loadVtModule = (source: () => Promise<ArrayBuffer>) => (compiled ??= source().then((bytes) => WebAssembly.compile(bytes)));
+export const loadVtModule = (source: () => Promise<ArrayBuffer>) =>
+  (compiled ??= source()
+    .then((bytes) => WebAssembly.compile(bytes))
+    .catch((error) => {
+      compiled = null;
+      throw error;
+    }));
 
 export type Cursor = { visible: boolean; blinking: boolean; x: number; y: number; style: number; color: number | null };
 
@@ -70,6 +76,7 @@ export class VtTerminal {
   restored = false;
   readonly #exports: Exports;
   readonly #rv: number;
+  #disposed = false;
 
   static async create(module: WebAssembly.Module): Promise<VtTerminal> {
     const instance = await WebAssembly.instantiate(module, { env: { log: () => {} } });
@@ -104,6 +111,7 @@ export class VtTerminal {
   }
 
   restore(data: Uint8Array): number | null {
+    if (this.#disposed) return null;
     return this.#withAllocation(U32_SLOT_BYTES, (consumed) => {
       const result = this.#withBytes(data, (pointer) => this.#exports.rv_restore(this.#rv, pointer, data.length, consumed));
       if (result !== SUCCESS) return null;
@@ -113,31 +121,38 @@ export class VtTerminal {
   }
 
   initBlank(cols: number, rows: number) {
+    if (this.#disposed) return;
     this.#exports.rv_init_blank(this.#rv, cols, rows);
     this.restored = true;
   }
 
   write(data: Uint8Array) {
+    if (this.#disposed) return;
     if (data.length) this.#withBytes(data, (pointer) => this.#exports.rv_write(this.#rv, pointer, data.length));
   }
 
   resize(cols: number, rows: number, cellWidth = 0, cellHeight = 0) {
+    if (this.#disposed) return;
     this.#exports.rv_resize(this.#rv, cols, rows, cellWidth, cellHeight);
   }
 
   scroll(delta: number) {
+    if (this.#disposed) return;
     if (delta) this.#exports.rv_scroll(this.#rv, delta);
   }
 
   scrollToBottom() {
+    if (this.#disposed) return;
     this.#exports.rv_scroll(this.#rv, 0);
   }
 
   scrollbackRows(): number {
+    if (this.#disposed) return 0;
     return this.#exports.rv_scrollback_rows(this.#rv) >>> 0;
   }
 
   formatVt(): Uint8Array {
+    if (this.#disposed) return new Uint8Array(0);
     return this.#withAllocation(U32_SLOT_BYTES, (lengthSlot) => {
       const pointer = this.#exports.rv_format_vt(this.#rv, lengthSlot);
       const length = this.#readU32(lengthSlot);
@@ -146,10 +161,12 @@ export class VtTerminal {
   }
 
   isModeOn(mode: number, ansi = false): boolean {
+    if (this.#disposed) return false;
     return this.#exports.rv_mode(this.#rv, mode, ansi) === 1;
   }
 
   render(): Frame | null {
+    if (this.#disposed) return null;
     const pointer = this.#exports.rv_render(this.#rv);
     if (!pointer) return null;
     const header = new Uint32Array(this.#exports.memory.buffer, pointer, HEADER_WORDS);
@@ -177,6 +194,8 @@ export class VtTerminal {
   }
 
   dispose() {
+    if (this.#disposed) return;
+    this.#disposed = true;
     this.#exports.rv_free(this.#rv);
   }
 }
@@ -195,7 +214,7 @@ const cell = (f: Frame, col: number, row: number) => {
   return { text: f.words[base + CellWord.text]!, attrs: f.words[base + CellWord.attrs]! };
 };
 
-const rowSoftWraps = (f: Frame, row: number) => row >= 0 && row < f.rows && (cell(f, f.cols - 1, row).attrs & SOFT_WRAP) !== 0;
+const rowSoftWraps = (f: Frame, row: number) => f.cols > 0 && row >= 0 && row < f.rows && (cell(f, f.cols - 1, row).attrs & SOFT_WRAP) !== 0;
 
 export type Selection = { startCol: number; startRow: number; endCol: number; endRow: number };
 export type Point = { col: number; row: number };
@@ -234,24 +253,46 @@ export function selectionText(f: Frame, sel: Selection): string {
 const WORD_SEPARATOR = /^[\s()[\]{}<>"'`|│]$/;
 
 export function wordAt(f: Frame, col: number, row: number): Selection {
-  const isSeparator = (c: number, r: number) => {
-    const text = cellText(f.words, cell(f, c, r).text);
+  if (col < 0 || row < 0 || col >= f.cols || row >= f.rows) return { startCol: col, startRow: row, endCol: col, endRow: row };
+  const normalize = (c: number, r: number): Point | null => {
+    const width = widthOf(cell(f, c, r).attrs);
+    if (width === WIDE.spacerTail && c > 0) return { col: c - 1, row: r };
+    if (width === WIDE.spacerHead) return null;
+    return { col: c, row: r };
+  };
+  const isSeparator = (p: Point) => {
+    const text = cellText(f.words, cell(f, p.col, p.row).text);
     return text === "" || WORD_SEPARATOR.test(text);
   };
-  if (col >= f.cols || row >= f.rows || isSeparator(col, row)) return { startCol: col, startRow: row, endCol: col, endRow: row };
+  const anchor = normalize(col, row);
+  if (!anchor || isSeparator(anchor)) return { startCol: col, startRow: row, endCol: col, endRow: row };
 
-  let start = { col, row };
-  for (;;) {
-    if (start.col > 0 && !isSeparator(start.col - 1, start.row)) start = { col: start.col - 1, row: start.row };
-    else if (start.col === 0 && rowSoftWraps(f, start.row - 1) && !isSeparator(f.cols - 1, start.row - 1)) start = { col: f.cols - 1, row: start.row - 1 };
-    else break;
-  }
-  let end = { col, row };
-  for (;;) {
-    if (end.col < f.cols - 1 && !isSeparator(end.col + 1, end.row)) end = { col: end.col + 1, row: end.row };
-    else if (end.col === f.cols - 1 && rowSoftWraps(f, end.row) && end.row + 1 < f.rows && !isSeparator(0, end.row + 1)) end = { col: 0, row: end.row + 1 };
-    else break;
-  }
+  const prevPoint = (p: Point): Point | null => {
+    if (p.col > 0) return normalize(p.col - 1, p.row);
+    if (!rowSoftWraps(f, p.row - 1)) return null;
+    let c = f.cols - 1;
+    while (c >= 0) {
+      const candidate = normalize(c, p.row - 1);
+      if (candidate) return candidate;
+      c -= 1;
+    }
+    return null;
+  };
+  const nextPoint = (p: Point): Point | null => {
+    const step = widthOf(cell(f, p.col, p.row).attrs) === WIDE.wide ? 2 : 1;
+    if (p.col + step < f.cols) {
+      const candidate = normalize(p.col + step, p.row);
+      if (candidate) return candidate;
+    }
+    if (rowSoftWraps(f, p.row) && p.row + 1 < f.rows) return normalize(0, p.row + 1);
+    return null;
+  };
+
+  let start = anchor;
+  for (let prev = prevPoint(start); prev && !isSeparator(prev); prev = prevPoint(start)) start = prev;
+  let end = anchor;
+  for (let next = nextPoint(end); next && !isSeparator(next); next = nextPoint(end)) end = next;
+  if (widthOf(cell(f, end.col, end.row).attrs) === WIDE.wide && end.col + 1 < f.cols) end = { col: end.col + 1, row: end.row };
   return orderSelection(start, end);
 }
 

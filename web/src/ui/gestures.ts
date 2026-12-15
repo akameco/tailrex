@@ -3,12 +3,14 @@ import { clickReport, scrollAction } from "../core/mouse-report";
 import { distanceAndMidpoint, type Point } from "../core/zoom";
 import { $ } from "../dom";
 import { input, pressKey, sink } from "../terminal-input";
-import { orderSelection, type Point as Cell } from "../vt";
+import { orderSelection, wordAt, type Point as Cell } from "../vt";
 import { clearSelection, setSelection, showSelectionBar } from "./selection";
 import { openTextView } from "./textview";
 
 const LONG_PRESS_MS = 450;
 const LONG_PRESS_VIBRATION_MS = 12;
+const DOUBLE_TAP_MS = 320;
+const DOUBLE_TAP_RADIUS_PX = 28;
 const TAP_SLOP_PX = { mouse: 4, touch: 14 } as const;
 const TOUCH_AIM_ABOVE_CELLS = 0.6;
 const PRIMARY_BUTTON = 0;
@@ -31,6 +33,7 @@ const touches = new Map<number, Point>();
 let gesture: Gesture | null = null;
 let pinch: { startDistance: number; fingers: [number, number] } | null = null;
 let wheelPx = 0;
+let lastTap: { time: number; point: Point } | null = null;
 
 const pointOf = (e: PointerEvent): Point => ({ x: e.clientX, y: e.clientY });
 
@@ -154,9 +157,8 @@ function swipe(swiping: Gesture, e: PointerEvent) {
   const { view } = app;
   if (!view) return;
   swiping.mode = "scroll";
-  const delta = { x: e.clientX - swiping.last.x, y: e.clientY - swiping.start.y };
-  swiping.last = { ...swiping.last, x: e.clientX };
-  swiping.start = { ...swiping.start, y: e.clientY };
+  const delta = { x: e.clientX - swiping.last.x, y: e.clientY - swiping.last.y };
+  swiping.last = pointOf(e);
   const unpannedY = view.zoomLevel > 1 ? view.panBy(delta) : delta.y;
   swiping.pendingScrollPx += unpannedY;
   const lines = Math.trunc(swiping.pendingScrollPx / view.cellHeight);
@@ -176,14 +178,39 @@ function releaseFinger(e: PointerEvent): boolean {
   return pinch !== null || touches.size > 0;
 }
 
+function isDoubleTap(point: Point, now: number): boolean {
+  if (!lastTap) return false;
+  return now - lastTap.time <= DOUBLE_TAP_MS && Math.hypot(point.x - lastTap.point.x, point.y - lastTap.point.y) <= DOUBLE_TAP_RADIUS_PX;
+}
+
 function onPointerUp(e: PointerEvent) {
   if (e.pointerType !== "mouse" && releaseFinger(e)) return;
   const ended = gesture;
   endGesture();
   if (!ended) return;
   if (ended.mode === "select") return showSelectionBar();
-  if (ended.moved) return;
-  if (app.view?.selection) return clearSelection();
+  if (ended.moved) {
+    lastTap = null;
+    return;
+  }
+  if (app.view?.selection) {
+    lastTap = null;
+    return clearSelection();
+  }
+  const view = app.view;
+  if (!ended.isMouse && view?.frame && !view.modes().mouse && !view.reflowing) {
+    const now = performance.now();
+    if (isDoubleTap(ended.start, now)) {
+      lastTap = null;
+      const cell = view.cellAt(ended.start.x, ended.start.y);
+      setSelection(wordAt(view.frame, cell.col, cell.row));
+      showSelectionBar();
+      return;
+    }
+    lastTap = { time: now, point: ended.start };
+  } else {
+    lastTap = null;
+  }
   sendClick(ended.start);
   if (ended.isMouse) input.focus();
 }

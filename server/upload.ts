@@ -2,10 +2,18 @@ import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { extname, join } from "node:path";
-import { textResponse } from "./http";
+import { badRequest, jsonResponse, textResponse } from "./http";
 
 export const uploadDir = () => process.env.REX_WEB_UPLOAD_DIR ?? join(homedir(), "Downloads", "rex-web");
-const MAX_UPLOAD_BYTES = Number(process.env.REX_WEB_UPLOAD_MAX_MB ?? 100) * 1024 * 1024;
+
+const DEFAULT_MAX_UPLOAD_MB = 100;
+const BYTES_PER_MIB = 1024 * 1024;
+
+export function maxUploadBytes(): number {
+  const configuredMb = Number(process.env.REX_WEB_UPLOAD_MAX_MB ?? DEFAULT_MAX_UPLOAD_MB);
+  const validMb = Number.isFinite(configuredMb) && configuredMb > 0 ? configuredMb : DEFAULT_MAX_UPLOAD_MB;
+  return Math.floor(validMb * BYTES_PER_MIB);
+}
 
 const FALLBACK_NAME = "file";
 const MAX_EXTENSION_LENGTH = 12;
@@ -63,13 +71,47 @@ function requestedName(req: Request): string {
   }
 }
 
+async function readBoundedBytes(req: Request, limit: number): Promise<Uint8Array | null> {
+  const body = req.body;
+  if (!body) return new Uint8Array(0);
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value?.byteLength) continue;
+      total += value.byteLength;
+      if (total > limit) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const result = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return result;
+}
+
 export async function upload(req: Request): Promise<Response> {
-  const declaredBytes = Number(req.headers.get("content-length") ?? NaN);
+  const limit = maxUploadBytes();
+  const contentLength = req.headers.get("content-length");
+  if (contentLength === null) return lengthRequired();
+  const declaredBytes = Number(contentLength);
   if (!Number.isFinite(declaredBytes)) return lengthRequired();
-  if (declaredBytes > MAX_UPLOAD_BYTES) return tooLarge();
-  const bytes = await req.bytes();
-  if (bytes.byteLength > MAX_UPLOAD_BYTES) return tooLarge();
+  if (declaredBytes < 0 || !Number.isInteger(declaredBytes)) return badRequest("invalid content-length");
+  if (declaredBytes > limit) return tooLarge();
+  const bytes = await readBoundedBytes(req, limit);
+  if (bytes === null) return tooLarge();
   const path = await writeWithoutOverwriting(uploadDir(), shellSafeFileName(requestedName(req)), bytes);
   console.log(`upload: ${path} (${bytes.byteLength} bytes)`);
-  return Response.json({ path });
+  return jsonResponse({ path });
 }

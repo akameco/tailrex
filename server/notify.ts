@@ -1,5 +1,5 @@
 import { $ } from "bun";
-import { chmod, mkdir } from "node:fs/promises";
+import { chmod, mkdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { RexControl } from "../web/src/rex";
 import { Store, pickStatus, type ProgramStatus } from "../web/src/store";
@@ -12,11 +12,13 @@ type StoredSubscription = PushSubscription & { lang?: Lang };
 export type AnswerResult = { ok: true } | { ok: false; reason: "unknown" | "changed" | "failed" };
 
 export type Notifier = {
+  readonly connected: boolean;
   publicKey: string;
   subscribe(subscription: NewSubscription): Promise<void>;
   unsubscribe(endpoint: string): Promise<void>;
   test(endpoint: string): Promise<void>;
   answerPrompt(token: string, action: string): Promise<AnswerResult>;
+  close(): void;
 };
 
 export type NotifyReason = "blocked" | "done";
@@ -33,9 +35,12 @@ const CLAUDE_CODE_PERMISSION_ANSWERS: readonly PromptAnswer[] = [
 const REPORT_DELAY_MS = 2_000;
 const BASELINE_LOAD_MS = 5_000;
 const PROMPT_TOKEN_LIFETIME_MS = 30 * 60_000;
+const MAX_PENDING_PROMPTS = 256;
+const DEFAULT_MAC_IDLE_SECS = 60;
 const PUSH_TTL_SECONDS = 600;
 const SUBSCRIPTION_GONE_STATUSES = new Set([404, 410]);
 const VAPID_SUBJECT = "mailto:rex-web@localhost";
+const OWNER_ONLY_DIR = 0o700;
 const OWNER_READ_WRITE = 0o600;
 const NANOSECONDS_PER_SECOND = 1e9;
 
@@ -118,7 +123,7 @@ export function promptNotification(lang: Lang, notice: PromptNotice) {
   };
 }
 
-type OfferedPrompt = { sessionId: string; blockId: string; updatedAt?: string; answers: readonly PromptAnswer[] };
+type OfferedPrompt = { sessionId: string; blockId: string; updatedAt?: string; kind?: string; msg?: string; answers: readonly PromptAnswer[] };
 type PendingPrompt = OfferedPrompt & { expiresAt: number };
 
 export class PendingPrompts {
@@ -127,6 +132,12 @@ export class PendingPrompts {
   constructor(private readonly now: () => number = Date.now) {}
 
   offer(prompt: OfferedPrompt): string {
+    this.#forgetExpired();
+    while (this.#byToken.size >= MAX_PENDING_PROMPTS) {
+      const oldest = this.#byToken.keys().next().value;
+      if (oldest === undefined) break;
+      this.#byToken.delete(oldest);
+    }
     const token = crypto.randomUUID();
     this.#byToken.set(token, { ...prompt, expiresAt: this.now() + PROMPT_TOKEN_LIFETIME_MS });
     return token;
@@ -160,6 +171,7 @@ export class PendingPrompts {
 
 class SubscriptionFile {
   #byEndpoint: Map<string, StoredSubscription>;
+  #saveChain = Promise.resolve();
 
   private constructor(
     readonly path: string,
@@ -170,7 +182,15 @@ class SubscriptionFile {
 
   static async open(path: string) {
     const file = Bun.file(path);
-    return new SubscriptionFile(path, (await file.exists()) ? await file.json() : []);
+    if (!(await file.exists())) return new SubscriptionFile(path, []);
+    try {
+      const parsed: unknown = await file.json();
+      if (Array.isArray(parsed)) return new SubscriptionFile(path, parsed);
+      console.error(`invalid push subscriptions file ${path}: expected array`);
+    } catch (error) {
+      console.error(`failed to read push subscriptions ${path}: ${error}`);
+    }
+    return new SubscriptionFile(path, []);
   }
 
   get size() {
@@ -194,8 +214,11 @@ class SubscriptionFile {
     await this.#save();
   }
 
-  async #save() {
-    await writeOwnerOnly(this.path, JSON.stringify([...this.#byEndpoint.values()], null, 2));
+  #save() {
+    const snapshot = JSON.stringify([...this.#byEndpoint.values()], null, 2);
+    const next = this.#saveChain.then(() => writeOwnerOnly(this.path, snapshot));
+    this.#saveChain = next.catch(() => {});
+    return next;
   }
 }
 
@@ -217,11 +240,29 @@ class DelayedReports {
     clearTimeout(this.#timers.get(blockId));
     this.#timers.delete(blockId);
   }
+
+  cancelAll() {
+    for (const timer of this.#timers.values()) clearTimeout(timer);
+    this.#timers.clear();
+  }
 }
 
 async function writeOwnerOnly(path: string, content: string) {
-  await Bun.write(path, content);
-  await chmod(path, OWNER_READ_WRITE);
+  const tmpPath = `${path}.${crypto.randomUUID()}.tmp`;
+  await writeFile(tmpPath, content, { mode: OWNER_READ_WRITE });
+  await chmod(tmpPath, OWNER_READ_WRITE);
+  await rename(tmpPath, path);
+}
+
+function isVapidKeys(value: unknown): value is VapidKeys {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as VapidKeys).publicKey === "string" &&
+    (value as VapidKeys).publicKey.length > 0 &&
+    typeof (value as VapidKeys).privateKey === "string" &&
+    (value as VapidKeys).privateKey.length > 0
+  );
 }
 
 async function loadOrCreateVapidKeys(stateDir: string): Promise<VapidKeys> {
@@ -229,7 +270,10 @@ async function loadOrCreateVapidKeys(stateDir: string): Promise<VapidKeys> {
   if (publicKey && privateKey) return { publicKey, privateKey };
   const path = join(stateDir, "vapid.json");
   const saved = Bun.file(path);
-  if (await saved.exists()) return saved.json();
+  if (await saved.exists()) {
+    const parsed: unknown = await saved.json().catch(() => null);
+    if (isVapidKeys(parsed)) return parsed;
+  }
   const keys = await generateVapidKeys();
   await writeOwnerOnly(path, JSON.stringify(keys));
   return keys;
@@ -241,11 +285,12 @@ export async function startNotifier(options: {
   makeSocket?: (url: string, protocol: string) => WebSocket;
   onPayload?: (payload: object) => void;
 }): Promise<Notifier> {
-  await mkdir(options.stateDir, { recursive: true });
+  await mkdir(options.stateDir, { recursive: true, mode: OWNER_ONLY_DIR });
   const vapid = await loadOrCreateVapidKeys(options.stateDir);
 
   const subscriptions = await SubscriptionFile.open(join(options.stateDir, "push-subscriptions.json"));
-  const macInUseWithinSeconds = Number(process.env.REX_WEB_PUSH_MAC_IDLE_SECS ?? 60);
+  const configuredIdleSecs = Number(process.env.REX_WEB_PUSH_MAC_IDLE_SECS ?? DEFAULT_MAC_IDLE_SECS);
+  const macInUseWithinSeconds = Number.isFinite(configuredIdleSecs) && configuredIdleSecs >= 0 ? configuredIdleSecs : DEFAULT_MAC_IDLE_SECS;
   const rex = new RexControl(options.controlUrl, { name: "rex-web notifier", version: "0.1.0", platform: "macos" }, options.makeSocket);
   const store = new Store(rex);
   const prompts = new PendingPrompts();
@@ -282,9 +327,13 @@ export async function startNotifier(options: {
       console.log(`push skipped (Mac in use): ${session.label} ${reason}`);
       return;
     }
+    if (store.status.get(blockId)?.status !== reason) return;
     console.log(`push: ${session.label} ${reason}`);
     const answers = answersFor(status);
-    const token = answers.length > 0 ? prompts.offer({ sessionId: session.session_id, blockId, updatedAt: status.updatedAt, answers }) : undefined;
+    const token =
+      answers.length > 0
+        ? prompts.offer({ sessionId: session.session_id, blockId, updatedAt: status.updatedAt, kind: status.kind, msg: status.msg, answers })
+        : undefined;
     const notice: PromptNotice = {
       reason,
       status,
@@ -322,7 +371,11 @@ export async function startNotifier(options: {
     if (!claim) return { ok: false, reason: "unknown" };
     try {
       const current = pickStatus((await blockMethod(claim.prompt, "program_status", {})).records ?? []);
-      const stillAsking = current?.status === "blocked" && current.updatedAt === claim.prompt.updatedAt;
+      const matchesPrompt =
+        claim.prompt.updatedAt !== undefined
+          ? current?.updatedAt === claim.prompt.updatedAt
+          : current?.kind === claim.prompt.kind && current?.msg === claim.prompt.msg;
+      const stillAsking = current?.status === "blocked" && matchesPrompt;
       if (!stillAsking) {
         claim.settle();
         return { ok: false, reason: "changed" };
@@ -345,11 +398,18 @@ export async function startNotifier(options: {
   rex.connect().catch((error) => console.error(`notifier: ${error}`));
 
   return {
+    get connected() {
+      return rex.state === "open";
+    },
     publicKey: vapid.publicKey,
     subscribe: ({ endpoint, keys, lang }) =>
       subscriptions.put({ endpoint, keys: { p256dh: String(keys?.p256dh ?? ""), auth: String(keys?.auth ?? "") }, lang: langOf(lang) }),
     unsubscribe: (endpoint) => subscriptions.remove(endpoint),
     test: (endpoint) => send((lang) => ({ title: "rex-web", body: MESSAGES[lang].test, tag: "rex-web-test" }), endpoint),
     answerPrompt,
+    close() {
+      delayedReports.cancelAll();
+      rex.close();
+    },
   };
 }

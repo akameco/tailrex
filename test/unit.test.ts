@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { charToKey, codeToKey } from "../web/src/input";
-import { ApcFilter, type RexMessage } from "../web/src/rex";
+import { ApcFilter, type RexEvent, type RexMessage } from "../web/src/rex";
+import { Store } from "../web/src/store";
 
 const enc = (s: string) => new TextEncoder().encode(s);
 const dec = (b: Uint8Array) => new TextDecoder().decode(b);
@@ -59,4 +60,32 @@ test("charToKey finds the US-layout key for a character", () => {
   expect(charToKey("C")).toBe("key_c");
   expect(charToKey("[")).toBe("bracket_left");
   expect(charToKey("あ")).toBeNull();
+});
+
+test("ApcFilter flushes oversized unterminated APC sequences as plain output", () => {
+  const huge = `\x1b_rex1;1;${"a".repeat(262_144)}tail`;
+  const events = run("1", [huge]);
+  expect(events).toEqual([huge]);
+});
+
+test("Store removes status and title when a block closes", async () => {
+  const listeners = new Set<(event: RexEvent) => void>();
+  const fakeRex = {
+    onEvent(listener: (event: RexEvent) => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    async call(method: string) {
+      if (method === "session.view") return { revision: 1, session_id: "s1", label: "s1", windows: [] };
+      return {};
+    },
+  };
+  const store = new Store(fakeRex as never);
+  store.status.set("b1", { status: "blocked" });
+  store.titles.set("b1", "claude");
+  for (const listener of listeners) {
+    listener({ type: "session_event", payload: { session_id: "s1", event: { type: "block_closed", payload: { block_id: "b1" } } } });
+  }
+  expect(store.status.has("b1")).toBe(false);
+  expect(store.titles.has("b1")).toBe(false);
 });

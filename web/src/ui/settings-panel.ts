@@ -1,6 +1,6 @@
 import { app } from "../app";
 import { $ } from "../dom";
-import { t } from "../i18n";
+import { languageSetting, setLanguageSetting, t, type LanguageSetting } from "../i18n";
 import { FONT_SIZE_RANGE, saveSettings, settings } from "../settings";
 import { toast } from "./overlay";
 
@@ -19,6 +19,7 @@ export function renderSettings() {
   checkbox("#yield-mac").checked = settings.yieldToMac;
   $("#yield-mac-row").hidden = !settings.fit;
   checkbox("#follow-focus").checked = settings.followFocus;
+  $<HTMLSelectElement>("#lang-select").value = languageSetting();
 }
 
 function update(change: () => void) {
@@ -60,5 +61,9 @@ export function setUpSettings() {
   });
   onToggle("#follow-focus", (checked) => {
     settings.followFocus = checked;
+  });
+  $<HTMLSelectElement>("#lang-select").addEventListener("change", (e) => {
+    setLanguageSetting((e.currentTarget as HTMLSelectElement).value as LanguageSetting);
+    location.reload();
   });
 }

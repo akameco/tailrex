@@ -31,6 +31,7 @@ export class RexControl {
   #eventListeners = new Set<(event: RexEvent) => void>();
   #stateListeners = new Set<(state: ControlState, resumed: boolean) => void>();
   #reconnectAttempt = 0;
+  #reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   #stopped = false;
 
   constructor(
@@ -56,6 +57,8 @@ export class RexControl {
 
   connect(): Promise<void> {
     this.#stopped = false;
+    clearTimeout(this.#reconnectTimer);
+    this.#reconnectTimer = undefined;
     const welcome = Promise.withResolvers<void>();
     this.#setState("connecting");
     const ws = this.makeSocket(this.url, "rex.control.v1");
@@ -110,8 +113,10 @@ export class RexControl {
   }
 
   #scheduleReconnect() {
-    setTimeout(
+    clearTimeout(this.#reconnectTimer);
+    this.#reconnectTimer = setTimeout(
       () => {
+        this.#reconnectTimer = undefined;
         if (!this.#stopped && !this.#ws) this.connect().catch(() => {});
       },
       backoff(this.#reconnectAttempt++, 500, 10_000),
@@ -120,12 +125,16 @@ export class RexControl {
 
   poke() {
     if (this.#ws || this.#stopped) return;
+    clearTimeout(this.#reconnectTimer);
+    this.#reconnectTimer = undefined;
     this.#reconnectAttempt = 0;
     this.connect().catch(() => {});
   }
 
   close() {
     this.#stopped = true;
+    clearTimeout(this.#reconnectTimer);
+    this.#reconnectTimer = undefined;
     this.#ws?.close(1000);
     this.#ws = null;
   }
@@ -168,6 +177,7 @@ export type RexMessage =
 const ESC = 0x1b;
 const STRING_TERMINATOR_FINAL = 0x5c;
 const REX_APC_PREFIX = [ESC, 0x5f, ...new TextEncoder().encode("rex1;")];
+const MAX_APC_BYTES = 256 * 1024;
 
 export class ApcFilter {
   #held: number[] = [];
@@ -199,6 +209,10 @@ export class ApcFilter {
           continue;
         }
         this.#apcBody.push(byte);
+        if (this.#apcBody.length >= MAX_APC_BYTES) {
+          this.#insideApc = false;
+          output.push(...REX_APC_PREFIX, ...this.#apcBody.splice(0));
+        }
         i++;
         continue;
       }
@@ -254,6 +268,7 @@ export class DataStream {
   #nonce: string | null = null;
   #ended = false;
   #resumeAttempt = 0;
+  #resumeTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     private readonly url: string,
@@ -269,6 +284,8 @@ export class DataStream {
   }
 
   #connect(handshake: Uint8Array<ArrayBuffer>) {
+    clearTimeout(this.#resumeTimer);
+    this.#resumeTimer = undefined;
     const ws = this.makeSocket(this.url, "rex.data.terminal.v1");
     ws.binaryType = "arraybuffer";
     this.#ws = ws;
@@ -306,8 +323,10 @@ export class DataStream {
   #resume() {
     if (!this.#resumeToken || this.#resumeAttempt > MAX_RESUME_ATTEMPTS) return this.#end("failed", "connection lost");
     const token = this.#resumeToken;
-    setTimeout(
+    clearTimeout(this.#resumeTimer);
+    this.#resumeTimer = setTimeout(
       () => {
+        this.#resumeTimer = undefined;
         if (this.#ended || this.#ws) return;
         const resume = new Uint8Array(1 + RESUME_TOKEN_BYTES + 8);
         resume[0] = DataFrame.resume;
@@ -321,6 +340,8 @@ export class DataStream {
 
   poke() {
     if (this.#ws || this.#ended || !this.#resumeToken) return;
+    clearTimeout(this.#resumeTimer);
+    this.#resumeTimer = undefined;
     this.#resumeAttempt = 0;
     this.#resume();
   }
@@ -333,6 +354,8 @@ export class DataStream {
 
   close() {
     this.#ended = true;
+    clearTimeout(this.#resumeTimer);
+    this.#resumeTimer = undefined;
     this.#ws?.close(CloseCode.normal);
     this.#ws = null;
   }

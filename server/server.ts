@@ -1,16 +1,26 @@
 import { join } from "node:path";
 import { createGuards, parseLogins, tailscaleSelfLogin } from "./access";
-import { NO_STORE, badRequest, readJson } from "./http";
+import { NO_STORE, badRequest, jsonResponse, readJson } from "./http";
 import { macIdleSeconds, startNotifier } from "./notify";
 import { parseEndpoint, parsePromptAnswer, parseSubscription } from "./push-requests";
 import { firstProtocol, relayTo, type RelayData, type RelayPath } from "./relay";
 import { rexSocketPath, rexSocketUrl } from "./rexsocket";
 import { parseFrameOrigins, serveDirectory } from "./static";
-import { upload } from "./upload";
+import { maxUploadBytes, upload } from "./upload";
+
+function parsePort(raw: string | undefined, fallback: number): number {
+  if (raw === undefined || raw === "") return fallback;
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < 0 || parsed > 65535) {
+    console.error(`invalid REX_WEB_PORT: ${raw}`);
+    process.exit(1);
+  }
+  return parsed;
+}
 
 const root = join(import.meta.dir, "..");
 const stateDir = join(root, ".rex-web");
-const port = Number(process.env.REX_WEB_PORT ?? 7298);
+const port = parsePort(process.env.REX_WEB_PORT, 7298);
 const hostname = process.env.REX_WEB_HOST ?? "127.0.0.1";
 
 const upstream = rexSocketUrl(rexSocketPath(), stateDir);
@@ -21,7 +31,7 @@ const { authorized, sameOriginOnly } = createGuards(allowedLogins);
 // such as chrome-extension://<id> for a side panel.
 const frameOrigins = parseFrameOrigins(process.env.REX_WEB_FRAME_ORIGINS ?? "");
 
-const done = () => Response.json({ ok: true });
+const done = () => jsonResponse({ ok: true });
 const badSubscription = () => badRequest("bad subscription");
 
 const relayUpgrade = (path: RelayPath) =>
@@ -51,14 +61,16 @@ const serveDist = serveDirectory(join(root, "dist"), frameOrigins);
 const server = Bun.serve<RelayData>({
   hostname,
   port,
+  maxRequestBodySize: maxUploadBytes() + 1024 * 1024,
   routes: {
+    "/api/health": authorized(() => jsonResponse({ ok: true, rex: notifier.connected }, { headers: NO_STORE })),
     "/api/control": relayUpgrade("/api/control"),
     "/api/data": relayUpgrade("/api/data"),
-    "/api/whoami": authorized((_req, who) => Response.json({ who })),
-    "/api/frame-origins": authorized(() => Response.json({ origins: frameOrigins })),
-    "/api/mac-idle": authorized(async () => Response.json({ idle: await macIdleSeconds() }, { headers: NO_STORE })),
+    "/api/whoami": authorized((_req, who) => jsonResponse({ who })),
+    "/api/frame-origins": authorized(() => jsonResponse({ origins: frameOrigins })),
+    "/api/mac-idle": authorized(async () => jsonResponse({ idle: await macIdleSeconds() }, { headers: NO_STORE })),
     "/api/upload": ownOriginPost(upload),
-    "/api/push/key": authorized(() => Response.json({ publicKey: notifier.publicKey })),
+    "/api/push/key": authorized(() => jsonResponse({ publicKey: notifier.publicKey })),
     "/api/push/subscribe": ownOriginPost(async (req) => {
       const subscription = parseSubscription(await readJson(req));
       if (!subscription) return badSubscription();
@@ -70,12 +82,23 @@ const server = Bun.serve<RelayData>({
     "/api/push/act": ownOriginPost(async (req) => {
       const answer = parsePromptAnswer(await readJson(req));
       if (!answer) return badRequest("bad request");
-      return Response.json(await notifier.answerPrompt(answer.token, answer.action));
+      return jsonResponse(await notifier.answerPrompt(answer.token, answer.action));
     }),
   },
   fetch: authorized((req) => serveDist(req)),
   websocket: relayTo(upstream),
 });
+
+let shuttingDown = false;
+function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  notifier.close();
+  void server.stop(true);
+  process.exit(0);
+}
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);
 
 console.log(`rex-web on http://${server.hostname}:${server.port}`);
 console.log(`allowed tailnet logins: ${[...allowedLogins].join(", ") || "(none)"}`);

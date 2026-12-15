@@ -12,7 +12,9 @@
     "start": "bun server/server.ts",
     "dev": "bun run build && bun server/server.ts",
     "typecheck": "bun check && bun check -p web/sw",
-    "test": "bun test"
+    "test": "bun test",
+    "doctor": "bun scripts/setup.ts doctor",
+    "check": "bun run typecheck && bun test"
   },
   "devDependencies": {
     "@types/bun": "^1.4.5"

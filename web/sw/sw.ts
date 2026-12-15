@@ -2,7 +2,7 @@ import { FILE_NAME_HEADER, SHARE_CACHE, SHARE_LANDING, SHARED_TEXT, sharedFilePa
 
 declare const self: ServiceWorkerGlobalScope;
 
-const SHELL_CACHE = "rex-web-v4";
+const SHELL_CACHE = "rex-web-v5";
 const SHELL = ["./", "./index.html", "./app.js", "./style.css", "./rexvt.wasm", "./manifest.webmanifest", "./icon.svg"];
 const KEPT_CACHES = new Set([SHELL_CACHE, SHARE_CACHE]);
 const TEST_NOTIFICATION_TAG = "rex-web-test";
@@ -62,8 +62,10 @@ async function keepShared(request: Request) {
 async function networkFirst(request: Request) {
   try {
     const response = await fetch(request);
-    const copy = response.clone();
-    void caches.open(SHELL_CACHE).then((cache) => cache.put(request, copy));
+    if (response.ok) {
+      const copy = response.clone();
+      void caches.open(SHELL_CACHE).then((cache) => cache.put(request, copy));
+    }
     return response;
   } catch {
     return (await caches.match(request)) ?? Response.error();
@@ -78,7 +80,9 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(isFromElsewhere(request) ? new Response("forbidden\n", { status: 403 }) : keepShared(request));
     return;
   }
-  if (request.method === "GET" && sameOrigin && !url.pathname.startsWith("/api/")) event.respondWith(networkFirst(request));
+  if (request.method === "GET" && sameOrigin && !url.pathname.startsWith("/api/") && !url.pathname.endsWith("/version.json")) {
+    event.respondWith(networkFirst(request));
+  }
 });
 
 type NotificationButton = { action: string; title: string };
