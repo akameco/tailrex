@@ -2,7 +2,7 @@ import { $ } from "../dom";
 import { t } from "../i18n";
 import { isStringArray, readJson, writeJson } from "../settings";
 import { pressKey, sink } from "../terminal-input";
-import { dialog, menu } from "./overlay";
+import { dialog, menu, toggleMenu } from "./overlay";
 
 const DEFAULT_SNIPPETS = ["/clear", "/compact", "yes", "continue", "git status"];
 const ENTER_CODEPOINT = 13;
@@ -39,7 +39,7 @@ function chooseSnippetToRemove(anchor: HTMLElement, snippets: string[]) {
 export function openSnippets() {
   const anchor = $(".kb-snip");
   const snippets = loadSnippets();
-  menu(anchor, [
+  toggleMenu(anchor, [
     ...snippets.map((text) => ({ label: text, run: () => sendSnippet(text) })),
     null,
     { label: t("追加…", "Add…"), run: addSnippet },

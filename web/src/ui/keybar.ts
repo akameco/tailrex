@@ -17,6 +17,11 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 const ICONS = {
   attach: ["M20.5 11.5 12 20a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4L15 7.5"],
   paste: ["M9 3.5h6v3H9z", "M9 5H5.5v15.5h13V5H15"],
+  keyboard: [
+    "M4 6h16a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 20 18H4a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 4 6Z",
+    "M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14h8",
+  ],
+  snippets: ["M9 6h11.5M9 12h11.5M9 18h11.5", "M4 6h.01M4 12h.01M4 18h.01"],
 };
 
 type Key =
@@ -61,7 +66,7 @@ const KEYS: Key[] = [
   { kind: "mod", label: "Alt", mod: "alt" },
   { kind: "mod", label: "Shift", mod: "shift" },
   { kind: "action", label: t("ファイルを送る", "Attach a file"), run: pickFiles, icon: "attach" },
-  { kind: "action", label: "⌨", run: toggleSoftKeyboard },
+  { kind: "action", label: t("キーボード", "Keyboard"), run: toggleSoftKeyboard, icon: "keyboard" },
   { kind: "action", label: "^C", run: () => pressKey(CTRL_C.key, CTRL_C.mods, CTRL_C.codepoint) },
   ...DEFAULT_TEXT_KEYS.map((_, slot): Key => ({ kind: "text", slot })),
   { kind: "key", label: "←", key: "arrow_left", area: "kb-left" },
@@ -69,7 +74,7 @@ const KEYS: Key[] = [
   { kind: "key", label: "→", key: "arrow_right", area: "kb-right" },
   { kind: "action", label: t("貼り付け", "Paste"), run: pasteClipboard, area: "kb-paste", icon: "paste" },
   { kind: "key", label: "↓", key: "arrow_down", area: "kb-down" },
-  { kind: "action", label: "★", run: openSnippets, area: "kb-snip" },
+  { kind: "action", label: t("よく使う入力", "Snippets"), run: openSnippets, area: "kb-snip", icon: "snippets" },
   { kind: "key", label: "⏎", key: "enter", area: "kb-enter" },
 ];
 

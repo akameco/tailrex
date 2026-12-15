@@ -62,9 +62,30 @@ export function showTextDialog(title: string, text: string) {
 
 export type MenuItem = { label: string; run: () => unknown; danger?: boolean } | null | false;
 
+let menuAnchor: HTMLElement | undefined;
+let anchorOfMenuOpenAtPress: HTMLElement | undefined;
+
+const menuIsOpen = () => $("#menu").matches(":popover-open");
+
+document.addEventListener(
+  "pointerdown",
+  () => {
+    anchorOfMenuOpenAtPress = menuIsOpen() ? menuAnchor : undefined;
+  },
+  { capture: true },
+);
+
+export function toggleMenu(anchor: HTMLElement, items: MenuItem[]) {
+  const wasOpenHere = anchorOfMenuOpenAtPress === anchor || (menuIsOpen() && menuAnchor === anchor);
+  anchorOfMenuOpenAtPress = undefined;
+  if (!wasOpenHere) return menu(anchor, items);
+  if (menuIsOpen()) $("#menu").hidePopover();
+}
+
 export function menu(anchor: HTMLElement, items: MenuItem[]) {
   const root = $("#menu");
   if (root.matches(":popover-open")) root.hidePopover();
+  menuAnchor = anchor;
   root.replaceChildren(
     ...items.filter((item) => item !== false).map((item) =>
       item
