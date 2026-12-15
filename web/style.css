@@ -624,7 +624,6 @@ button {
 .kb-enter {
   grid-area: 1 / 9 / span 2;
   height: auto;
-  font-size: 18px;
   background: var(--accent);
   color: var(--on-accent);
 }

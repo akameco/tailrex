@@ -22,10 +22,15 @@ const ICONS = {
     "M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14h8",
   ],
   snippets: ["M9 6h11.5M9 12h11.5M9 18h11.5", "M4 6h.01M4 12h.01M4 18h.01"],
+  left: ["M19 12H5M11 6l-6 6 6 6"],
+  up: ["M12 19V5M6 11l6-6 6 6"],
+  right: ["M5 12h14M13 6l6 6-6 6"],
+  down: ["M12 5v14M6 13l6 6 6-6"],
+  enter: ["M19 5v7a3 3 0 0 1-3 3H5", "M9 11l-4 4 4 4"],
 };
 
 type Key =
-  | { kind: "key"; label: string; key: string; area?: string }
+  | { kind: "key"; label: string; key: string; area?: string; icon?: keyof typeof ICONS }
   | { kind: "mod"; label: string; mod: keyof Mods }
   | { kind: "text"; slot: number }
   | { kind: "action"; label: string; run: () => unknown; area?: string; icon?: keyof typeof ICONS };
@@ -69,13 +74,13 @@ const KEYS: Key[] = [
   { kind: "action", label: t("キーボード", "Keyboard"), run: toggleSoftKeyboard, icon: "keyboard" },
   { kind: "action", label: "^C", run: () => pressKey(CTRL_C.key, CTRL_C.mods, CTRL_C.codepoint) },
   ...DEFAULT_TEXT_KEYS.map((_, slot): Key => ({ kind: "text", slot })),
-  { kind: "key", label: "←", key: "arrow_left", area: "kb-left" },
-  { kind: "key", label: "↑", key: "arrow_up", area: "kb-up" },
-  { kind: "key", label: "→", key: "arrow_right", area: "kb-right" },
+  { kind: "key", label: t("左", "Left"), key: "arrow_left", area: "kb-left", icon: "left" },
+  { kind: "key", label: t("上", "Up"), key: "arrow_up", area: "kb-up", icon: "up" },
+  { kind: "key", label: t("右", "Right"), key: "arrow_right", area: "kb-right", icon: "right" },
   { kind: "action", label: t("貼り付け", "Paste"), run: pasteClipboard, area: "kb-paste", icon: "paste" },
-  { kind: "key", label: "↓", key: "arrow_down", area: "kb-down" },
+  { kind: "key", label: t("下", "Down"), key: "arrow_down", area: "kb-down", icon: "down" },
   { kind: "action", label: t("よく使う入力", "Snippets"), run: openSnippets, area: "kb-snip", icon: "snippets" },
-  { kind: "key", label: "⏎", key: "enter", area: "kb-enter" },
+  { kind: "key", label: "Enter", key: "enter", area: "kb-enter", icon: "enter" },
 ];
 
 export function textKeys(): string[] {
@@ -143,7 +148,7 @@ function keyButton(key: Key, texts: string[]) {
     key.kind === "text" && "kb-text",
     "area" in key && key.area,
   );
-  const iconName = key.kind === "action" ? key.icon : undefined;
+  const iconName = key.kind === "action" || key.kind === "key" ? key.icon : undefined;
   const spokenLabel = iconName && "label" in key ? key.label : null;
   const button = h(
     "button",
