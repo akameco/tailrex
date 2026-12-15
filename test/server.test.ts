@@ -15,7 +15,7 @@ import {
 import { parseEndpoint, parsePromptAnswer, parseSubscription } from "../server/push-requests";
 import { clientCloseCode, firstProtocol } from "../server/relay";
 import { rexSocketUrl } from "../server/rexsocket";
-import { contentTypeOf, servedPath } from "../server/static";
+import { contentTypeOf, serveDirectory, servedPath } from "../server/static";
 import { firstFreePath, shellSafeFileName } from "../server/upload";
 
 const tempDir = (prefix: string) => mkdtempSync(join(tmpdir(), prefix));
@@ -226,6 +226,14 @@ describe("static files", () => {
     expect(contentTypeOf("/manifest.webmanifest")).toBe("application/manifest+json");
     expect(contentTypeOf("/app.js")).toBe("text/javascript; charset=utf-8");
     expect(contentTypeOf("/README")).toBe("application/octet-stream");
+  });
+
+  test("other sites may not frame the app", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "rex-web-static-"));
+    writeFileSync(join(dir, "index.html"), "<!doctype html>");
+    const response = await serveDirectory(dir)(new Request("http://127.0.0.1/"));
+    expect(response.headers.get("content-security-policy")).toBe("frame-ancestors 'self'");
+    expect(response.headers.get("x-frame-options")).toBe("SAMEORIGIN");
   });
 });
 

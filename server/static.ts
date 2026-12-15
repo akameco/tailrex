@@ -13,6 +13,7 @@ const CONTENT_TYPES = new Map([
 ]);
 
 const REVALIDATE_EVERY_TIME = { "cache-control": "no-cache" };
+export const NO_FRAMING_BY_OTHER_SITES = { "content-security-policy": "frame-ancestors 'self'", "x-frame-options": "SAMEORIGIN" };
 
 export const contentTypeOf = (path: string) => CONTENT_TYPES.get(extname(path)) ?? "application/octet-stream";
 
@@ -33,5 +34,5 @@ export const serveDirectory = (dir: string) => async (req: Request) => {
   if (path === null) return notFound();
   const file = Bun.file(join(dir, path));
   if (!(await file.exists())) return notFound();
-  return new Response(file, { headers: { "content-type": contentTypeOf(path), ...REVALIDATE_EVERY_TIME } });
+  return new Response(file, { headers: { "content-type": contentTypeOf(path), ...REVALIDATE_EVERY_TIME, ...NO_FRAMING_BY_OTHER_SITES } });
 };
