@@ -128,6 +128,7 @@ const labelContent = (label: string) =>
 function press(key: Key, texts: string[]) {
   switch (key.kind) {
     case "key":
+      if (key.key === "enter") input.commitComposition();
       return input.pressKey(key.key);
     case "mod":
       return input.toggleMod(key.mod);

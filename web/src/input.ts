@@ -79,6 +79,8 @@ export class InputController {
   onModsChange: () => void = () => {};
   onComposition: (text: string | null) => void = () => {};
   #composing = false;
+  #compositionText = "";
+  #committedByUs = false;
 
   constructor(
     private readonly field: HTMLTextAreaElement,
@@ -89,13 +91,19 @@ export class InputController {
     field.addEventListener("input", () => this.#onInputWithoutBeforeInput());
     field.addEventListener("compositionstart", () => {
       this.#composing = true;
+      this.#committedByUs = false;
+      this.#compositionText = "";
       this.onComposition("");
     });
-    field.addEventListener("compositionupdate", (e) => this.onComposition(e.data ?? ""));
+    field.addEventListener("compositionupdate", (e) => {
+      this.#compositionText = e.data ?? "";
+      this.onComposition(this.#compositionText);
+    });
     field.addEventListener("compositionend", (e) => {
       this.#composing = false;
       this.onComposition(null);
-      if (e.data) this.typeText(e.data);
+      if (e.data && !this.#committedByUs) this.typeText(e.data);
+      this.#committedByUs = false;
       this.#keepSentinel();
     });
     field.addEventListener("paste", (e) => {
@@ -109,6 +117,17 @@ export class InputController {
   #keepSentinel() {
     this.field.value = SENTINEL;
     this.field.setSelectionRange(1, 1);
+  }
+
+  commitComposition() {
+    if (!this.#composing) return;
+    const text = this.#compositionText;
+    this.#composing = false;
+    this.#committedByUs = true;
+    this.onComposition(null);
+    if (text) this.typeText(text);
+    this.#keepSentinel();
+    this.focus();
   }
 
   focus() {
