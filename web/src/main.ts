@@ -554,7 +554,7 @@ const KEYS: { label: string; key?: string; mod?: "ctrl" | "alt" | "shift"; text?
   { label: "Tab", key: "tab" },
   { label: "Ctrl", mod: "ctrl" },
   { label: "Alt", mod: "alt" },
-  { label: "⇧", mod: "shift" },
+  { label: "Shift", mod: "shift" },
   { label: "^C", act: "ctrl-c" },
   { label: "/", text: "/" },
   { label: "-", text: "-" },
@@ -601,7 +601,9 @@ function renderKeybar() {
             }
           },
         },
-        k.label,
+        // Word keys (Esc, Shift…) draw the capital big and the rest small, so
+        // "Shift" still fits a narrow key.
+        ...(/^[A-Z][a-z]+$/.test(k.label) ? [h("span", { class: "kb-cap" }, k.label.charAt(0)), h("span", { class: "kb-rest" }, k.label.slice(1))] : [k.label]),
       );
     }),
   );
