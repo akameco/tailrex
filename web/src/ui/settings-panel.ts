@@ -48,6 +48,7 @@ function onToggle(selector: string, apply: (checked: boolean) => void) {
 }
 
 export function setUpSettings() {
+  $("#open-settings").addEventListener("click", () => $<HTMLDialogElement>("#settings-dialog").showModal());
   $("#reflow-btn").addEventListener("click", toggleReflow);
   $("#font-dec").addEventListener("click", () => setFontSize(settings.fontSize - 1));
   $("#font-inc").addEventListener("click", () => setFontSize(settings.fontSize + 1));

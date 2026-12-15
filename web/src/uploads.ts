@@ -73,7 +73,7 @@ const preview = (files: File[], text: string) =>
 
 export async function receiveShare() {
   if (!new URLSearchParams(location.search).has("share")) return;
-  history.replaceState(null, "", location.pathname);
+  history.replaceState(history.state, "", location.pathname);
   const target = await paneIsReady();
   const cache = await caches.open(SHARE_CACHE);
   const requests = await cache.keys();

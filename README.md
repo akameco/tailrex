@@ -33,7 +33,7 @@ It is the same Rex session: the Mac keeps running everything, and the phone is o
 **Know when something needs you**
 - Web Push when a pane starts waiting for input or finishes, sent only while you are away from the Mac
 - **Allow / Deny** right in the notification for Claude Code permission prompts. The server checks the prompt is still the same one before typing the answer
-- The sidebar lets you toggle between the session tree and a status-grouped view (the eye button) showing waiting, working, error, and done panes; tap to jump there
+- The session list has a bottom glass bar with **Settings (`⚙`)**, **Search (`🔍`)**, **New session (`＋`)**, and **List by status (`👁`)** with an attention dot when any pane is blocked or errored
 
 **A terminal that works on a phone**
 - Rendered by [libghostty-vt](https://github.com/ghostty-org/ghostty) compiled to WebAssembly: colors, wide characters, alternate screen, mouse reporting, exactly like the Mac
@@ -54,6 +54,7 @@ It is the same Rex session: the Mac keeps running everything, and the phone is o
 - Text keys (`/` `-` to start): long press to change what they type, without Enter; leave it empty to restore
 
 **Manage sessions**
+- On mobile, navigate between the card-based session list and the active terminal with a two-layer transition synced to your phone's back gesture; switch split panes from the floating pill bar at the bottom
 - Create, rename, reorder and close sessions and tabs; split and close panes
 - Installable PWA that offers updates when you rebuild
 
