@@ -410,9 +410,10 @@ button {
 }
 
 #keybar {
-  /* Two rows of ten that always fit the width: no sideways scrolling. */
+  /* Two rows that always fit the width: six keys on the left, then the
+     arrows in a block (← ↑ → over ↓) on the right. */
   display: grid;
-  grid-template-columns: repeat(10, minmax(0, 1fr));
+  grid-template-columns: repeat(9, minmax(0, 1fr));
   gap: 4px;
   padding: 5px 6px calc(5px + env(safe-area-inset-bottom));
   background: var(--panel);
@@ -430,6 +431,18 @@ button {
   overflow: hidden;
   user-select: none;
   touch-action: manipulation;
+}
+.kb-left {
+  grid-area: 1 / 7;
+}
+.kb-up {
+  grid-area: 1 / 8;
+}
+.kb-right {
+  grid-area: 1 / 9;
+}
+.kb-down {
+  grid-area: 2 / 8;
 }
 .kb.wide {
   font-family: inherit;

@@ -546,27 +546,25 @@ function renderStatus() {
   el.hidden = !show;
 }
 
-const KEYS: { label: string; key?: string; mod?: "ctrl" | "alt" | "shift"; text?: string; act?: string; wide?: boolean }[] = [
+// Six keys a row on the left; the arrows sit in a block on the right
+// (see .kb-up etc. in style.css).
+const KEYS: { label: string; key?: string; mod?: "ctrl" | "alt" | "shift"; text?: string; act?: string; wide?: boolean; cls?: string }[] = [
   { label: "⌨", act: "keyboard" },
   { label: "Esc", key: "escape" },
   { label: "Tab", key: "tab" },
   { label: "Ctrl", mod: "ctrl" },
   { label: "Alt", mod: "alt" },
   { label: "⇧", mod: "shift" },
-  { label: "↑", key: "arrow_up" },
-  { label: "↓", key: "arrow_down" },
-  { label: "←", key: "arrow_left" },
-  { label: "→", key: "arrow_right" },
   { label: "^C", act: "ctrl-c" },
   { label: "/", text: "/" },
   { label: "-", text: "-" },
   { label: "|", text: "|" },
   { label: "~", text: "~" },
-  { label: "Home", key: "home" },
-  { label: "End", key: "end" },
-  { label: "PgUp", key: "page_up" },
-  { label: "PgDn", key: "page_down" },
   { label: "貼付", act: "paste", wide: true },
+  { label: "←", key: "arrow_left", cls: "kb-left" },
+  { label: "↑", key: "arrow_up", cls: "kb-up" },
+  { label: "→", key: "arrow_right", cls: "kb-right" },
+  { label: "↓", key: "arrow_down", cls: "kb-down" },
 ];
 
 function renderKeybar() {
@@ -579,7 +577,7 @@ function renderKeybar() {
       return h(
         "button",
         {
-          class: `kb${on ? " on" : ""}${locked ? " locked" : ""}${k.wide ? " wide" : ""}`,
+          class: `kb${on ? " on" : ""}${locked ? " locked" : ""}${k.wide ? " wide" : ""}${k.cls ? ` ${k.cls}` : ""}`,
           // Keep the soft keyboard open: don't take focus from the textarea.
           onpointerdown: (e: Event) => e.preventDefault(),
           onclick: async () => {
