@@ -15,7 +15,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 class UploadError extends Error {}
 
-async function upload(file: File): Promise<string> {
+export async function upload(file: File): Promise<string> {
   const response = await fetch("./api/upload", { method: "POST", headers: { [FILE_NAME_HEADER]: encodeURIComponent(file.name || "file") }, body: file });
   if (response.status === PAYLOAD_TOO_LARGE) throw new UploadError(t("大きすぎます", "too large"));
   if (!response.ok) throw new UploadError(String(response.status));

@@ -14,7 +14,8 @@ export const FONT_SIZE_RANGE = { min: 8, max: 28 } as const;
 
 export const settings = {
   fontSize: Number(read("fontSize") ?? defaultFontSize()),
-  fit: flag("fit", true),
+  // Framed in a side panel, fitting would shrink the Mac's pane to the panel.
+  fit: flag("fit", typeof window === "undefined" || window.top === window),
   followFocus: flag("followFocus", true),
   reflow: flag("reflow", false),
   yieldToMac: flag("yieldToMac", true),

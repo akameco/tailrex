@@ -490,6 +490,11 @@ button {
   @media (pointer: fine) and (min-width: 901px) {
     display: none;
   }
+
+  /* In a desktop side panel there is a real keyboard. */
+  .embedded & {
+    display: none;
+  }
 }
 
 .kb {

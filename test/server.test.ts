@@ -15,7 +15,7 @@ import {
 import { parseEndpoint, parsePromptAnswer, parseSubscription } from "../server/push-requests";
 import { clientCloseCode, firstProtocol } from "../server/relay";
 import { rexSocketUrl } from "../server/rexsocket";
-import { contentTypeOf, serveDirectory, servedPath } from "../server/static";
+import { contentTypeOf, framingHeaders, parseFrameOrigins, serveDirectory, servedPath } from "../server/static";
 import { firstFreePath, shellSafeFileName } from "../server/upload";
 
 const tempDir = (prefix: string) => mkdtempSync(join(tmpdir(), prefix));
@@ -234,6 +234,15 @@ describe("static files", () => {
     const response = await serveDirectory(dir)(new Request("http://127.0.0.1/"));
     expect(response.headers.get("content-security-policy")).toBe("frame-ancestors 'self'");
     expect(response.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+  });
+
+  test("allowed origins may frame the app, and X-Frame-Options is dropped for them", () => {
+    expect(framingHeaders(["chrome-extension://abcdefghijklmnop"])).toEqual({ "content-security-policy": "frame-ancestors 'self' chrome-extension://abcdefghijklmnop" });
+  });
+
+  test("frame origins that could widen the policy are dropped", () => {
+    expect(parseFrameOrigins(" chrome-extension://abc , http://localhost:5173,*,https://x.dev/path,'none',https://a b")).toEqual(["chrome-extension://abc", "http://localhost:5173"]);
+    expect(parseFrameOrigins("")).toEqual([]);
   });
 });
 

@@ -1,0 +1,44 @@
+// When a page in REX_WEB_FRAME_ORIGINS frames the app (a browser extension's
+// side panel), it can send the current pane text and files:
+//
+//   parent → app  { type: "rex-web:send", id, text, files?: File[], enter?: boolean }
+//   app → parent  { type: "rex-web:sent", id, ok, error? }
+//
+// Files are saved on the Mac like the + key; "{{paths}}" in text becomes
+// their shell-quoted paths. enter presses Enter after the text.
+import { app, errorText } from "./app";
+import { fillPaths, parseSend, type SendMessage } from "./core/embed-message";
+import { pressKey, sink } from "./terminal-input";
+import { upload } from "./uploads";
+
+const embedded = window.top !== window;
+
+async function deliver(message: SendMessage) {
+  if (!app.current) throw new Error("no pane");
+  const paths: string[] = [];
+  for (const file of message.files) paths.push(await upload(file));
+  sink.paste(fillPaths(message.text, paths));
+  if (message.enter) pressKey("enter");
+}
+
+export async function setUpEmbedding() {
+  if (!embedded) return;
+  document.documentElement.classList.add("embedded");
+  let origins: string[] = [];
+  try {
+    origins = (await (await fetch("./api/frame-origins")).json()).origins ?? [];
+  } catch {}
+  addEventListener("message", async (event) => {
+    if (event.source !== window.parent || !origins.includes(event.origin)) return;
+    const message = parseSend(event.data);
+    if (!message) return;
+    const reply = (result: { ok: boolean; error?: string }) => window.parent.postMessage({ type: "rex-web:sent", id: message.id, ...result }, event.origin);
+    try {
+      await deliver(message);
+      reply({ ok: true });
+    } catch (error) {
+      reply({ ok: false, error: errorText(error) });
+    }
+  });
+  for (const origin of origins) window.parent.postMessage({ type: "rex-web:ready" }, origin);
+}

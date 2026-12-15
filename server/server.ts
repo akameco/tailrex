@@ -5,7 +5,7 @@ import { macIdleSeconds, startNotifier } from "./notify";
 import { parseEndpoint, parsePromptAnswer, parseSubscription } from "./push-requests";
 import { firstProtocol, relayTo, type RelayData, type RelayPath } from "./relay";
 import { rexSocketPath, rexSocketUrl } from "./rexsocket";
-import { serveDirectory } from "./static";
+import { parseFrameOrigins, serveDirectory } from "./static";
 import { upload } from "./upload";
 
 const root = join(import.meta.dir, "..");
@@ -17,6 +17,9 @@ const upstream = rexSocketUrl(rexSocketPath(), stateDir);
 const notifier = await startNotifier({ stateDir, controlUrl: upstream("/api/control") });
 const allowedLogins = parseLogins(process.env.REX_WEB_ALLOWED_LOGINS ?? (await tailscaleSelfLogin()) ?? "");
 const { authorized, sameOriginOnly } = createGuards(allowedLogins);
+// Pages allowed to frame the app and to send it input with postMessage,
+// such as chrome-extension://<id> for a side panel.
+const frameOrigins = parseFrameOrigins(process.env.REX_WEB_FRAME_ORIGINS ?? "");
 
 const done = () => Response.json({ ok: true });
 const badSubscription = () => badRequest("bad subscription");
@@ -43,7 +46,7 @@ const withEndpoint = (handle: (endpoint: string) => Promise<void>) =>
     return done();
   });
 
-const serveDist = serveDirectory(join(root, "dist"));
+const serveDist = serveDirectory(join(root, "dist"), frameOrigins);
 
 const server = Bun.serve<RelayData>({
   hostname,
@@ -52,6 +55,7 @@ const server = Bun.serve<RelayData>({
     "/api/control": relayUpgrade("/api/control"),
     "/api/data": relayUpgrade("/api/data"),
     "/api/whoami": authorized((_req, who) => Response.json({ who })),
+    "/api/frame-origins": authorized(() => Response.json({ origins: frameOrigins })),
     "/api/mac-idle": authorized(async () => Response.json({ idle: await macIdleSeconds() }, { headers: NO_STORE })),
     "/api/upload": ownOriginPost(upload),
     "/api/push/key": authorized(() => Response.json({ publicKey: notifier.publicKey })),
@@ -75,3 +79,4 @@ const server = Bun.serve<RelayData>({
 
 console.log(`rex-web on http://${server.hostname}:${server.port}`);
 console.log(`allowed tailnet logins: ${[...allowedLogins].join(", ") || "(none)"}`);
+if (frameOrigins.length) console.log(`may be framed by: ${frameOrigins.join(", ")}`);
