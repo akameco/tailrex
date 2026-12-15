@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="web/icon.svg" width="128" height="128" alt="rex-web のアイコン">
+</p>
+
 # rex-web
 
 Mac で動く [Rex](https://superlogical.com) のセッションを、Android などのブラウザから Tailscale 越しに使う PWA。
