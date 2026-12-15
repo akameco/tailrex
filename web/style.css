@@ -603,6 +603,12 @@ button {
   font-size: 10px;
 }
 
+.kb-keyboard {
+  grid-area: 1 / 1;
+}
+.kb-attach {
+  grid-area: 2 / 1;
+}
 .kb-left {
   grid-area: 1 / 6;
 }

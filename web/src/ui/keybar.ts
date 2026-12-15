@@ -65,15 +65,15 @@ function toggleSoftKeyboard() {
 }
 
 const KEYS: Key[] = [
+  { kind: "action", label: t("キーボード", "Keyboard"), run: toggleSoftKeyboard, area: "kb-keyboard", icon: "keyboard" },
   { kind: "key", label: "Esc", key: "escape" },
   { kind: "key", label: "Tab", key: "tab" },
   { kind: "mod", label: "Ctrl", mod: "ctrl" },
   { kind: "mod", label: "Alt", mod: "alt" },
-  { kind: "mod", label: "Shift", mod: "shift" },
-  { kind: "action", label: t("ファイルを送る", "Attach a file"), run: pickFiles, icon: "attach" },
-  { kind: "action", label: t("キーボード", "Keyboard"), run: toggleSoftKeyboard, icon: "keyboard" },
+  { kind: "action", label: t("ファイルを送る", "Attach a file"), run: pickFiles, area: "kb-attach", icon: "attach" },
   { kind: "action", label: "^C", run: () => pressKey(CTRL_C.key, CTRL_C.mods, CTRL_C.codepoint) },
   ...DEFAULT_TEXT_KEYS.map((_, slot): Key => ({ kind: "text", slot })),
+  { kind: "mod", label: "Shift", mod: "shift" },
   { kind: "key", label: t("左", "Left"), key: "arrow_left", area: "kb-left", icon: "left" },
   { kind: "key", label: t("上", "Up"), key: "arrow_up", area: "kb-up", icon: "up" },
   { kind: "key", label: t("右", "Right"), key: "arrow_right", area: "kb-right", icon: "right" },
