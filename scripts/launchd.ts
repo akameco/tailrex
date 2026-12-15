@@ -25,6 +25,13 @@ function retry(attempts: number, intervalMs: number, attempt: () => boolean): bo
 
 const escapeXml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 
+// REX_WEB_* settings in the environment at install time carry over to the
+// agent, e.g. REX_WEB_FRAME_ORIGINS=chrome-extension://<id> bun scripts/launchd.ts install
+const agentEnv = () =>
+  Object.entries({ PATH: searchPath, ...Object.fromEntries(Object.entries(process.env).filter(([name]) => name.startsWith("REX_WEB_"))) })
+    .map(([name, value]) => `<key>${escapeXml(name)}</key><string>${escapeXml(value ?? "")}</string>`)
+    .join("");
+
 const agentPlist = () => `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -34,7 +41,7 @@ const agentPlist = () => `<?xml version="1.0" encoding="UTF-8"?>
   <array><string>${escapeXml(process.execPath)}</string><string>server/server.ts</string></array>
   <key>WorkingDirectory</key><string>${escapeXml(root)}</string>
   <key>EnvironmentVariables</key>
-  <dict><key>PATH</key><string>${escapeXml(searchPath)}</string></dict>
+  <dict>${agentEnv()}</dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>StandardOutPath</key><string>${escapeXml(logFile)}</string>
