@@ -78,6 +78,93 @@ export class TerminalView {
     return c;
   }
 
+  // ---- Pinch zoom ----------------------------------------------------------
+  // The canvas is drawn at the zoomed size and moved with a translate, so
+  // text stays sharp; while fingers move, a CSS scale previews the change.
+  private zoom = 1;
+  private pan = { x: 0, y: 0 };
+  private pinch: { z0: number; pan0: { x: number; y: number }; origin: { x: number; y: number }; u: { x: number; y: number }; z: number; pan: { x: number; y: number } } | null = null;
+
+  get zoomLevel() {
+    return this.zoom;
+  }
+
+  // The canvas's place before the pan moves it, in client pixels.
+  private canvasOrigin() {
+    const r = this.canvas.getBoundingClientRect();
+    return { x: r.left - this.pan.x, y: r.top - this.pan.y };
+  }
+
+  pinchStart(midX: number, midY: number) {
+    const o = this.canvasOrigin();
+    this.pinch = {
+      z0: this.zoom,
+      pan0: { ...this.pan },
+      origin: o,
+      // The point under the fingers, in the canvas's current pixels.
+      u: { x: midX - o.x - this.pan.x, y: midY - o.y - this.pan.y },
+      z: this.zoom,
+      pan: { ...this.pan },
+    };
+  }
+
+  pinchMove(scale: number, midX: number, midY: number) {
+    const p = this.pinch;
+    if (!p) return;
+    p.z = Math.max(1, Math.min(5, p.z0 * scale));
+    const k = p.z / p.z0;
+    p.pan = { x: midX - p.origin.x - p.u.x * k, y: midY - p.origin.y - p.u.y * k };
+    this.canvas.style.transformOrigin = "0 0";
+    this.canvas.style.transform = `translate(${p.pan.x}px, ${p.pan.y}px) scale(${k})`;
+  }
+
+  pinchEnd() {
+    const p = this.pinch;
+    if (!p) return;
+    this.pinch = null;
+    const z = p.z < 1.05 ? 1 : p.z;
+    // Where the canvas's left/top edge should end up on screen.
+    const want = { x: p.origin.x + (z === 1 ? 0 : p.pan.x), y: p.origin.y + (z === 1 ? 0 : p.pan.y) };
+    this.zoom = z;
+    this.renderer.zoom = z;
+    this.renderer.invalidate();
+    this.canvas.style.transform = "";
+    this.pan = { x: 0, y: 0 };
+    if (this.reflow) this.reflowAt = 0;
+    this.draw();
+    if (z === 1) return;
+    const o = this.canvasOrigin();
+    this.panBy(want.x - o.x, want.y - o.y);
+  }
+
+  // Move the zoomed canvas, keeping the box covered. Returns the part of dy
+  // that couldn't be used, so a drag can scroll the terminal past the edge.
+  panBy(dx: number, dy: number): number {
+    if (this.zoom === 1) return dy;
+    const box = this.o.container.getBoundingClientRect();
+    const r = this.canvas.getBoundingClientRect();
+    const o = { x: r.left - this.pan.x, y: r.top - this.pan.y };
+    const clamp = (v: number, lo: number, hi: number) => (lo > hi ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, v)));
+    const x = clamp(this.pan.x + dx, box.right - r.width - o.x, box.left - o.x);
+    const wantY = this.pan.y + dy;
+    const y = clamp(wantY, Math.min(box.bottom - r.height - o.y, 0), 0);
+    this.pan = { x, y };
+    this.canvas.style.transform = `translate(${x}px, ${y}px)`;
+    return wantY - y;
+  }
+
+  resetZoom() {
+    if (this.zoom === 1 && !this.pinch) return;
+    this.pinch = null;
+    this.zoom = 1;
+    this.renderer.zoom = 1;
+    this.pan = { x: 0, y: 0 };
+    this.canvas.style.transform = "";
+    this.renderer.invalidate();
+    if (this.reflow) this.reflowAt = 0;
+    this.schedule();
+  }
+
   // A cell's box in client (viewport) pixels.
   cellClientRect(col: number, row: number) {
     const r = this.canvas.getBoundingClientRect();
@@ -240,7 +327,8 @@ export class TerminalView {
     const rvt = (this.rvt ??= await this.rvtPromise);
     if (!this.reflow || this.disposed) return;
     const box = this.o.container;
-    const { cols, rows } = this.renderer.gridFor(box.clientWidth, box.clientHeight);
+    // Zoomed, the text wraps to the narrower width it now has room for.
+    const { cols, rows } = this.renderer.gridFor(box.clientWidth / this.zoom, box.clientHeight / this.zoom);
     // Start over each time with an empty terminal, then write the real
     // terminal's lines, which wrap to this width as they go in.
     rvt.initBlank(Math.max(10, cols), Math.max(4, rows));
@@ -272,6 +360,27 @@ export class TerminalView {
     else this.release();
   }
 
+  // While the Mac is in use, hand the pane back so it has the Mac's size;
+  // resume when the phone is used again. Returns whether anything changed.
+  private fitPaused = false;
+  pauseFit(): boolean {
+    if (!this.fit || this.fitPaused || this.reflow) return false;
+    this.fitPaused = true;
+    if (this.fitTimer) clearTimeout(this.fitTimer);
+    this.fitTimer = null;
+    void this.release();
+    return true;
+  }
+  resumeFit(): boolean {
+    if (!this.fitPaused) return false;
+    this.fitPaused = false;
+    this.scheduleFit();
+    return true;
+  }
+  get fitIsPaused() {
+    return this.fitPaused;
+  }
+
   private scheduleFit() {
     if (!this.fit) return;
     if (this.fitTimer) clearTimeout(this.fitTimer);
@@ -281,7 +390,7 @@ export class TerminalView {
   // Take the block and size its terminal to this screen.
   private async applyFit() {
     this.fitTimer = null;
-    if (!this.fit || this.reflow || this.disposed || document.hidden) return;
+    if (!this.fit || this.fitPaused || this.reflow || this.disposed || document.hidden) return;
     const box = this.o.container;
     if (box.clientWidth < 50 || box.clientHeight < 50) return;
     const { cols, rows } = this.renderer.gridFor(box.clientWidth, box.clientHeight);

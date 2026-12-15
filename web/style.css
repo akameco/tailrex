@@ -711,3 +711,74 @@ button {
 #update-bar[hidden] {
   display: none;
 }
+
+/* One line of what a program says, under its session or tab */
+.window-row {
+  flex-wrap: wrap;
+}
+.status-line {
+  flex-basis: 100%;
+  display: block;
+  margin: -6px 8px 6px 30px;
+  padding: 2px 0;
+  font-size: 12px;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.session > .status-line {
+  margin-left: 52px;
+  width: calc(100% - 60px);
+}
+.status-blocked {
+  color: var(--blocked);
+}
+.status-error {
+  color: var(--error);
+}
+.status-done {
+  color: var(--done);
+}
+
+/* The free cells beside ↓ */
+.kb-attach {
+  grid-area: 2 / 7;
+}
+.kb-snip {
+  grid-area: 2 / 9;
+}
+
+.setting.sub {
+  padding-left: 18px;
+  font-size: 13px;
+}
+.setting.sub[hidden] {
+  display: none;
+}
+
+/* Find in the text view */
+#textview-search {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+}
+#textview-count {
+  color: var(--muted, #8a93a6);
+  font-size: 12px;
+  min-width: 3em;
+  text-align: center;
+}
+#textview-body mark {
+  background: rgba(247, 185, 85, 0.35);
+  color: inherit;
+  border-radius: 2px;
+}
+#textview-body mark.current {
+  background: #f7b955;
+  color: #10131a;
+}
+.textview-bar {
+  flex-wrap: wrap;
+}

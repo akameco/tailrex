@@ -10,8 +10,9 @@
 
 import type { ServerWebSocket } from "bun";
 import { join, normalize } from "node:path";
-import { startNotifier } from "./notify";
+import { macIdleSeconds, startNotifier } from "./notify";
 import { rexSocketPath, rexSocketUrl } from "./rexsocket";
+import { upload } from "./upload";
 
 const root = join(import.meta.dir, "..");
 const dist = join(root, "dist");
@@ -99,11 +100,24 @@ const server = Bun.serve<WsData>({
 
     if (url.pathname === "/api/whoami") return Response.json({ who: auth.who });
 
+    // Seconds since this Mac's keyboard or mouse was used, so the app can give
+    // a pane back to the Mac while someone is working on it.
+    if (url.pathname === "/api/mac-idle") return Response.json({ idle: await macIdleSeconds() }, { headers: { "cache-control": "no-store" } });
+
+    if (url.pathname === "/api/upload" && req.method === "POST") {
+      if (!sameOrigin(req)) return new Response("forbidden: bad origin\n", { status: 403 });
+      return upload(req);
+    }
+
     if (url.pathname === "/api/push/key") return Response.json({ publicKey: notifier.publicKey });
     if (url.pathname.startsWith("/api/push/") && req.method === "POST") {
       // A cross-site page can POST without CORS; require our own Origin.
       if (!sameOrigin(req)) return new Response("forbidden: bad origin\n", { status: 403 });
       const body: any = await req.json().catch(() => null);
+      if (url.pathname === "/api/push/act") {
+        if (typeof body?.token !== "string" || typeof body?.action !== "string") return new Response("bad request\n", { status: 400 });
+        return Response.json(await notifier.act(body.token, body.action));
+      }
       const endpoint = typeof body?.endpoint === "string" ? body.endpoint : "";
       if (!endpoint.startsWith("https://")) return new Response("bad subscription\n", { status: 400 });
       if (url.pathname === "/api/push/subscribe") await notifier.subscribe(body);

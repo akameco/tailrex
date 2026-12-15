@@ -69,3 +69,33 @@ test("notify when a program starts waiting for the user", () => {
   expect(trigger(undefined, st("done"))).toBeNull();
   expect(trigger(st("done"), st("working"))).toBeNull();
 });
+
+import { answersFor } from "../server/notify";
+
+test("only Claude Code permission prompts get answer buttons", () => {
+  expect(answersFor({ status: "blocked", kind: "permission", app: "claude-code" }).map((a) => [a.action, a.keys])).toEqual([
+    ["allow", "1"],
+    ["deny", "\x1b"],
+  ]);
+  expect(answersFor({ status: "blocked", kind: "question", app: "claude-code" })).toEqual([]);
+  expect(answersFor({ status: "blocked", kind: "permission", app: "cargo" })).toEqual([]);
+  expect(answersFor({ status: "done", app: "claude-code" })).toEqual([]);
+});
+
+import { freePath, safeName } from "../server/upload";
+
+test("uploaded file names are safe to type unquoted", () => {
+  expect(safeName("Screenshot 2026-12-15 at 10.00.00.png")).toBe("Screenshot_2026-12-15_at_10.00.00.png");
+  expect(safeName("../../etc/passwd")).toBe("passwd");
+  expect(safeName("スクショ (1).JPG")).toBe("スクショ_1.JPG");
+  expect(safeName("$(rm -rf ~);.sh")).toBe("rm_-rf.sh");
+  expect(safeName("")).toBe("file");
+  expect(safeName(".bashrc")).toBe("bashrc");
+});
+
+test("freePath doesn't overwrite", () => {
+  const dir = require("node:fs").mkdtempSync(require("node:path").join(require("node:os").tmpdir(), "rw-"));
+  const a = freePath(dir, "a.png");
+  require("node:fs").writeFileSync(a, "x");
+  expect(freePath(dir, "a.png")).toBe(`${dir}/a-2.png`);
+});

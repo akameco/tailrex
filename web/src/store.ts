@@ -30,7 +30,7 @@ export type SessionView = {
   windows: WindowView[];
 };
 
-export type ProgramStatus = { status: string; msg?: string; kind?: string; app?: string; progress?: number | null };
+export type ProgramStatus = { status: string; msg?: string; kind?: string; app?: string; progress?: number | null; updatedAt?: string };
 
 export type SessionEntry = { session_id: string; label: string; view: SessionView | null };
 
@@ -236,13 +236,13 @@ export class Store {
 
 const RANK: Record<string, number> = { blocked: 4, error: 3, working: 2, done: 1 };
 
-function pickStatus(records: any[]): ProgramStatus | null {
+export function pickStatus(records: any[]): ProgramStatus | null {
   let best: ProgramStatus | null = null;
   for (const r of records) {
     const status = String(r.state ?? "");
     if (!status || status === "idle" || status === "none") continue;
     if (!best || (RANK[status] ?? 0) > (RANK[best.status] ?? 0)) {
-      best = { status, msg: r.msg, kind: r.kind, app: r.effective_app ?? r.app, progress: r.progress };
+      best = { status, msg: r.msg, kind: r.kind, app: r.effective_app ?? r.app, progress: r.progress, updatedAt: r.updated_at };
     }
   }
   return best;

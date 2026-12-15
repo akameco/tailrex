@@ -29,12 +29,14 @@ const settings = {
   fit: localStorage.getItem("rex-web.fit") !== "0",
   followFocus: localStorage.getItem("rex-web.followFocus") !== "0",
   reflow: localStorage.getItem("rex-web.reflow") === "1",
+  yieldToMac: localStorage.getItem("rex-web.yieldToMac") !== "0",
 };
 function saveSettings() {
   localStorage.setItem("rex-web.fontSize", String(settings.fontSize));
   localStorage.setItem("rex-web.fit", settings.fit ? "1" : "0");
   localStorage.setItem("rex-web.followFocus", settings.followFocus ? "1" : "0");
   localStorage.setItem("rex-web.reflow", settings.reflow ? "1" : "0");
+  localStorage.setItem("rex-web.yieldToMac", settings.yieldToMac ? "1" : "0");
 }
 
 // ---------------------------------------------------------------------------
@@ -390,6 +392,37 @@ function statusDot(st: ProgramStatus | null) {
   return h("span", { class: `dot dot-${st.status}`, title });
 }
 
+const KIND_LABEL: Record<string, string> = { permission: "許可待ち", question: "質問", auth: "認証待ち" };
+
+// The status worth reading among some panes, as a line under the row:
+// blocked (with what it waits for), error, or done.
+function statusLine(s: SessionEntry, panes: { w: WindowView; b: { block_id: string } }[]) {
+  let best: { st: ProgramStatus; w: WindowView; blockId: string } | null = null;
+  const rank: Record<string, number> = { blocked: 3, error: 2, done: 1 };
+  const working = panes.some(({ b }) => store.status.get(b.block_id)?.status === "working");
+  for (const { w, b } of panes) {
+    const st = store.status.get(b.block_id);
+    if (!st || !rank[st.status]) continue;
+    // "Done" is news only for a while, and not while something else works.
+    if (st.status === "done" && (working || Date.now() - Date.parse(st.updatedAt ?? "") > 60 * 60_000)) continue;
+    if (!best || rank[st.status]! > rank[best.st.status]!) best = { st, w, blockId: b.block_id };
+  }
+  if (!best) return null;
+  const { st } = best;
+  const head = st.status === "blocked" ? (KIND_LABEL[st.kind ?? ""] ?? "入力待ち") : st.status === "error" ? "エラー" : "完了";
+  const text = st.msg ? `${head}: ${st.msg}` : head;
+  const target = best;
+  return h(
+    "button",
+    {
+      class: `status-line status-${st.status}`,
+      title: text,
+      onclick: () => select(s.session_id, target.w.window_id, target.blockId, { focusServer: true }),
+    },
+    text,
+  );
+}
+
 function blockName(blockId: string, fallback?: string) {
   return store.titles.get(blockId) || fallback || "shell";
 }
@@ -475,12 +508,15 @@ function renderSidebar() {
                       { label: "タブを閉じる", run: () => closeWindow(s, w), danger: true },
                     ]),
                 }, "⋯"),
+                statusLine(s, blocks.map((b) => ({ w, b }))),
               );
             }),
             h("button", { class: "window-add", onclick: () => newWindow(s) }, "＋ 新しいタブ"),
           )
         : null;
-    const msg = allStatus?.status === "blocked" && allStatus.msg ? h("div", { class: "session-msg" }, allStatus.msg) : null;
+    // What the most urgent program says, one line; tapping it opens that pane.
+    // Shown on the session only while its tabs are folded away.
+    const msg = !open ? statusLine(s, v ? (v.windows ?? []).flatMap((w) => orderedBlocks(w).map((b) => ({ w, b }))) : []) : null;
     return h("div", { class: "session" }, header, msg, windows);
   });
   if (!items.length) items.push(h("div", { class: "empty-list" }, rex.state === "open" ? "セッションがありません" : "接続中…"));
@@ -565,6 +601,8 @@ const KEYS: { label: string; key?: string; mod?: "ctrl" | "alt" | "shift"; text?
   { label: "↑", key: "arrow_up", cls: "kb-up" },
   { label: "→", key: "arrow_right", cls: "kb-right" },
   { label: "↓", key: "arrow_down", cls: "kb-down" },
+  { label: "📎", act: "attach", cls: "kb-attach" },
+  { label: "★", act: "snippets", cls: "kb-snip" },
 ];
 
 function renderKeybar() {
@@ -590,6 +628,10 @@ function renderKeybar() {
               // back button hides it and leaves the textarea focused.
               if (keyboardVisible()) ime.blur();
               else input.focus();
+            } else if (k.act === "attach") {
+              pickFiles();
+            } else if (k.act === "snippets") {
+              openSnippets();
             } else if (k.act === "paste") {
               try {
                 const text = await navigator.clipboard.readText();
@@ -609,6 +651,137 @@ function renderKeybar() {
   );
 }
 
+// ---------------------------------------------------------------------------
+// Files from the phone: saved on the Mac, then their paths are typed into
+// the terminal (the 📎 key, or Android's share sheet via sw.js).
+
+function shellQuote(p: string) {
+  return /^[\w@%+=:,./~-]+$/.test(p) ? p : `'${p.replace(/'/g, "'\\''")}'`;
+}
+
+async function uploadFiles(files: File[]) {
+  if (!current || !files.length) return;
+  const paths: string[] = [];
+  for (const [i, f] of files.entries()) {
+    toast(files.length > 1 ? `送信中 ${i + 1}/${files.length}: ${f.name}` : `送信中: ${f.name}`);
+    try {
+      const res = await fetch("./api/upload", { method: "POST", headers: { "x-file-name": encodeURIComponent(f.name || "file") }, body: f });
+      if (!res.ok) throw new Error(res.status === 413 ? "大きすぎます" : String(res.status));
+      paths.push((await res.json()).path);
+    } catch (err) {
+      toast(`送れませんでした: ${f.name}（${String(err)}）`);
+      return;
+    }
+  }
+  sink.paste(paths.map(shellQuote).join(" ") + " ");
+  toast(paths.length > 1 ? `${paths.length} 個のファイルを送り、パスを貼り付けました` : "ファイルを送り、パスを貼り付けました");
+}
+
+function pickFiles() {
+  const el = document.createElement("input");
+  el.type = "file";
+  el.multiple = true;
+  el.onchange = () => uploadFiles([...(el.files ?? [])]);
+  el.click();
+}
+
+// Android's share sheet: sw.js keeps what was shared in a cache and opens
+// ./?share=1. Ask before sending it to the pane that is open.
+async function receiveShare() {
+  const q = new URLSearchParams(location.search);
+  if (!q.has("share")) return;
+  history.replaceState(null, "", location.pathname);
+  const end = Date.now() + 15000;
+  while ((!current || rex.state !== "open") && Date.now() < end) await new Promise((r) => setTimeout(r, 200));
+  const cache = await caches.open("rex-web-share");
+  const keys = await cache.keys();
+  const files: File[] = [];
+  let text = "";
+  for (const req of keys) {
+    const res = await cache.match(req);
+    if (!res) continue;
+    if (new URL(req.url).pathname.endsWith("/text")) text = await res.text();
+    else files.push(new File([await res.blob()], decodeURIComponent(res.headers.get("x-file-name") ?? "file"), { type: res.headers.get("content-type") ?? "" }));
+    await cache.delete(req);
+  }
+  if (!current) return toast("共有を受け取るペインがありません");
+  const where = blockName(current.blockId);
+  const what = files.length ? `${files.length} 個のファイル` : "テキスト";
+  const ok = await dialog({ title: "共有を受け取る", message: `${what}を「${where}」に送りますか？`, ok: "送る" });
+  if (ok === null) return;
+  if (files.length) await uploadFiles(files);
+  else if (text) sink.paste(text);
+}
+
+// ---------------------------------------------------------------------------
+// Snippets (the ★ key): phrases sent with Enter in one tap.
+
+const DEFAULT_SNIPPETS = ["/clear", "/compact", "yes", "continue", "git status"];
+
+function loadSnippets(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem("rex-web.snippets") ?? "null");
+    if (Array.isArray(v) && v.every((x) => typeof x === "string")) return v;
+  } catch {}
+  return [...DEFAULT_SNIPPETS];
+}
+
+function saveSnippets(list: string[]) {
+  localStorage.setItem("rex-web.snippets", JSON.stringify(list));
+}
+
+function sendSnippet(text: string) {
+  sink.text(text);
+  sink.key({ key: "enter", mods: "", text: "", unshifted_codepoint: 13 });
+}
+
+function openSnippets() {
+  const anchor = document.querySelector<HTMLElement>(".kb-snip");
+  if (!anchor) return;
+  const list = loadSnippets();
+  menu(anchor, [
+    ...list.map((t) => ({ label: t, run: () => sendSnippet(t) })),
+    null,
+    {
+      label: "追加…",
+      run: async () => {
+        const t = await dialog({ title: "よく使う入力を追加", message: "タップすると、この文字と Enter を送ります。", value: "", ok: "追加" });
+        if (t?.trim()) saveSnippets([...loadSnippets(), t.trim()]);
+      },
+    },
+    list.length
+      ? {
+          label: "削除…",
+          danger: true,
+          run: () => menu(anchor, list.map((t, i) => ({ label: `削除: ${t}`, danger: true, run: () => saveSnippets(list.filter((_, j) => j !== i)) }))),
+        }
+      : null,
+  ]);
+}
+
+// ---------------------------------------------------------------------------
+// Sharing a pane with the Mac. With "fit" on, the phone sizes the pane; while
+// someone uses the Mac (its keyboard or mouse, more recently than this
+// phone) the pane goes back to the Mac's size, until the phone is used again.
+
+let phoneUsedAt = Date.now();
+function phoneUsed() {
+  phoneUsedAt = Date.now();
+  if (view?.resumeFit()) toast("この画面の大きさに戻しました");
+}
+for (const ev of ["pointerdown", "keydown"] as const) document.addEventListener(ev, phoneUsed, { capture: true, passive: true });
+
+async function checkMac() {
+  if (!settings.yieldToMac || !view?.fit || view.fitIsPaused || document.hidden) return;
+  try {
+    const { idle } = await fetch("./api/mac-idle", { cache: "no-store" }).then((r) => r.json());
+    if (typeof idle !== "number") return;
+    const macUsedAt = Date.now() - idle * 1000;
+    if (macUsedAt > phoneUsedAt + 1500 && view?.pauseFit()) toast("Mac が使われているので、Mac の大きさに戻しました。触ると戻ります");
+  } catch {}
+}
+setInterval(checkMac, 2500);
+
 function renderReflow() {
   const b = $("#reflow-btn");
   b.classList.toggle("on", settings.reflow);
@@ -626,6 +799,8 @@ function renderSettings() {
   renderReflow();
   $("#font-size").textContent = `${settings.fontSize}px`;
   ($("#fit") as HTMLInputElement).checked = settings.fit;
+  ($("#yield-mac") as HTMLInputElement).checked = settings.yieldToMac;
+  $("#yield-mac-row").hidden = !settings.fit;
   ($("#follow-focus") as HTMLInputElement).checked = settings.followFocus;
 }
 
@@ -713,6 +888,34 @@ async function copyScreen() {
 
 // The screen and scrollback as selectable text, scrolled to the bottom.
 // Selection and copy use the OS's own handles and menu.
+// The newest part of the screen and scrollback as plain text, at most about
+// 800 KB: a long result comes in parts, so read from near its end.
+async function terminalText(c: Current): Promise<{ text: string; cut: boolean }> {
+  const base = { session_id: c.sessionId, block_id: c.blockId };
+  const LIMIT = 800_000;
+  const first = await rex.call("block.method", { ...base, method: "format", args: { format: "text", trim: true, unwrap: true, max_bytes: 4096 } });
+  if (!first.id) return { text: String(first.content ?? ""), cut: false };
+  const total = Number(first.total ?? 0);
+  let offset = Math.max(0, total - LIMIT);
+  const cut = offset > 0;
+  let text = offset === 0 ? String(first.content ?? "") : "";
+  if (offset === 0) offset = new TextEncoder().encode(text).length;
+  for (;;) {
+    const part = await rex.call("block.method", { ...base, method: "blob_read", args: { id: first.id, offset, max_bytes: 960_000 } });
+    const data = String(part.data ?? "");
+    text += data;
+    offset += new TextEncoder().encode(data).length;
+    if (part.eof || !data) break;
+  }
+  // Starting partway, the first line is a fragment.
+  if (cut) text = text.slice(text.indexOf("\n") + 1);
+  return { text, cut };
+}
+
+let textViewText = "";
+let marks: HTMLElement[] = [];
+let markIndex = -1;
+
 async function openTextView() {
   const c = current;
   if (!c) return;
@@ -720,22 +923,75 @@ async function openTextView() {
   const pre = $("#textview-body");
   pre.textContent = "読み込み中…";
   pre.style.fontSize = `${settings.fontSize}px`;
+  $<HTMLInputElement>("#textview-search").value = "";
+  $("#textview-count").textContent = "";
   root.hidden = false;
   ime.blur();
   try {
-    const res = await rex.call("block.method", {
-      session_id: c.sessionId,
-      block_id: c.blockId,
-      method: "format",
-      args: { format: "text", trim: true, unwrap: true, max_bytes: 900_000 },
-    });
-    const text = String(res.content ?? "").replace(/\n+$/, "");
-    pre.textContent = res.id ? `…（古い部分は省略）\n${text.slice(text.indexOf("\n") + 1)}` : text;
+    const { text, cut } = await terminalText(c);
+    textViewText = (cut ? "…（古い部分は省略）\n" : "") + text.replace(/\n+$/, "");
   } catch (err) {
-    pre.textContent = `読み込めませんでした: ${String(err)}`;
+    textViewText = `読み込めませんでした: ${String(err)}`;
   }
+  pre.textContent = textViewText;
+  marks = [];
   pre.scrollTop = pre.scrollHeight;
 }
+
+// Find in the text view: every match is marked, the current one stands out.
+function searchTextView(query: string) {
+  const pre = $("#textview-body");
+  marks = [];
+  markIndex = -1;
+  if (!query) {
+    pre.textContent = textViewText;
+    $("#textview-count").textContent = "";
+    return;
+  }
+  const lower = textViewText.toLowerCase();
+  const q = query.toLowerCase();
+  const parts: Node[] = [];
+  let at = 0;
+  for (let i = lower.indexOf(q); i >= 0 && marks.length < 5000; i = lower.indexOf(q, i + q.length)) {
+    parts.push(document.createTextNode(textViewText.slice(at, i)));
+    const m = h("mark", {}, textViewText.slice(i, i + q.length));
+    marks.push(m);
+    parts.push(m);
+    at = i + q.length;
+  }
+  parts.push(document.createTextNode(textViewText.slice(at)));
+  pre.replaceChildren(...parts);
+  // Start from the newest match, like searching back through a terminal.
+  gotoMark(marks.length - 1);
+}
+
+function gotoMark(i: number) {
+  if (!marks.length) {
+    $("#textview-count").textContent = "0 件";
+    return;
+  }
+  marks[markIndex]?.classList.remove("current");
+  markIndex = (i + marks.length) % marks.length;
+  const m = marks[markIndex]!;
+  m.classList.add("current");
+  m.scrollIntoView({ block: "center" });
+  $("#textview-count").textContent = `${markIndex + 1}/${marks.length}`;
+}
+
+let searchTimer: ReturnType<typeof setTimeout> | null = null;
+$("#textview-search").addEventListener("input", (e) => {
+  const q = (e.target as HTMLInputElement).value;
+  if (searchTimer) clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => searchTextView(q), 200);
+});
+$("#textview-search").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    gotoMark(markIndex + (e.shiftKey ? 1 : -1));
+  }
+});
+$("#textview-prev").addEventListener("click", () => gotoMark(markIndex - 1));
+$("#textview-next").addEventListener("click", () => gotoMark(markIndex + 1));
 
 function closeTextView() {
   getSelection()?.removeAllRanges();
@@ -783,6 +1039,12 @@ $("#fit").addEventListener("change", (e) => {
   settings.fit = (e.target as HTMLInputElement).checked;
   saveSettings();
   view?.setFit(settings.fit);
+  renderSettings();
+});
+$("#yield-mac").addEventListener("change", (e) => {
+  settings.yieldToMac = (e.target as HTMLInputElement).checked;
+  saveSettings();
+  if (!settings.yieldToMac) view?.resumeFit();
 });
 $("#follow-focus").addEventListener("change", (e) => {
   settings.followFocus = (e.target as HTMLInputElement).checked;
@@ -802,6 +1064,7 @@ const box = $("#term-box");
 type Gesture = {
   x: number;
   y: number;
+  lx: number; // the last x, for moving a zoomed view
   moved: boolean;
   acc: number;
   mode: "pending" | "scroll" | "select";
@@ -814,11 +1077,33 @@ const LONG_PRESS_MS = 450;
 
 box.addEventListener("contextmenu", (e) => e.preventDefault());
 
+// Two fingers pinch to zoom and move the zoomed view.
+const touches = new Map<number, { x: number; y: number }>();
+let pinch: { d0: number } | null = null;
+function touchPair() {
+  const [a, b] = [...touches.values()];
+  if (!a || !b) return null;
+  return { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+}
+
 box.addEventListener("pointerdown", (e) => {
   if (!view) return;
   if (e.pointerType === "mouse" && e.button !== 0) return;
   const mouse = e.pointerType === "mouse";
-  const g: Gesture = { x: e.clientX, y: e.clientY, moved: false, acc: 0, mode: "pending", anchor: null, mouse, timer: null };
+  if (!mouse) {
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touches.size === 2) {
+      // A second finger: this is a pinch, not a tap, swipe or long press.
+      if (gesture?.timer) clearTimeout(gesture.timer);
+      gesture = null;
+      const p = touchPair()!;
+      pinch = { d0: Math.max(1, p.d) };
+      view.pinchStart(p.x, p.y);
+      return;
+    }
+    if (touches.size > 2 || pinch) return;
+  }
+  const g: Gesture = { x: e.clientX, y: e.clientY, lx: e.clientX, moved: false, acc: 0, mode: "pending", anchor: null, mouse, timer: null };
   if (!mouse) {
     g.timer = setTimeout(() => {
       g.timer = null;
@@ -837,6 +1122,12 @@ box.addEventListener("pointerdown", (e) => {
 });
 
 box.addEventListener("pointermove", (e) => {
+  if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch && view) {
+    const p = touchPair();
+    if (p) view.pinchMove(p.d / pinch.d0, p.x, p.y);
+    return;
+  }
   const g = gesture;
   if (!g || !view) return;
   // A finger wobbles more than a mouse: allow more before a tap becomes a swipe.
@@ -861,9 +1152,13 @@ box.addEventListener("pointermove", (e) => {
     return;
   }
   g.mode = "scroll";
-  const dy = e.clientY - g.y;
-  g.acc += dy;
+  const dx = e.clientX - g.lx;
+  let dy = e.clientY - g.y;
+  g.lx = e.clientX;
   g.y = e.clientY;
+  // Zoomed in, a drag moves the view first; past its edge it scrolls.
+  if (view.zoomLevel > 1) dy = view.panBy(dx, dy);
+  g.acc += dy;
   const lines = Math.trunc(g.acc / view.cellHeight);
   if (lines) {
     g.acc -= lines * view.cellHeight;
@@ -871,7 +1166,20 @@ box.addEventListener("pointermove", (e) => {
   }
 });
 
-box.addEventListener("pointerup", () => {
+function endTouch(e: PointerEvent) {
+  touches.delete(e.pointerId);
+  if (pinch && touches.size < 2) {
+    pinch = null;
+    view?.pinchEnd();
+    // The finger still down mustn't turn into a tap or swipe.
+    gesture = null;
+    return true;
+  }
+  return pinch !== null || touches.size > 0;
+}
+
+box.addEventListener("pointerup", (e) => {
+  if (e.pointerType !== "mouse" && endTouch(e)) return;
   const g = gesture;
   gesture = null;
   if (!g) return;
@@ -906,7 +1214,8 @@ function sendClick(clientX: number, clientY: number) {
     sink.text(`\x1b[M${c(0)}${c(col + 1)}${c(row + 1)}\x1b[M${c(3)}${c(col + 1)}${c(row + 1)}`);
   }
 }
-box.addEventListener("pointercancel", () => {
+box.addEventListener("pointercancel", (e) => {
+  endTouch(e);
   if (gesture?.timer) clearTimeout(gesture.timer);
   gesture = null;
 });
@@ -1187,4 +1496,5 @@ renderNotify();
 
 renderKeybar();
 render();
+receiveShare();
 rex.connect().catch(() => renderStatus());

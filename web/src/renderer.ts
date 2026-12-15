@@ -30,6 +30,8 @@ export class Renderer {
   focused = false;
   // The reflowed view's cursor isn't where typing goes, so don't show it.
   hideCursor = false;
+  // Pinch zoom on top of fitting the box: 1 shows the whole width.
+  zoom = 1;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -86,7 +88,7 @@ export class Renderer {
   private layout(f: Frame, boxW: number) {
     const dpr = window.devicePixelRatio || 1;
     const naturalW = f.cols * this.cellW;
-    const scale = naturalW > boxW ? boxW / naturalW : 1;
+    const scale = (naturalW > boxW ? boxW / naturalW : 1) * this.zoom;
     const cssW = Math.floor(naturalW * scale);
     const cssH = Math.floor(f.rows * this.cellH * scale);
     const pxW = Math.round(cssW * dpr);

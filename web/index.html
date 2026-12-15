@@ -31,6 +31,7 @@
           </div>
           <label class="setting" id="notify-row"><span>入力待ちを通知する</span><input id="notify" type="checkbox" /></label>
           <label class="setting"><span>この画面の大きさに合わせる</span><input id="fit" type="checkbox" /></label>
+          <label class="setting sub" id="yield-mac-row"><span>Mac を使っている間は Mac の大きさ</span><input id="yield-mac" type="checkbox" /></label>
           <label class="setting"><span>選んだタブを Mac でも表示する</span><input id="follow-focus" type="checkbox" /></label>
         </footer>
       </aside>
@@ -63,7 +64,10 @@
     <div id="menu" hidden></div>
     <div id="textview" hidden>
       <div class="textview-bar">
-        <span class="textview-hint">長押しで選んでコピー</span>
+        <input id="textview-search" class="field" type="search" placeholder="検索" enterkeyhint="search" autocomplete="off" />
+        <span id="textview-count"></span>
+        <button id="textview-prev" class="btn" aria-label="前（古い方）">↑</button>
+        <button id="textview-next" class="btn" aria-label="次（新しい方）">↓</button>
         <button id="textview-copy" class="btn btn-primary">コピー</button>
         <button id="textview-close" class="btn">閉じる</button>
       </div>

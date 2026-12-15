@@ -11,14 +11,31 @@ import { join } from "node:path";
 import * as webpush from "web-push";
 type PushSubscription = webpush.PushSubscription;
 import { RexControl } from "../web/src/rex";
-import { Store, type ProgramStatus } from "../web/src/store";
+import { Store, pickStatus, type ProgramStatus } from "../web/src/store";
+
+export type ActResult = { ok: true } | { ok: false; reason: "unknown" | "changed" | "failed" };
 
 export type Notifier = {
   publicKey: string;
   subscribe(sub: PushSubscription): Promise<void>;
   unsubscribe(endpoint: string): Promise<void>;
   test(endpoint: string): Promise<void>;
+  // Answer a prompt from a notification's button.
+  act(token: string, action: string): Promise<ActResult>;
 };
+
+// Buttons on a notification, for prompts we know how to answer. Claude
+// Code's permission prompt takes "1" for yes and Esc for no.
+type Answer = { action: string; title: string; keys: string };
+export function answersFor(st: ProgramStatus): Answer[] {
+  if (st.status === "blocked" && st.kind === "permission" && st.app === "claude-code") {
+    return [
+      { action: "allow", title: "許可", keys: "1" },
+      { action: "deny", title: "拒否", keys: "\x1b" },
+    ];
+  }
+  return [];
+}
 
 type Vapid = { publicKey: string; privateKey: string };
 
@@ -38,9 +55,9 @@ async function loadVapid(stateDir: string): Promise<Vapid> {
 }
 
 // Seconds since the Mac last saw keyboard or mouse input, or null if unknown.
-async function macIdleSeconds(): Promise<number | null> {
+export async function macIdleSeconds(): Promise<number | null> {
   try {
-    const p = Bun.spawn(["ioreg", "-c", "IOHIDSystem", "-d", "4", "-r", "-k", "HIDIdleTime"], { stdout: "pipe", stderr: "ignore" });
+    const p = Bun.spawn(["/usr/sbin/ioreg", "-c", "IOHIDSystem", "-d", "4", "-r", "-k", "HIDIdleTime"], { stdout: "pipe", stderr: "ignore" });
     const out = await new Response(p.stdout).text();
     const m = out.match(/"HIDIdleTime" = (\d+)/);
     return m ? Number(m[1]) / 1e9 : null;
@@ -57,7 +74,13 @@ export function trigger(prev: ProgramStatus | undefined, next: ProgramStatus | u
 
 const KIND_TEXT: Record<string, string> = { permission: "許可待ち", question: "質問への回答待ち", auth: "認証待ち" };
 
-export async function startNotifier(opts: { stateDir: string; controlUrl: string; makeSocket?: (u: string, p: string) => WebSocket }): Promise<Notifier> {
+export async function startNotifier(opts: {
+  stateDir: string;
+  controlUrl: string;
+  makeSocket?: (u: string, p: string) => WebSocket;
+  // Sees every payload before it is encrypted. For tests.
+  onSend?: (payload: any) => void;
+}): Promise<Notifier> {
   mkdirSync(opts.stateDir, { recursive: true });
   const vapid = await loadVapid(opts.stateDir);
   webpush.setVapidDetails("mailto:rex-web@localhost", vapid.publicKey, vapid.privateKey);
@@ -74,6 +97,7 @@ export async function startNotifier(opts: { stateDir: string; controlUrl: string
   const delayMs = 2000;
 
   async function send(payload: object, only?: string) {
+    opts.onSend?.(payload);
     const body = JSON.stringify(payload);
     const targets = only ? subs.filter((s) => s.endpoint === only) : subs;
     await Promise.all(
@@ -139,6 +163,12 @@ export async function startNotifier(opts: { stateDir: string; controlUrl: string
     const app = st.app || store.titles.get(blockId) || "プログラム";
     const state = why === "blocked" ? (KIND_TEXT[st.kind ?? ""] ?? "入力待ち") : "完了";
     console.log(`push: ${where.session.label} ${why}`);
+    const answers = answersFor(st);
+    let token: string | undefined;
+    if (answers.length) {
+      token = crypto.randomUUID();
+      prompts.set(token, { sessionId: where.session.session_id, blockId, updatedAt: st.updatedAt, answers, expires: Date.now() + 30 * 60_000 });
+    }
     await send({
       title: `${where.session.label}: ${state}`,
       body: st.msg ? `${app} — ${st.msg}` : app,
@@ -146,7 +176,34 @@ export async function startNotifier(opts: { stateDir: string; controlUrl: string
       sessionId: where.session.session_id,
       windowId: where.window.window_id,
       blockId,
+      token,
+      actions: answers.map(({ action, title }) => ({ action, title })),
     });
+  }
+
+  // Prompts that a notification offered buttons for, by a token sent along
+  // with it. An answer is sent only if the program still shows that prompt.
+  type Prompt = { sessionId: string; blockId: string; updatedAt?: string; answers: Answer[]; expires: number };
+  const prompts = new Map<string, Prompt>();
+
+  async function act(token: string, action: string): Promise<ActResult> {
+    const now = Date.now();
+    for (const [k, p] of prompts) if (p.expires < now) prompts.delete(k);
+    const p = prompts.get(token);
+    const answer = p?.answers.find((a) => a.action === action);
+    if (!p || !answer) return { ok: false, reason: "unknown" };
+    try {
+      const res = await rex.call("block.method", { session_id: p.sessionId, block_id: p.blockId, method: "program_status", args: {} });
+      const st = pickStatus(res.records ?? []);
+      if (st?.status !== "blocked" || st.updatedAt !== p.updatedAt) return { ok: false, reason: "changed" };
+      await rex.call("block.method", { session_id: p.sessionId, block_id: p.blockId, method: "write", args: { data: answer.keys } });
+      prompts.delete(token);
+      console.log(`answered from a notification: ${action}`);
+      return { ok: true };
+    } catch (err) {
+      console.error(`act failed: ${err}`);
+      return { ok: false, reason: "failed" };
+    }
   }
 
   rex.onState((s) => {
@@ -169,5 +226,6 @@ export async function startNotifier(opts: { stateDir: string; controlUrl: string
     async test(endpoint) {
       await send({ title: "rex-web", body: "通知のテストです", tag: "rex-web-test" }, endpoint);
     },
+    act,
   };
 }
