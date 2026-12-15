@@ -1,13 +1,13 @@
 import { $ } from "bun";
 import { chmod, mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import * as webpush from "web-push";
 import { RexControl } from "../web/src/rex";
 import { Store, pickStatus, type ProgramStatus } from "../web/src/store";
+import { generateVapidKeys, sendPush, type PushSubscription, type VapidKeys } from "./webpush";
 
 export type Lang = "ja" | "en";
-export type NewSubscription = webpush.PushSubscription & { lang?: unknown };
-type StoredSubscription = webpush.PushSubscription & { lang?: Lang };
+export type NewSubscription = PushSubscription & { lang?: unknown };
+type StoredSubscription = PushSubscription & { lang?: Lang };
 
 export type AnswerResult = { ok: true } | { ok: false; reason: "unknown" | "changed" | "failed" };
 
@@ -224,15 +224,13 @@ async function writeOwnerOnly(path: string, content: string) {
   await chmod(path, OWNER_READ_WRITE);
 }
 
-type VapidKeys = { publicKey: string; privateKey: string };
-
 async function loadOrCreateVapidKeys(stateDir: string): Promise<VapidKeys> {
   const { REX_WEB_VAPID_PUBLIC_KEY: publicKey, REX_WEB_VAPID_PRIVATE_KEY: privateKey } = process.env;
   if (publicKey && privateKey) return { publicKey, privateKey };
   const path = join(stateDir, "vapid.json");
   const saved = Bun.file(path);
   if (await saved.exists()) return saved.json();
-  const keys = webpush.generateVAPIDKeys();
+  const keys = await generateVapidKeys();
   await writeOwnerOnly(path, JSON.stringify(keys));
   return keys;
 }
@@ -245,7 +243,6 @@ export async function startNotifier(options: {
 }): Promise<Notifier> {
   await mkdir(options.stateDir, { recursive: true });
   const vapid = await loadOrCreateVapidKeys(options.stateDir);
-  webpush.setVapidDetails(VAPID_SUBJECT, vapid.publicKey, vapid.privateKey);
 
   const subscriptions = await SubscriptionFile.open(join(options.stateDir, "push-subscriptions.json"));
   const macInUseWithinSeconds = Number(process.env.REX_WEB_PUSH_MAC_IDLE_SECS ?? 60);
@@ -257,11 +254,11 @@ export async function startNotifier(options: {
   async function pushTo(subscription: StoredSubscription, payload: object) {
     const { lang: _, ...target } = subscription;
     try {
-      await webpush.sendNotification(target, JSON.stringify(payload), { TTL: PUSH_TTL_SECONDS, urgency: "high" });
+      const response = await sendPush(target, JSON.stringify(payload), { vapid, subject: VAPID_SUBJECT, ttl: PUSH_TTL_SECONDS, urgency: "high" });
+      if (SUBSCRIPTION_GONE_STATUSES.has(response.status)) await subscriptions.remove(subscription.endpoint);
+      else if (!response.ok) console.error(`push failed: ${response.status} ${await response.text()}`);
     } catch (error) {
-      const { statusCode, body } = error as Partial<webpush.WebPushError>;
-      if (statusCode !== undefined && SUBSCRIPTION_GONE_STATUSES.has(statusCode)) await subscriptions.remove(subscription.endpoint);
-      else console.error(`push failed: ${statusCode ?? ""} ${body ?? error}`);
+      console.error(`push failed: ${error}`);
     }
   }
 

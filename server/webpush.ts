@@ -1,0 +1,95 @@
+// Web Push (RFC 8030) with VAPID (RFC 8292) and aes128gcm payload encryption (RFC 8291), on WebCrypto.
+
+export type PushSubscription = { endpoint: string; keys: { p256dh: string; auth: string } };
+export type VapidKeys = { publicKey: string; privateKey: string };
+export type PushOptions = { vapid: VapidKeys; subject: string; ttl: number; urgency?: "very-low" | "low" | "normal" | "high" };
+
+const P256 = { name: "ECDH", namedCurve: "P-256" } as const;
+const RECORD_SIZE = 4096;
+const LAST_RECORD_DELIMITER = 2;
+const VAPID_LIFETIME_SECONDS = 12 * 60 * 60;
+
+type Bytes = Uint8Array<ArrayBuffer>;
+
+const encoder = new TextEncoder();
+export const fromBase64Url = (text: string): Bytes => new Uint8Array(Buffer.from(text, "base64url"));
+export const toBase64Url = (bytes: Uint8Array | ArrayBuffer) => Buffer.from(bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : bytes).toString("base64url");
+
+function concat(...parts: Uint8Array[]): Bytes {
+  const out = new Uint8Array(parts.reduce((length, part) => length + part.length, 0));
+  parts.reduce((offset, part) => (out.set(part, offset), offset + part.length), 0);
+  return out;
+}
+
+async function hkdf(salt: Bytes, secret: Bytes, info: Bytes, bytes: number): Promise<Bytes> {
+  const key = await crypto.subtle.importKey("raw", secret, "HKDF", false, ["deriveBits"]);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, key, bytes * 8));
+}
+
+export async function generateVapidKeys(): Promise<VapidKeys> {
+  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"]);
+  const publicKey = await crypto.subtle.exportKey("raw", pair.publicKey);
+  const { d } = await crypto.subtle.exportKey("jwk", pair.privateKey);
+  return { publicKey: toBase64Url(publicKey), privateKey: d! };
+}
+
+const publicJwk = (rawPublicKey: Bytes) => ({
+  kty: "EC",
+  crv: "P-256",
+  x: toBase64Url(rawPublicKey.subarray(1, 33)),
+  y: toBase64Url(rawPublicKey.subarray(33, 65)),
+});
+
+export async function vapidAuthorization(endpoint: string, vapid: VapidKeys, subject: string, now = Date.now()) {
+  const jwk = { ...publicJwk(fromBase64Url(vapid.publicKey)), d: vapid.privateKey };
+  const key = await crypto.subtle.importKey("jwk", jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const claims = { aud: new URL(endpoint).origin, exp: Math.floor(now / 1000) + VAPID_LIFETIME_SECONDS, sub: subject };
+  const unsigned = `${toBase64Url(encoder.encode(JSON.stringify({ typ: "JWT", alg: "ES256" })))}.${toBase64Url(encoder.encode(JSON.stringify(claims)))}`;
+  const signature = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, encoder.encode(unsigned));
+  return `vapid t=${unsigned}.${toBase64Url(signature)}, k=${vapid.publicKey}`;
+}
+
+/** Encrypts one record for the subscriber. `sender` and `salt` are fixed only by tests. */
+export async function encryptPayload(
+  subscription: PushSubscription,
+  payload: string,
+  sender?: { publicKey: Bytes; privateKey: CryptoKey },
+  salt: Bytes = crypto.getRandomValues(new Uint8Array(16)),
+): Promise<Bytes> {
+  const uaPublic = fromBase64Url(subscription.keys.p256dh);
+  const authSecret = fromBase64Url(subscription.keys.auth);
+  if (!sender) {
+    const pair = await crypto.subtle.generateKey(P256, true, ["deriveBits"]);
+    sender = { publicKey: new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey)), privateKey: pair.privateKey };
+  }
+  const uaKey = await crypto.subtle.importKey("raw", uaPublic, P256, false, []);
+  const ecdhSecret = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: uaKey }, sender.privateKey, 256));
+  const ikm = await hkdf(authSecret, ecdhSecret, concat(encoder.encode("WebPush: info\0"), uaPublic, sender.publicKey), 32);
+  const cek = await hkdf(salt, ikm, encoder.encode("Content-Encoding: aes128gcm\0"), 16);
+  const nonce = await hkdf(salt, ikm, encoder.encode("Content-Encoding: nonce\0"), 12);
+
+  const plaintext = concat(encoder.encode(payload), Uint8Array.of(LAST_RECORD_DELIMITER));
+  if (plaintext.length + 16 > RECORD_SIZE) throw new Error(`push payload too large: ${payload.length} bytes`);
+  const aes = await crypto.subtle.importKey("raw", cek, "AES-GCM", false, ["encrypt"]);
+  const ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, aes, plaintext));
+
+  const header = new Uint8Array(16 + 4 + 1);
+  header.set(salt);
+  new DataView(header.buffer).setUint32(16, RECORD_SIZE);
+  header[20] = sender.publicKey.length;
+  return concat(header, sender.publicKey, ciphertext);
+}
+
+export async function sendPush(subscription: PushSubscription, payload: string, options: PushOptions): Promise<Response> {
+  return fetch(subscription.endpoint, {
+    method: "POST",
+    headers: {
+      Authorization: await vapidAuthorization(subscription.endpoint, options.vapid, options.subject),
+      "Content-Encoding": "aes128gcm",
+      "Content-Type": "application/octet-stream",
+      TTL: String(options.ttl),
+      ...(options.urgency && { Urgency: options.urgency }),
+    },
+    body: await encryptPayload(subscription, payload),
+  });
+}
