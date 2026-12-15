@@ -410,28 +410,28 @@ button {
 }
 
 #keybar {
-  display: flex;
+  /* Two rows of ten that always fit the width: no sideways scrolling. */
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
   gap: 4px;
   padding: 5px 6px calc(5px + env(safe-area-inset-bottom));
-  overflow-x: auto;
-  scrollbar-width: none;
   background: var(--panel);
   border-top: 1px solid var(--line);
   flex: none;
 }
 .kb {
-  flex: none;
-  min-width: 40px;
-  height: 36px;
-  padding: 0 8px;
+  min-width: 0;
+  height: 34px;
+  padding: 0;
   border-radius: 7px;
   background: var(--panel-2);
-  font: 13px/1 ui-monospace, Menlo, monospace;
+  font: 12px/1 ui-monospace, Menlo, monospace;
+  white-space: nowrap;
+  overflow: hidden;
   user-select: none;
   touch-action: manipulation;
 }
 .kb.wide {
-  min-width: 52px;
   font-family: inherit;
 }
 .kb.on {
