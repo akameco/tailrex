@@ -25,6 +25,7 @@ export type TerminalViewOptions = {
 const RETRY_AFTER_STREAM_END_MS = 800;
 const RETRY_AFTER_ERROR_MS = 2000;
 const REPAN_AFTER_RESIZE_MS = 50;
+const CONNECTING_STATUS_DELAY_MS = 200;
 const NO_MODES: TerminalModes = { mouse: false, sgr: false, alternateScreen: false };
 
 export class TerminalView {
@@ -44,7 +45,9 @@ export class TerminalView {
   #frameRequest = 0;
   #retryTimer: ReturnType<typeof setTimeout> | undefined;
   #repanTimer: ReturnType<typeof setTimeout> | undefined;
+  #connectingStatusTimer: ReturnType<typeof setTimeout> | undefined;
   #lastAtBottom: boolean | null = null;
+  #mounted = false;
   #opening = false;
   #disposed = false;
 
@@ -53,13 +56,16 @@ export class TerminalView {
     this.sessionId = options.sessionId;
     this.blockId = options.blockId;
     this.#box = options.container;
-    this.#box.replaceChildren(this.#canvas);
     this.#renderer = new Renderer(this.#canvas, options.fontSize);
     this.#zoom = new CanvasZoom(this.#canvas, this.#box, (level) => this.#onZoomLevel(level));
     this.#fit = new BlockFit(this, options.fit, () => this.#measureFit());
     this.#resizeObserver = new ResizeObserver(() => this.#onBoxResize());
     this.#resizeObserver.observe(this.#box);
     void this.open();
+  }
+
+  get mounted() {
+    return this.#mounted;
   }
 
   get rex() {
@@ -186,13 +192,19 @@ export class TerminalView {
     clearTimeout(this.#retryTimer);
     this.#retryTimer = undefined;
     this.#opening = true;
-    this.options.onStatus("connecting");
     try {
       this.#closeStream();
-      await this.#rex.call("session.attach", { session_id: this.sessionId }).catch((error) => {
-        if (error?.code !== "conflict") throw error;
-      });
-      const vt = await VtTerminal.create(this.options.module);
+      this.#connectingStatusTimer = setTimeout(() => {
+        this.#connectingStatusTimer = undefined;
+        if (!this.#disposed && !this.#vt?.restored) this.options.onStatus("connecting");
+      }, CONNECTING_STATUS_DELAY_MS);
+      const [, vt] = await Promise.all([
+        this.#rex.call("session.attach", { session_id: this.sessionId }).catch((error) => {
+          if (error?.code !== "conflict") throw error;
+        }),
+        VtTerminal.create(this.options.module),
+      ]);
+      if (this.#disposed) return vt.dispose();
       const { ticket } = await this.#rex.call("data.connect", {
         session_id: this.sessionId,
         block_id: this.blockId,
@@ -204,8 +216,12 @@ export class TerminalView {
       this.#stream = this.#connectStream(vt);
       this.#stream.open(ticket);
     } catch (error) {
-      this.options.onStatus(`error: ${(error as Error | null)?.message ?? error}`);
-      if (!this.#disposed) this.#retryTimer = setTimeout(() => void this.open(), RETRY_AFTER_ERROR_MS);
+      clearTimeout(this.#connectingStatusTimer);
+      this.#connectingStatusTimer = undefined;
+      if (!this.#disposed) {
+        this.options.onStatus(`error: ${(error as Error | null)?.message ?? error}`);
+        this.#retryTimer = setTimeout(() => void this.open(), RETRY_AFTER_ERROR_MS);
+      }
     } finally {
       this.#opening = false;
     }
@@ -214,6 +230,8 @@ export class TerminalView {
   #closeStream() {
     clearTimeout(this.#retryTimer);
     this.#retryTimer = undefined;
+    clearTimeout(this.#connectingStatusTimer);
+    this.#connectingStatusTimer = undefined;
     this.#stream?.close();
     this.#vt?.dispose();
     this.#vt = null;
@@ -223,6 +241,8 @@ export class TerminalView {
   #connectStream(vt: VtTerminal): TermStream {
     const stream: TermStream = new TermStream(this.options.dataUrl, vt, {
       onReady: () => {
+        clearTimeout(this.#connectingStatusTimer);
+        this.#connectingStatusTimer = undefined;
         this.options.onStatus("ready");
         this.#schedule();
         this.#fit.schedule();
@@ -231,6 +251,8 @@ export class TerminalView {
       onMessage: (message) => this.#onRexMessage(message),
       onEnd: (reason, detail) => {
         if (this.#stream !== stream || this.#disposed) return;
+        clearTimeout(this.#connectingStatusTimer);
+        this.#connectingStatusTimer = undefined;
         if (reason === "block_closed") return this.options.onStatus("closed");
         this.options.onStatus(`reconnecting (${detail})`);
         this.#retryTimer = setTimeout(() => void this.open(), RETRY_AFTER_STREAM_END_MS);
@@ -283,6 +305,10 @@ export class TerminalView {
   #show(frame: Frame) {
     this.#lastFrame = frame;
     this.#renderer.draw(frame, this.#box.clientWidth);
+    if (!this.#mounted) {
+      this.#mounted = true;
+      this.#box.replaceChildren(this.#canvas);
+    }
     const bottom = this.atBottom;
     if (this.#lastAtBottom !== bottom) {
       this.#lastAtBottom = bottom;

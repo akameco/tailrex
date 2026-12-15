@@ -49,7 +49,10 @@ export class TermStream {
     this.#snapshotChunks.push(bytes);
     this.#snapshotBytes += bytes.length;
     clearTimeout(this.#attemptTimer);
-    if (this.#snapshotBytes >= this.#bytesAtLastAttempt * 2 + RETRY_AFTER_GROWTH_BYTES) this.#attemptRestore();
+    const shouldAttemptNow =
+      this.#bytesAtLastAttempt === 0 ||
+      this.#snapshotBytes >= this.#bytesAtLastAttempt * 2 + RETRY_AFTER_GROWTH_BYTES;
+    if (shouldAttemptNow) this.#attemptRestore();
     else this.#attemptTimer = setTimeout(() => this.#attemptRestore(), SNAPSHOT_BURST_PAUSE_MS);
   }
 

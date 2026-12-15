@@ -80,7 +80,7 @@ function sendClick(at: Point) {
 }
 
 function onPointerDown(e: PointerEvent) {
-  if (!app.view) return;
+  if (!app.view || !app.view.mounted) return;
   const isMouse = e.pointerType === "mouse";
   if (isMouse && e.button !== PRIMARY_BUTTON) return;
   if (!isMouse) {
