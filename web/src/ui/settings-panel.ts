@@ -1,0 +1,64 @@
+import { app } from "../app";
+import { $ } from "../dom";
+import { t } from "../i18n";
+import { FONT_SIZE_RANGE, saveSettings, settings } from "../settings";
+import { toast } from "./overlay";
+
+const checkbox = (selector: string) => $<HTMLInputElement>(selector);
+
+function renderReflowButton() {
+  const button = $("#reflow-btn");
+  button.classList.toggle("on", settings.reflow);
+  button.ariaPressed = String(settings.reflow);
+}
+
+export function renderSettings() {
+  renderReflowButton();
+  $("#font-size").textContent = `${settings.fontSize}px`;
+  checkbox("#fit").checked = settings.fit;
+  checkbox("#yield-mac").checked = settings.yieldToMac;
+  $("#yield-mac-row").hidden = !settings.fit;
+  checkbox("#follow-focus").checked = settings.followFocus;
+}
+
+function update(change: () => void) {
+  change();
+  saveSettings();
+  renderSettings();
+}
+
+function setFontSize(px: number) {
+  update(() => {
+    settings.fontSize = Math.min(FONT_SIZE_RANGE.max, Math.max(FONT_SIZE_RANGE.min, px));
+    app.view?.setFontSize(settings.fontSize);
+  });
+}
+
+function toggleReflow() {
+  update(() => {
+    settings.reflow = !settings.reflow;
+    app.view?.setReflow(settings.reflow);
+  });
+  toast(settings.reflow ? t("読みやすい表示：この画面の幅で折り返します", "Readable view: wrapped to this screen") : t("通常の表示に戻しました", "Back to the normal view"));
+}
+
+function onToggle(selector: string, apply: (checked: boolean) => void) {
+  checkbox(selector).addEventListener("change", (e) => update(() => apply((e.currentTarget as HTMLInputElement).checked)));
+}
+
+export function setUpSettings() {
+  $("#reflow-btn").addEventListener("click", toggleReflow);
+  $("#font-dec").addEventListener("click", () => setFontSize(settings.fontSize - 1));
+  $("#font-inc").addEventListener("click", () => setFontSize(settings.fontSize + 1));
+  onToggle("#fit", (checked) => {
+    settings.fit = checked;
+    app.view?.setFit(checked);
+  });
+  onToggle("#yield-mac", (checked) => {
+    settings.yieldToMac = checked;
+    if (!checked) app.view?.resumeFit();
+  });
+  onToggle("#follow-focus", (checked) => {
+    settings.followFocus = checked;
+  });
+}

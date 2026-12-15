@@ -1,0 +1,87 @@
+import type { RexControl } from "./rex";
+
+export type Grid = { cols: number; rows: number };
+export type BlockRef = { rex: RexControl; sessionId: string; blockId: string };
+
+const FIT_DEBOUNCE_MS = 150;
+const MIN_BOX_PX = 50;
+
+export class BlockFit {
+  enabled: boolean;
+  paused = false;
+  suspended = false;
+  reportedSize: Grid | null = null;
+  #owned = false;
+  #timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(
+    private readonly block: BlockRef,
+    enabled: boolean,
+    private readonly measure: () => { grid: Grid; cellPx: { width: number; height: number } } | null,
+  ) {
+    this.enabled = enabled;
+  }
+
+  forgetOwnership() {
+    this.#owned = false;
+  }
+
+  schedule() {
+    if (!this.enabled) return;
+    clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => void this.#apply(), FIT_DEBOUNCE_MS);
+  }
+
+  cancel() {
+    clearTimeout(this.#timer);
+  }
+
+  #shouldApply() {
+    return this.enabled && !this.paused && !this.suspended && !document.hidden;
+  }
+
+  async #apply() {
+    if (!this.#shouldApply()) return;
+    const measured = this.measure();
+    if (!measured) return;
+    const { grid, cellPx } = measured;
+    const { rex, sessionId, blockId } = this.block;
+    try {
+      if (!this.#owned) {
+        await rex.call("session.own_block", { session_id: sessionId, block_ids: [blockId], mode: "take" });
+        this.#owned = true;
+      }
+      if (this.reportedSize?.cols === grid.cols && this.reportedSize.rows === grid.rows) return;
+      await rex.call("block.method", {
+        session_id: sessionId,
+        block_id: blockId,
+        method: "resize",
+        args: { columns: grid.cols, rows: grid.rows, cell_width_px: cellPx.width, cell_height_px: cellPx.height },
+      });
+    } catch {}
+  }
+
+  async release() {
+    if (!this.#owned) return;
+    this.#owned = false;
+    const { rex, sessionId, blockId } = this.block;
+    await rex.call("session.disown_block", { session_id: sessionId, block_ids: [blockId] }).catch(() => {});
+  }
+
+  pause(): boolean {
+    if (!this.enabled || this.paused || this.suspended) return false;
+    this.paused = true;
+    this.cancel();
+    void this.release();
+    return true;
+  }
+
+  resume(): boolean {
+    if (!this.paused) return false;
+    this.paused = false;
+    this.schedule();
+    return true;
+  }
+}
+
+export const boxIsUsable = (box: HTMLElement) => box.clientWidth >= MIN_BOX_PX && box.clientHeight >= MIN_BOX_PX;

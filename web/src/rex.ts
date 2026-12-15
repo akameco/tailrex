@@ -1,356 +1,339 @@
-// Rex API client: the control connection (JSON over WebSocket) and data
-// connections (one terminal's byte stream). See the server's /llms.txt.
-
 export const API_REVISION = 31;
 
 export type RexError = { code: string; message: string; status?: number };
 
 export class RexRequestError extends Error {
-  code: string;
-  constructor(e: RexError) {
-    super(e.message);
-    this.code = e.code;
+  readonly code: string;
+  constructor({ code, message }: RexError) {
+    super(message);
+    this.code = code;
   }
 }
 
 export type RexEvent = { type: string; payload: any };
 export type SessionEvent = { session_id: string; event: RexEvent };
-
-type Pending = { resolve: (v: any) => void; reject: (e: Error) => void };
-
 export type ControlState = "connecting" | "open" | "closed";
+export type SocketFactory = (url: string, protocol: string) => WebSocket;
+
+const browserSocket: SocketFactory = (url, protocol) => new WebSocket(url, protocol);
+const backoff = (attempt: number, base: number, max: number) => Math.min(max, base * 2 ** attempt);
+
+type ClientInfo = { name: string; version: string; platform: string };
+type Pending = { resolve: (value: any) => void; reject: (error: Error) => void };
 
 export class RexControl {
   state: ControlState = "closed";
   clientId: string | null = null;
-  private ws: WebSocket | null = null;
-  private token: string | null = null;
-  private nextId = 1;
-  private pending = new Map<string, Pending>();
-  private listeners = new Set<(e: RexEvent) => void>();
-  private stateListeners = new Set<(s: ControlState, resumed: boolean) => void>();
-  private retry = 0;
-  private stopped = false;
+  #ws: WebSocket | null = null;
+  #reconnectToken: string | null = null;
+  #nextRequestId = 1;
+  #pending = new Map<string, Pending>();
+  #eventListeners = new Set<(event: RexEvent) => void>();
+  #stateListeners = new Set<(state: ControlState, resumed: boolean) => void>();
+  #reconnectAttempt = 0;
+  #stopped = false;
 
   constructor(
-    private url: string,
-    private client: { name: string; version: string; platform: string },
-    private makeSocket: (url: string, protocol: string) => WebSocket = (u, p) => new WebSocket(u, p),
+    private readonly url: string,
+    private readonly client: ClientInfo,
+    private readonly makeSocket: SocketFactory = browserSocket,
   ) {}
 
-  onEvent(fn: (e: RexEvent) => void) {
-    this.listeners.add(fn);
-    return () => this.listeners.delete(fn);
+  onEvent(listener: (event: RexEvent) => void) {
+    this.#eventListeners.add(listener);
+    return () => this.#eventListeners.delete(listener);
   }
 
-  // Called with "open" after every welcome, including reconnects.
-  onState(fn: (s: ControlState, resumed: boolean) => void) {
-    this.stateListeners.add(fn);
-    return () => this.stateListeners.delete(fn);
+  onState(listener: (state: ControlState, resumed: boolean) => void) {
+    this.#stateListeners.add(listener);
+    return () => this.#stateListeners.delete(listener);
   }
 
-  private setState(s: ControlState, resumed = false) {
-    this.state = s;
-    for (const fn of this.stateListeners) fn(s, resumed);
+  #setState(state: ControlState, resumed = false) {
+    this.state = state;
+    for (const listener of this.#stateListeners) listener(state, resumed);
   }
 
   connect(): Promise<void> {
-    this.stopped = false;
-    return new Promise((resolve, reject) => {
-      this.setState("connecting");
-      const ws = this.makeSocket(this.url, "rex.control.v1");
-      this.ws = ws;
-      let welcomed = false;
-      ws.onopen = () => {
-        const hello: any = {
+    this.#stopped = false;
+    const welcome = Promise.withResolvers<void>();
+    this.#setState("connecting");
+    const ws = this.makeSocket(this.url, "rex.control.v1");
+    this.#ws = ws;
+    let welcomed = false;
+
+    ws.onopen = () =>
+      ws.send(
+        JSON.stringify({
           type: "hello",
           api_revision: API_REVISION,
           client: { kind: "app", ...this.client },
-        };
-        if (this.token) hello.reconnect_token = this.token;
-        ws.send(JSON.stringify(hello));
-      };
-      ws.onmessage = (ev) => {
-        let m: any;
-        try {
-          m = JSON.parse(String(ev.data));
-        } catch {
-          return;
-        }
-        if (m.type === "welcome") {
-          welcomed = true;
-          this.retry = 0;
-          this.token = m.client?.reconnect_token ?? null;
-          this.clientId = m.client?.id ?? null;
-          this.setState("open", !!m.client?.resumed);
-          resolve();
-        } else if (m.type === "response") {
-          const p = this.pending.get(m.id);
-          if (!p) return;
-          this.pending.delete(m.id);
-          if (m.error) p.reject(new RexRequestError(m.error));
-          else p.resolve(m.payload ?? {});
-        } else if (m.type === "event") {
-          const e = m.payload as RexEvent;
-          for (const fn of this.listeners) fn(e);
-        }
-      };
-      ws.onclose = () => {
-        if (this.ws !== ws) return;
-        this.ws = null;
-        for (const p of this.pending.values()) p.reject(new Error("connection closed"));
-        this.pending.clear();
-        this.setState("closed");
-        if (!welcomed) reject(new Error("could not connect to Rex"));
-        if (!this.stopped) this.scheduleReconnect();
-      };
-      ws.onerror = () => {};
-    });
+          ...(this.#reconnectToken && { reconnect_token: this.#reconnectToken }),
+        }),
+      );
+
+    ws.onmessage = ({ data }) => {
+      const message = parseJson(String(data));
+      if (message?.type === "welcome") {
+        welcomed = true;
+        this.#reconnectAttempt = 0;
+        this.#reconnectToken = message.client?.reconnect_token ?? null;
+        this.clientId = message.client?.id ?? null;
+        this.#setState("open", Boolean(message.client?.resumed));
+        welcome.resolve();
+      } else if (message?.type === "response") {
+        this.#settle(message);
+      } else if (message?.type === "event") {
+        for (const listener of this.#eventListeners) listener(message.payload);
+      }
+    };
+
+    ws.onclose = () => {
+      if (this.#ws !== ws) return;
+      this.#ws = null;
+      for (const { reject } of this.#pending.values()) reject(new Error("connection closed"));
+      this.#pending.clear();
+      this.#setState("closed");
+      if (!welcomed) welcome.reject(new Error("could not connect to Rex"));
+      if (!this.#stopped) this.#scheduleReconnect();
+    };
+
+    return welcome.promise;
   }
 
-  private scheduleReconnect() {
-    const delay = Math.min(10_000, 500 * 2 ** this.retry++);
-    setTimeout(() => {
-      if (this.stopped || this.ws) return;
-      this.connect().catch(() => {});
-    }, delay);
+  #settle(response: { id: string; error?: RexError; payload?: unknown }) {
+    const pending = this.#pending.get(response.id);
+    if (!pending) return;
+    this.#pending.delete(response.id);
+    if (response.error) pending.reject(new RexRequestError(response.error));
+    else pending.resolve(response.payload ?? {});
   }
 
-  // Reconnect now, such as when the page becomes visible again.
+  #scheduleReconnect() {
+    setTimeout(
+      () => {
+        if (!this.#stopped && !this.#ws) this.connect().catch(() => {});
+      },
+      backoff(this.#reconnectAttempt++, 500, 10_000),
+    );
+  }
+
   poke() {
-    if (!this.ws && !this.stopped) {
-      this.retry = 0;
-      this.connect().catch(() => {});
-    }
+    if (this.#ws || this.#stopped) return;
+    this.#reconnectAttempt = 0;
+    this.connect().catch(() => {});
   }
 
   close() {
-    this.stopped = true;
-    this.ws?.close(1000);
-    this.ws = null;
+    this.#stopped = true;
+    this.#ws?.close(1000);
+    this.#ws = null;
   }
 
   call<T = any>(method: string, payload?: unknown): Promise<T> {
-    const ws = this.ws;
+    const ws = this.#ws;
     if (!ws || this.state !== "open") return Promise.reject(new Error("not connected"));
-    const id = String(this.nextId++);
-    return new Promise<T>((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      const msg: any = { type: "request", id, method };
-      if (payload !== undefined) msg.payload = payload;
-      ws.send(JSON.stringify(msg));
-    });
+    const id = String(this.#nextRequestId++);
+    const { promise, resolve, reject } = Promise.withResolvers<T>();
+    this.#pending.set(id, { resolve, reject });
+    ws.send(JSON.stringify({ type: "request", id, method, ...(payload !== undefined && { payload }) }));
+    return promise;
   }
 }
 
-// ---------------------------------------------------------------------------
-// Data connections
+function parseJson(text: string): any {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
 
-const HELLO = 0x01;
-const RESUME = 0x02;
-const WELCOME = 0x81;
-const REJECT = 0x82;
+const DataFrame = { hello: 0x01, resume: 0x02, welcome: 0x81, reject: 0x82 } as const;
+const TICKET_BYTES = 16;
+const RESUME_TOKEN_BYTES = 16;
+const WELCOME_NONCE_OFFSET = 24;
+const WELCOME_MIN_BYTES = 32;
+const MAX_RESUME_ATTEMPTS = 5;
+
+const CloseCode = { normal: 1000, policy: 1008, internalError: 1011, tryAgainLater: 1013, blockClosed: 4000 } as const;
+const FATAL_CLOSE_CODES = new Set<number>([CloseCode.policy, CloseCode.internalError, CloseCode.tryAgainLater]);
 
 export type RexMessage =
   | { type: "resize"; cols: number; rows: number; cell_width_px?: number; cell_height_px?: number; owner?: string | null }
   | { type: "theme"; foreground?: string; background?: string; cursor?: string; palette?: string[]; scheme?: string }
   | { type: "child_exited"; exit_code: number }
-  | { type: string; [k: string]: unknown };
+  | { type: string; [key: string]: unknown };
 
-function b64urlDecode(s: string): Uint8Array {
-  const b64 = s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4);
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
+const ESC = 0x1b;
+const STRING_TERMINATOR_FINAL = 0x5c;
+const REX_APC_PREFIX = [ESC, 0x5f, ...new TextEncoder().encode("rex1;")];
 
-// Splits Rex's APC messages (ESC _ rex1;<nonce>;<json> ESC \) out of the
-// terminal's byte stream. Handles messages split across chunks.
 export class ApcFilter {
-  private held: number[] = [];
-  private inApc = false;
-  private apc: number[] = [];
-  private static PREFIX = [0x1b, 0x5f, 0x72, 0x65, 0x78, 0x31, 0x3b]; // ESC _ r e x 1 ;
+  #held: number[] = [];
+  #insideApc = false;
+  #apcBody: number[] = [];
 
   constructor(
-    private nonce: string,
-    private onOutput: (bytes: Uint8Array) => void,
-    private onMessage: (m: RexMessage) => void,
+    private readonly nonce: string,
+    private readonly onOutput: (bytes: Uint8Array) => void,
+    private readonly onMessage: (message: RexMessage) => void,
   ) {}
 
-  // Passes output and messages on in stream order.
   push(chunk: Uint8Array): void {
-    const out: number[] = [];
-    const P = ApcFilter.PREFIX;
-    const bytes = this.held.length ? Uint8Array.from([...this.held, ...chunk]) : chunk;
-    this.held = [];
+    const output: number[] = [];
+    const bytes = this.#held.length ? Uint8Array.from([...this.#held, ...chunk]) : chunk;
+    this.#held = [];
     let i = 0;
     while (i < bytes.length) {
-      if (this.inApc) {
-        const b = bytes[i]!;
-        if (b === 0x1b) {
-          if (i + 1 >= bytes.length) {
-            this.held = [0x1b];
-            i++;
-            break;
-          }
-          if (bytes[i + 1] === 0x5c) {
-            if (out.length) this.onOutput(Uint8Array.from(out.splice(0)));
-            this.finish(out);
-            i += 2;
-            continue;
-          }
+      if (this.#insideApc) {
+        const byte = bytes[i]!;
+        if (byte === ESC && i + 1 >= bytes.length) {
+          this.#held = [ESC];
+          break;
         }
-        this.apc.push(b);
+        if (byte === ESC && bytes[i + 1] === STRING_TERMINATOR_FINAL) {
+          if (output.length) this.onOutput(Uint8Array.from(output.splice(0)));
+          this.#finishApc(output);
+          i += 2;
+          continue;
+        }
+        this.#apcBody.push(byte);
         i++;
         continue;
       }
-      // Fast path: copy until the next ESC.
-      let j = bytes.indexOf(0x1b, i);
-      if (j < 0) j = bytes.length;
-      for (let k = i; k < j; k++) out.push(bytes[k]!);
-      i = j;
+      const nextEsc = bytes.indexOf(ESC, i);
+      const plainEnd = nextEsc < 0 ? bytes.length : nextEsc;
+      for (let k = i; k < plainEnd; k++) output.push(bytes[k]!);
+      i = plainEnd;
       if (i >= bytes.length) break;
-      // At an ESC: does the prefix match?
-      let m = 0;
-      while (m < P.length && i + m < bytes.length && bytes[i + m] === P[m]) m++;
-      if (m === P.length) {
-        this.inApc = true;
-        this.apc = [];
-        i += m;
-      } else if (i + m >= bytes.length) {
-        // Partial prefix at the end of the chunk: wait for more.
-        for (let k = i; k < bytes.length; k++) this.held.push(bytes[k]!);
+
+      const matched = matchingPrefixLength(bytes, i);
+      if (matched === REX_APC_PREFIX.length) {
+        this.#insideApc = true;
+        this.#apcBody = [];
+        i += matched;
+      } else if (i + matched >= bytes.length) {
+        this.#held = [...bytes.subarray(i)];
         break;
       } else {
-        out.push(bytes[i]!);
-        i++;
+        output.push(bytes[i++]!);
       }
     }
-    if (out.length) this.onOutput(Uint8Array.from(out));
+    if (output.length) this.onOutput(Uint8Array.from(output));
   }
 
-  private finish(out: number[]) {
-    this.inApc = false;
-    const body = new TextDecoder().decode(Uint8Array.from(this.apc));
-    const semi = body.indexOf(";");
-    const nonce = semi >= 0 ? body.slice(0, semi) : "";
-    if (nonce === this.nonce) {
-      try {
-        this.onMessage(JSON.parse(body.slice(semi + 1)));
-        return;
-      } catch {
-        /* fall through and pass it on */
-      }
-    }
-    // A program printed a look-alike: give it to the terminal unchanged.
-    for (const b of ApcFilter.PREFIX) out.push(b);
-    for (const b of this.apc) out.push(b);
-    out.push(0x1b, 0x5c);
+  #finishApc(output: number[]) {
+    this.#insideApc = false;
+    const body = new TextDecoder().decode(Uint8Array.from(this.#apcBody));
+    const separator = body.indexOf(";");
+    const nonce = separator >= 0 ? body.slice(0, separator) : "";
+    const message = nonce === this.nonce ? parseJson(body.slice(separator + 1)) : null;
+    if (message) return this.onMessage(message);
+    output.push(...REX_APC_PREFIX, ...this.#apcBody, ESC, STRING_TERMINATOR_FINAL);
   }
 }
 
+function matchingPrefixLength(bytes: Uint8Array, at: number) {
+  let length = 0;
+  while (length < REX_APC_PREFIX.length && at + length < bytes.length && bytes[at + length] === REX_APC_PREFIX[length]) length++;
+  return length;
+}
+
+export type StreamEnd = "closed" | "block_closed" | "failed";
+
 export type DataStreamHandlers = {
-  // Raw stream bytes, in order, across reconnects.
   onBytes(bytes: Uint8Array, nonce: string): void;
-  onEnd(reason: "closed" | "block_closed" | "failed", detail: string): void;
+  onEnd(reason: StreamEnd, detail: string): void;
 };
 
-// One terminal's data stream, resumed across dropped connections.
 export class DataStream {
-  private ws: WebSocket | null = null;
-  private received = 0n;
-  private token: Uint8Array | null = null;
-  private nonce: string | null = null;
-  private ended = false;
-  private resumeTries = 0;
+  #ws: WebSocket | null = null;
+  #bytesReceived = 0n;
+  #resumeToken: Uint8Array | null = null;
+  #nonce: string | null = null;
+  #ended = false;
+  #resumeAttempt = 0;
 
   constructor(
-    private url: string,
-    private handlers: DataStreamHandlers,
-    private makeSocket: (url: string, protocol: string) => WebSocket = (u, p) => new WebSocket(u, p),
+    private readonly url: string,
+    private readonly handlers: DataStreamHandlers,
+    private readonly makeSocket: SocketFactory = browserSocket,
   ) {}
 
   open(ticket: string) {
-    const t = b64urlDecode(ticket);
-    const hello = new Uint8Array(17);
-    hello[0] = HELLO;
-    hello.set(t.subarray(0, 16), 1);
-    this.connect(hello);
+    const hello = new Uint8Array(1 + TICKET_BYTES);
+    hello[0] = DataFrame.hello;
+    hello.set(Uint8Array.fromBase64(ticket, { alphabet: "base64url" }).subarray(0, TICKET_BYTES), 1);
+    this.#connect(hello);
   }
 
-  private connect(handshake: Uint8Array<ArrayBuffer>) {
+  #connect(handshake: Uint8Array<ArrayBuffer>) {
     const ws = this.makeSocket(this.url, "rex.data.terminal.v1");
     ws.binaryType = "arraybuffer";
-    this.ws = ws;
+    this.#ws = ws;
     let welcomed = false;
     ws.onopen = () => ws.send(handshake);
-    ws.onmessage = (ev) => {
-      const data = new Uint8Array(ev.data as ArrayBuffer);
-      if (!welcomed) {
-        if (data[0] === WELCOME && data.length >= 32) {
-          welcomed = true;
-          this.resumeTries = 0;
-          this.token = data.slice(1, 17);
-          const nonce = new DataView(data.buffer, data.byteOffset).getBigUint64(24, true);
-          this.nonce = nonce.toString();
-        } else if (data[0] === REJECT) {
-          this.end("failed", `rejected (${data[1]})`);
-        }
-        return;
+    ws.onmessage = ({ data }) => {
+      const bytes = new Uint8Array(data as ArrayBuffer);
+      if (welcomed) {
+        this.#bytesReceived += BigInt(bytes.length);
+        this.handlers.onBytes(bytes, this.#nonce!);
+      } else if (bytes[0] === DataFrame.welcome && bytes.length >= WELCOME_MIN_BYTES) {
+        welcomed = true;
+        this.#acceptWelcome(bytes);
+      } else if (bytes[0] === DataFrame.reject) {
+        this.#end("failed", `rejected (${bytes[1]})`);
       }
-      this.received += BigInt(data.length);
-      this.handlers.onBytes(data, this.nonce!);
     };
-    ws.onclose = (ev) => {
-      if (this.ws !== ws) return;
-      this.ws = null;
-      if (this.ended) return;
-      if (ev.code === 4000) return this.end("block_closed", "block closed");
-      if (ev.code === 1000) return this.end("closed", "stream ended");
-      if (ev.code === 1008 || ev.code === 1013 || ev.code === 1011) return this.end("failed", ev.reason || String(ev.code));
-      this.tryResume();
+    ws.onclose = ({ code, reason }) => {
+      if (this.#ws !== ws) return;
+      this.#ws = null;
+      if (this.#ended) return;
+      if (code === CloseCode.blockClosed) this.#end("block_closed", "block closed");
+      else if (code === CloseCode.normal) this.#end("closed", "stream ended");
+      else if (FATAL_CLOSE_CODES.has(code)) this.#end("failed", reason || String(code));
+      else this.#resume();
     };
-    ws.onerror = () => {};
   }
 
-  private tryResume() {
-    if (!this.token || this.resumeTries > 5) return this.end("failed", "connection lost");
-    const delay = Math.min(5000, 300 * 2 ** this.resumeTries++);
-    setTimeout(() => {
-      if (this.ended || this.ws) return;
-      const msg = new Uint8Array(25);
-      msg[0] = RESUME;
-      msg.set(this.token!, 1);
-      new DataView(msg.buffer).setBigUint64(17, this.received, true);
-      this.connect(msg);
-    }, delay);
+  #acceptWelcome(welcome: Uint8Array) {
+    this.#resumeAttempt = 0;
+    this.#resumeToken = welcome.slice(1, 1 + RESUME_TOKEN_BYTES);
+    this.#nonce = new DataView(welcome.buffer, welcome.byteOffset).getBigUint64(WELCOME_NONCE_OFFSET, true).toString();
   }
 
-  // Resume now if the connection dropped, such as after the page wakes up.
+  #resume() {
+    if (!this.#resumeToken || this.#resumeAttempt > MAX_RESUME_ATTEMPTS) return this.#end("failed", "connection lost");
+    const token = this.#resumeToken;
+    setTimeout(
+      () => {
+        if (this.#ended || this.#ws) return;
+        const resume = new Uint8Array(1 + RESUME_TOKEN_BYTES + 8);
+        resume[0] = DataFrame.resume;
+        resume.set(token, 1);
+        new DataView(resume.buffer).setBigUint64(1 + RESUME_TOKEN_BYTES, this.#bytesReceived, true);
+        this.#connect(resume);
+      },
+      backoff(this.#resumeAttempt++, 300, 5000),
+    );
+  }
+
   poke() {
-    if (!this.ws && !this.ended && this.token) {
-      this.resumeTries = 0;
-      this.tryResume();
-    }
+    if (this.#ws || this.#ended || !this.#resumeToken) return;
+    this.#resumeAttempt = 0;
+    this.#resume();
   }
 
-  private end(reason: "closed" | "block_closed" | "failed", detail: string) {
-    if (this.ended) return;
-    this.ended = true;
-    try {
-      this.ws?.close(1000);
-    } catch {}
-    this.ws = null;
+  #end(reason: StreamEnd, detail: string) {
+    if (this.#ended) return;
+    this.close();
     this.handlers.onEnd(reason, detail);
   }
 
   close() {
-    this.ended = true;
-    try {
-      this.ws?.close(1000);
-    } catch {}
-    this.ws = null;
+    this.#ended = true;
+    this.#ws?.close(CloseCode.normal);
+    this.#ws = null;
   }
 }

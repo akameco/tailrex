@@ -1,94 +1,108 @@
-// Keeps the list of sessions, their views, and program statuses in sync
-// with the Rex server through the control connection's events.
-
 import type { RexControl, RexEvent } from "./rex";
 
-export type LayoutNode =
-  | { rect: number[]; block_id: string }
-  | { rect: number[]; split: { direction: string; ratio?: number }; children?: LayoutNode[]; before?: LayoutNode; after?: LayoutNode };
-
-export type BlockInfo = {
-  block_id: string;
-  label?: string;
-  creator_name?: string;
-  flavor?: string;
-  owner?: string | null;
+export type LayoutNode = {
+  rect?: number[];
+  block_id?: string;
+  split?: { direction: string; ratio?: number };
+  children?: LayoutNode[];
+  before?: LayoutNode;
+  after?: LayoutNode;
+  first?: LayoutNode;
+  second?: LayoutNode;
 };
+
+export type BlockInfo = { block_id: string; label?: string; creator_name?: string; flavor?: string; owner?: string | null };
 
 export type WindowView = {
   window_id: string;
   label?: string;
   focused_block_id?: string;
-  layers?: { layer_id: string; kind: string; layout?: any; blocks?: BlockInfo[] }[];
+  layers?: { layer_id: string; kind: string; layout?: LayoutNode; blocks?: BlockInfo[] }[];
 };
 
-export type SessionView = {
-  revision: number;
-  session_id: string;
-  label: string;
-  active_window_id?: string;
-  windows: WindowView[];
-};
+export type SessionView = { revision: number; session_id: string; label: string; active_window_id?: string; windows: WindowView[] };
 
 export type ProgramStatus = { status: string; msg?: string; kind?: string; app?: string; progress?: number | null; updatedAt?: string };
 
 export type SessionEntry = { session_id: string; label: string; view: SessionView | null };
 
-export function windowBlocks(w: WindowView): BlockInfo[] {
-  const out: BlockInfo[] = [];
-  for (const layer of w.layers ?? []) for (const b of layer.blocks ?? []) out.push(b);
-  return out;
+export const windowBlocks = (window: WindowView): BlockInfo[] => (window.layers ?? []).flatMap((layer) => layer.blocks ?? []);
+
+function* layoutOrder(node: LayoutNode | undefined): Generator<string> {
+  if (!node) return;
+  if (node.block_id) yield node.block_id;
+  for (const child of [...(node.children ?? []), node.before, node.after, node.first, node.second]) yield* layoutOrder(child);
 }
 
-// Blocks in the order the layout shows them (left to right, top to bottom).
-export function orderedBlocks(w: WindowView): BlockInfo[] {
-  const all = windowBlocks(w);
-  const byId = new Map(all.map((b) => [b.block_id, b]));
-  const order: string[] = [];
-  const walk = (n: any) => {
-    if (!n) return;
-    if (n.block_id) order.push(n.block_id);
-    for (const c of n.children ?? []) walk(c);
-    walk(n.before);
-    walk(n.after);
-    walk(n.first);
-    walk(n.second);
-  };
-  for (const layer of w.layers ?? []) walk(layer.layout);
-  const seen = new Set<string>();
-  const out: BlockInfo[] = [];
-  for (const id of order) {
-    const b = byId.get(id);
-    if (b && !seen.has(id)) {
-      out.push(b);
-      seen.add(id);
-    }
-  }
-  for (const b of all) if (!seen.has(b.block_id)) out.push(b);
-  return out;
+export function orderedBlocks(window: WindowView): BlockInfo[] {
+  const blocks = windowBlocks(window);
+  const byId = new Map(blocks.map((block) => [block.block_id, block]));
+  const laidOut = new Set((window.layers ?? []).flatMap((layer) => [...layoutOrder(layer.layout)]).filter((id) => byId.has(id)));
+  return [...laidOut.values().map((id) => byId.get(id)!), ...blocks.filter((block) => !laidOut.has(block.block_id))];
 }
+
+const STATUS_RANK: Partial<Record<string, number>> = { blocked: 4, error: 3, working: 2, done: 1 };
+const rank = (status: ProgramStatus) => STATUS_RANK[status.status] ?? 0;
+const QUIET_STATES = new Set(["", "idle", "none"]);
+
+type StatusRecord = { state?: string; msg?: string; kind?: string; app?: string; effective_app?: string; progress?: number | null; updated_at?: string };
+
+export function pickStatus(records: StatusRecord[]): ProgramStatus | null {
+  const statuses = records
+    .filter((record) => !QUIET_STATES.has(String(record.state ?? "")))
+    .map((record) => ({
+      status: String(record.state),
+      msg: record.msg,
+      kind: record.kind,
+      app: record.effective_app ?? record.app,
+      progress: record.progress,
+      updatedAt: record.updated_at,
+    }));
+  return worstStatus(statuses);
+}
+
+export const worstStatus = (statuses: (ProgramStatus | null | undefined)[]): ProgramStatus | null =>
+  statuses.reduce<ProgramStatus | null>((worst, status) => (status && (!worst || rank(status) > rank(worst)) ? status : worst), null);
+
+const COALESCE_MS = { list: 60, session: 60, status: 80 } as const;
+
+class Debouncer<Key> {
+  #timers = new Map<Key, ReturnType<typeof setTimeout>>();
+  constructor(private readonly delayMs: number) {}
+  run(key: Key, task: () => void) {
+    clearTimeout(this.#timers.get(key));
+    this.#timers.set(
+      key,
+      setTimeout(() => {
+        this.#timers.delete(key);
+        task();
+      }, this.delayMs),
+    );
+  }
+}
+
+type SessionSummary = { session_id: string; label: string };
 
 export class Store {
   sessions: SessionEntry[] = [];
-  // block_id -> its most urgent program status
   status = new Map<string, ProgramStatus>();
   titles = new Map<string, string>();
-  private listeners = new Set<() => void>();
-  private refreshTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  private listTimer: ReturnType<typeof setTimeout> | null = null;
-  private statusTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  #listeners = new Set<() => void>();
+  #listReload = new Debouncer<"list">(COALESCE_MS.list);
+  #sessionRefresh = new Debouncer<string>(COALESCE_MS.session);
+  #statusLoad = new Debouncer<string>(COALESCE_MS.status);
 
-  constructor(private rex: RexControl) {
-    rex.onEvent((e) => this.onEvent(e));
+  constructor(private readonly rex: RexControl) {
+    rex.onEvent((event) => this.#onEvent(event));
   }
 
-  subscribe(fn: () => void) {
-    this.listeners.add(fn);
-    return () => this.listeners.delete(fn);
+  subscribe(listener: () => void) {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
   }
 
-  private emit() {
-    for (const fn of this.listeners) fn();
+  #emit() {
+    for (const listener of this.#listeners) listener();
   }
 
   session(id: string): SessionEntry | undefined {
@@ -96,164 +110,91 @@ export class Store {
   }
 
   findBlock(blockId: string): { session: SessionEntry; window: WindowView; block: BlockInfo } | null {
-    for (const s of this.sessions) {
-      for (const w of s.view?.windows ?? []) {
-        for (const b of windowBlocks(w)) if (b.block_id === blockId) return { session: s, window: w, block: b };
-      }
-    }
+    for (const session of this.sessions)
+      for (const window of session.view?.windows ?? [])
+        for (const block of windowBlocks(window)) if (block.block_id === blockId) return { session, window, block };
     return null;
   }
 
-  // Read everything again, such as after (re)connecting.
   async load() {
-    const res = await this.rex.call("session.attach_all", { event_scope: "all" });
-    const list: { session_id: string; label: string }[] = res.sessions ?? [];
-    const old = new Map(this.sessions.map((s) => [s.session_id, s]));
-    this.sessions = list.map((s) => ({ ...s, view: old.get(s.session_id)?.view ?? null }));
-    this.emit();
+    const { sessions = [] } = await this.rex.call<{ sessions?: SessionSummary[] }>("session.attach_all", { event_scope: "all" });
+    this.#replaceList(sessions);
     await Promise.all(this.sessions.map((s) => this.refreshSession(s.session_id)));
   }
 
-  private async reloadList() {
-    try {
-      const res = await this.rex.call("session.list");
-      const list: { session_id: string; label: string }[] = res.sessions ?? [];
-      const old = new Map(this.sessions.map((s) => [s.session_id, s]));
-      this.sessions = list.map((s) => ({ ...s, view: old.get(s.session_id)?.view ?? null }));
-      this.emit();
-      for (const s of this.sessions) if (!s.view) this.scheduleRefresh(s.session_id);
-    } catch {}
+  #replaceList(list: SessionSummary[]) {
+    const known = new Map(this.sessions.map((s) => [s.session_id, s.view]));
+    this.sessions = list.map((s) => ({ ...s, view: known.get(s.session_id) ?? null }));
+    this.#emit();
+  }
+
+  async #reloadList() {
+    const { sessions = [] } = await this.rex.call<{ sessions?: SessionSummary[] }>("session.list").catch(() => ({ sessions: undefined }));
+    if (!sessions) return;
+    this.#replaceList(sessions);
+    for (const s of this.sessions) if (!s.view) this.#sessionRefresh.run(s.session_id, () => this.refreshSession(s.session_id));
   }
 
   async refreshSession(id: string) {
     try {
-      const view: SessionView = await this.rex.call("session.view", { session_id: id });
-      const s = this.session(id);
-      if (!s) return;
-      if (s.view && view.revision < s.view.revision) return;
-      s.view = view;
-      s.label = view.label;
-      this.emit();
-      for (const w of view.windows) for (const b of windowBlocks(w)) this.loadStatus(id, b.block_id);
-    } catch (e: any) {
-      if (e?.code === "session_not_found") {
-        this.sessions = this.sessions.filter((s) => s.session_id !== id);
-        this.emit();
-      }
+      const view = await this.rex.call<SessionView>("session.view", { session_id: id });
+      const session = this.session(id);
+      if (!session || (session.view && view.revision < session.view.revision)) return;
+      session.view = view;
+      session.label = view.label;
+      this.#emit();
+      for (const window of view.windows) for (const block of windowBlocks(window)) this.#loadStatusSoon(id, block.block_id);
+    } catch (error) {
+      if ((error as { code?: string } | null)?.code !== "session_not_found") return;
+      this.sessions = this.sessions.filter((s) => s.session_id !== id);
+      this.#emit();
     }
   }
 
-  private scheduleRefresh(id: string) {
-    const t = this.refreshTimers.get(id);
-    if (t) clearTimeout(t);
-    this.refreshTimers.set(
-      id,
-      setTimeout(() => {
-        this.refreshTimers.delete(id);
-        this.refreshSession(id);
-      }, 60),
-    );
+  #loadStatusSoon(sessionId: string, blockId: string) {
+    this.#statusLoad.run(blockId, () => void this.#loadStatus(sessionId, blockId).catch(() => {}));
   }
 
-  private scheduleList() {
-    if (this.listTimer) clearTimeout(this.listTimer);
-    this.listTimer = setTimeout(() => {
-      this.listTimer = null;
-      this.reloadList();
-    }, 60);
+  async #loadStatus(sessionId: string, blockId: string) {
+    const blockMethod = (method: string) => this.rex.call("block.method", { session_id: sessionId, block_id: blockId, method, args: {} });
+    const status = pickStatus((await blockMethod("program_status")).records ?? []);
+    if (status) this.status.set(blockId, status);
+    else this.status.delete(blockId);
+    if (!this.titles.has(blockId)) {
+      const { title } = await blockMethod("title");
+      if (typeof title === "string") this.titles.set(blockId, title);
+    }
+    this.#emit();
   }
 
-  private loadStatus(sessionId: string, blockId: string) {
-    const t = this.statusTimers.get(blockId);
-    if (t) clearTimeout(t);
-    this.statusTimers.set(
-      blockId,
-      setTimeout(async () => {
-        this.statusTimers.delete(blockId);
-        try {
-          const res = await this.rex.call("block.method", {
-            session_id: sessionId,
-            block_id: blockId,
-            method: "program_status",
-            args: {},
-          });
-          const st = pickStatus(res.records ?? []);
-          if (st) this.status.set(blockId, st);
-          else this.status.delete(blockId);
-          if (!this.titles.has(blockId)) {
-            const t = await this.rex.call("block.method", {
-              session_id: sessionId,
-              block_id: blockId,
-              method: "title",
-              args: {},
-            });
-            if (typeof t.title === "string") this.titles.set(blockId, t.title);
-          }
-          this.emit();
-        } catch {}
-      }, 80),
-    );
-  }
-
-  private onEvent(e: RexEvent) {
-    switch (e.type) {
-      case "session_created":
-      case "session_destroyed":
-      case "session_moved":
-        this.scheduleList();
-        return;
-      case "session_event": {
-        const { session_id, event } = e.payload as { session_id: string; event: RexEvent };
-        if (event.type === "block_event") {
-          const p = event.payload ?? {};
-          const name: string = p.name ?? "";
-          if (name.startsWith("program_status")) this.loadStatus(session_id, p.block_id);
-          if (name === "title_changed") {
-            const title = p.payload?.title;
-            if (typeof title === "string") {
-              this.titles.set(p.block_id, title);
-              this.emit();
-            }
-          }
-          return;
-        }
-        if (event.type === "session_label_changed") {
-          const s = this.session(session_id);
-          const label = event.payload?.label;
-          if (s && typeof label === "string") {
-            s.label = label;
-            if (s.view) s.view.label = label;
-            this.emit();
-          }
-        }
-        if (event.type === "block_closed") this.status.delete(event.payload?.block_id);
-        this.scheduleRefresh(session_id);
-        return;
-      }
+  #onEvent({ type, payload }: RexEvent) {
+    if (type === "session_created" || type === "session_destroyed" || type === "session_moved") {
+      this.#listReload.run("list", () => void this.#reloadList());
+    } else if (type === "session_event") {
+      this.#onSessionEvent(payload.session_id, payload.event);
     }
   }
-}
 
-const RANK: Record<string, number> = { blocked: 4, error: 3, working: 2, done: 1 };
+  #onSessionEvent(sessionId: string, event: RexEvent) {
+    if (event.type === "block_event") return this.#onBlockEvent(sessionId, event.payload ?? {});
+    if (event.type === "session_label_changed") this.#relabel(sessionId, event.payload?.label);
+    if (event.type === "block_closed") this.status.delete(event.payload?.block_id);
+    this.#sessionRefresh.run(sessionId, () => this.refreshSession(sessionId));
+  }
 
-export function pickStatus(records: any[]): ProgramStatus | null {
-  let best: ProgramStatus | null = null;
-  for (const r of records) {
-    const status = String(r.state ?? "");
-    if (!status || status === "idle" || status === "none") continue;
-    if (!best || (RANK[status] ?? 0) > (RANK[best.status] ?? 0)) {
-      best = { status, msg: r.msg, kind: r.kind, app: r.effective_app ?? r.app, progress: r.progress, updatedAt: r.updated_at };
+  #onBlockEvent(sessionId: string, { name = "", block_id: blockId, payload }: { name?: string; block_id: string; payload?: { title?: unknown } }) {
+    if (name.startsWith("program_status")) this.#loadStatusSoon(sessionId, blockId);
+    if (name === "title_changed" && typeof payload?.title === "string") {
+      this.titles.set(blockId, payload.title);
+      this.#emit();
     }
   }
-  return best;
-}
 
-// The most urgent status among some blocks.
-export function worstStatus(statuses: (ProgramStatus | undefined)[]): ProgramStatus | null {
-  let best: ProgramStatus | null = null;
-  for (const s of statuses) {
-    if (!s) continue;
-    if (!best || (RANK[s.status] ?? 0) > (RANK[best.status] ?? 0)) best = s;
+  #relabel(sessionId: string, label: unknown) {
+    const session = this.session(sessionId);
+    if (!session || typeof label !== "string") return;
+    session.label = label;
+    if (session.view) session.view.label = label;
+    this.#emit();
   }
-  return best;
 }

@@ -1,0 +1,42 @@
+const PREFIX = "rex-web.";
+
+const read = (name: string) => globalThis.localStorage?.getItem(PREFIX + name) ?? null;
+const write = (name: string, value: string) => localStorage.setItem(PREFIX + name, value);
+
+function flag(name: string, fallback: boolean) {
+  const value = read(name);
+  return value === null ? fallback : value === "1";
+}
+
+const defaultFontSize = () => (matchMedia("(max-width: 700px)").matches ? 12 : 14);
+
+export const FONT_SIZE_RANGE = { min: 8, max: 28 } as const;
+
+export const settings = {
+  fontSize: Number(read("fontSize") ?? defaultFontSize()),
+  fit: flag("fit", true),
+  followFocus: flag("followFocus", true),
+  reflow: flag("reflow", false),
+  yieldToMac: flag("yieldToMac", true),
+};
+
+type Flag = Exclude<keyof typeof settings, "fontSize">;
+const FLAGS: Flag[] = ["fit", "followFocus", "reflow", "yieldToMac"];
+
+export function saveSettings() {
+  write("fontSize", String(settings.fontSize));
+  for (const name of FLAGS) write(name, settings[name] ? "1" : "0");
+}
+
+export function readJson<T>(name: string, isValid: (value: unknown) => value is T): T | null {
+  try {
+    const value: unknown = JSON.parse(read(name) ?? "null");
+    return isValid(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export const writeJson = (name: string, value: unknown) => write(name, JSON.stringify(value));
+
+export const isStringArray = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === "string");

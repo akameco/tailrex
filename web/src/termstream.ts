@@ -1,105 +1,97 @@
-// Feeds one block's data stream into a VtTerminal: the snapshot first,
-// then live output with Rex's own messages split out.
-
-import { ApcFilter, DataStream, type RexMessage } from "./rex";
+import { ApcFilter, DataStream, type RexMessage, type SocketFactory, type StreamEnd } from "./rex";
 import type { VtTerminal } from "./vt";
 
 export type TermStreamEvents = {
   onReady(): void;
   onChange(): void;
-  onMessage(m: RexMessage): void;
-  onEnd(reason: string, detail: string): void;
+  onMessage(message: RexMessage): void;
+  onEnd(reason: StreamEnd, detail: string): void;
 };
 
+const SNAPSHOT_BURST_PAUSE_MS = 25;
+const RETRY_AFTER_GROWTH_BYTES = 65_536;
+
 export class TermStream {
-  private stream: DataStream;
-  private snap: Uint8Array[] = [];
-  private snapLen = 0;
-  private lastTryLen = 0;
-  private tryTimer: ReturnType<typeof setTimeout> | null = null;
-  private filter: ApcFilter | null = null;
-  private nonce = "";
   ready = false;
+  #stream: DataStream;
+  #snapshotChunks: Uint8Array[] = [];
+  #snapshotBytes = 0;
+  #bytesAtLastAttempt = 0;
+  #attemptTimer: ReturnType<typeof setTimeout> | undefined;
+  #filter: ApcFilter | null = null;
+  #nonce = "";
 
   constructor(
     url: string,
-    private vt: VtTerminal,
-    private ev: TermStreamEvents,
-    makeSocket?: (url: string, protocol: string) => WebSocket,
+    private readonly vt: VtTerminal,
+    private readonly events: TermStreamEvents,
+    makeSocket?: SocketFactory,
   ) {
-    this.stream = new DataStream(
-      url,
-      {
-        onBytes: (b, nonce) => this.onBytes(b, nonce),
-        onEnd: (r, d) => ev.onEnd(r, d),
-      },
-      makeSocket,
-    );
+    this.#stream = new DataStream(url, { onBytes: (bytes, nonce) => this.#onBytes(bytes, nonce), onEnd: events.onEnd }, makeSocket);
   }
 
   open(ticket: string) {
-    this.stream.open(ticket);
+    this.#stream.open(ticket);
   }
 
   poke() {
-    this.stream.poke();
+    this.#stream.poke();
   }
 
   close() {
-    this.stream.close();
-    if (this.tryTimer) clearTimeout(this.tryTimer);
+    this.#stream.close();
+    clearTimeout(this.#attemptTimer);
   }
 
-  private onBytes(b: Uint8Array, nonce: string) {
-    this.nonce = nonce;
-    if (this.ready) {
-      this.feed(b);
-      return;
-    }
-    this.snap.push(b);
-    this.snapLen += b.length;
-    // Snapshots arrive in a burst. Try to decode when the burst pauses, or
-    // when the buffer has grown a lot since the last failed try.
-    if (this.tryTimer) clearTimeout(this.tryTimer);
-    if (this.snapLen >= this.lastTryLen * 2 + 65536) this.tryRestore();
-    else this.tryTimer = setTimeout(() => this.tryRestore(), 25);
+  #onBytes(bytes: Uint8Array, nonce: string) {
+    this.#nonce = nonce;
+    if (this.ready) return this.#feed(bytes);
+    this.#snapshotChunks.push(bytes);
+    this.#snapshotBytes += bytes.length;
+    clearTimeout(this.#attemptTimer);
+    if (this.#snapshotBytes >= this.#bytesAtLastAttempt * 2 + RETRY_AFTER_GROWTH_BYTES) this.#attemptRestore();
+    else this.#attemptTimer = setTimeout(() => this.#attemptRestore(), SNAPSHOT_BURST_PAUSE_MS);
   }
 
-  private tryRestore() {
-    this.tryTimer = null;
+  #attemptRestore() {
     if (this.ready) return;
-    const all = new Uint8Array(this.snapLen);
-    let o = 0;
-    for (const c of this.snap) {
-      all.set(c, o);
-      o += c.length;
-    }
-    this.snap = [all];
-    this.lastTryLen = this.snapLen;
-    const used = this.vt.restore(all);
-    if (used === null) return; // incomplete: wait for more
+    const buffered = concat(this.#snapshotChunks, this.#snapshotBytes);
+    this.#snapshotChunks = [buffered];
+    this.#bytesAtLastAttempt = this.#snapshotBytes;
+    const snapshotLength = this.vt.restore(buffered);
+    if (snapshotLength === null) return;
     this.ready = true;
-    this.snap = [];
-    this.filter = new ApcFilter(
-      this.nonce,
-      (out) => this.vt.write(out),
-      (m) => this.onRexMessage(m),
+    this.#snapshotChunks = [];
+    this.#filter = new ApcFilter(
+      this.#nonce,
+      (output) => this.vt.write(output),
+      (message) => this.#onRexMessage(message),
     );
-    this.ev.onReady();
-    this.feed(all.subarray(used));
+    this.events.onReady();
+    this.#feed(buffered.subarray(snapshotLength));
   }
 
-  private onRexMessage(m: RexMessage) {
-    if (m.type === "resize") {
-      const r = m as { cols: number; rows: number; cell_width_px?: number; cell_height_px?: number };
-      this.vt.resize(r.cols, r.rows, r.cell_width_px ?? 0, r.cell_height_px ?? 0);
+  #onRexMessage(message: RexMessage) {
+    if (message.type === "resize") {
+      const { cols, rows, cell_width_px = 0, cell_height_px = 0 } = message as Extract<RexMessage, { type: "resize" }>;
+      this.vt.resize(cols, rows, cell_width_px, cell_height_px);
     }
-    this.ev.onMessage(m);
+    this.events.onMessage(message);
   }
 
-  private feed(b: Uint8Array) {
-    if (b.length === 0 || !this.filter) return;
-    this.filter.push(b);
-    this.ev.onChange();
+  #feed(bytes: Uint8Array) {
+    if (!bytes.length || !this.#filter) return;
+    this.#filter.push(bytes);
+    this.events.onChange();
   }
+}
+
+function concat(chunks: Uint8Array[], totalBytes: number) {
+  const joined = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    joined.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return joined;
 }

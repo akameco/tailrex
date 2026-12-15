@@ -1,28 +1,22 @@
-// Turns keyboard, IME, and the on-screen key bar into Rex input.
-//
-// Text goes to the terminal as typed text (the terminal's write method).
-// Keys that type nothing, or that carry Ctrl/Alt, go through client.key, so
-// the server encodes them for the terminal's current modes.
-
-export type KeySpec = {
-  key: string; // Rex physical key name, e.g. key_c, arrow_up
-  mods: string; // e.g. "ctrl", "shift+alt"
-  text: string;
-  unshifted_codepoint: number;
-};
+export type KeySpec = { key: string; mods: string; text: string; unshifted_codepoint: number };
 
 export type InputSink = {
-  text(s: string): void;
-  key(k: KeySpec): void;
-  paste(s: string): void;
+  text(text: string): void;
+  key(key: KeySpec): void;
+  paste(text: string): void;
 };
 
-export function codeToKey(code: string): string {
-  if (!code) return "unidentified";
-  return code.replace(/([a-z])([A-Z0-9])/g, "$1_$2").toLowerCase();
-}
+export type Mods = { ctrl: boolean; alt: boolean; shift: boolean };
+type ModifierState = Pick<KeyboardEvent, "shiftKey" | "ctrlKey" | "altKey" | "metaKey">;
 
-const CHAR_KEYS: Record<string, string> = {
+const NO_MODS: Mods = { ctrl: false, alt: false, shift: false };
+const MOD_ORDER = ["shift", "ctrl", "alt", "super"] as const;
+const IME_PROCESS_KEY_CODE = 229;
+const SENTINEL = " ";
+
+export const codeToKey = (code: string) => (code ? code.replace(/([a-z])([A-Z0-9])/g, "$1_$2").toLowerCase() : "unidentified");
+
+const PUNCTUATION_KEYS: Record<string, string> = {
   "`": "backquote",
   "\\": "backslash",
   "[": "bracket_left",
@@ -37,57 +31,14 @@ const CHAR_KEYS: Record<string, string> = {
   " ": "space",
 };
 
-// The physical key that types a character on a US layout, for chords such
-// as Ctrl+C made with the on-screen Ctrl and the soft keyboard.
-export function charToKey(ch: string): string | null {
-  const c = ch.toLowerCase();
-  if (c >= "a" && c <= "z" && c.length === 1) return `key_${c}`;
-  if (c >= "0" && c <= "9" && c.length === 1) return `digit_${c}`;
-  return CHAR_KEYS[c] ?? null;
+export function charToKey(char: string): string | null {
+  const lower = char.toLowerCase();
+  if (/^[a-z]$/.test(lower)) return `key_${lower}`;
+  if (/^[0-9]$/.test(lower)) return `digit_${lower}`;
+  return PUNCTUATION_KEYS[lower] ?? null;
 }
 
-function modsOf(e: { shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean }, extra: Mods): string {
-  const m: string[] = [];
-  if (e.shiftKey || extra.shift) m.push("shift");
-  if (e.ctrlKey || extra.ctrl) m.push("ctrl");
-  if (e.altKey || extra.alt) m.push("alt");
-  if (e.metaKey) m.push("super");
-  return m.join("+");
-}
-
-type Mods = { ctrl: boolean; alt: boolean; shift: boolean };
-
-// Keys that never type text on their own.
-const NON_TEXT = new Set([
-  "Enter",
-  "Backspace",
-  "Tab",
-  "Escape",
-  "ArrowUp",
-  "ArrowDown",
-  "ArrowLeft",
-  "ArrowRight",
-  "Home",
-  "End",
-  "PageUp",
-  "PageDown",
-  "Insert",
-  "Delete",
-  "F1",
-  "F2",
-  "F3",
-  "F4",
-  "F5",
-  "F6",
-  "F7",
-  "F8",
-  "F9",
-  "F10",
-  "F11",
-  "F12",
-]);
-
-const KEY_TO_CODE: Record<string, string> = {
+const NAMED_KEYS: Record<string, string> = {
   Enter: "enter",
   Backspace: "backspace",
   Tab: "tab",
@@ -103,176 +54,143 @@ const KEY_TO_CODE: Record<string, string> = {
   Insert: "insert",
   Delete: "delete",
 };
+const FUNCTION_KEY = /^F([1-9]|1[0-2])$/;
+const typesNothing = (key: string) => key in NAMED_KEYS || FUNCTION_KEY.test(key);
+
+function modsText(held: ModifierState, sticky: Mods) {
+  const on = { shift: held.shiftKey || sticky.shift, ctrl: held.ctrlKey || sticky.ctrl, alt: held.altKey || sticky.alt, super: held.metaKey };
+  return MOD_ORDER.filter((mod) => on[mod]).join("+");
+}
+
+const isBrowserPaste = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "v";
+const isBrowserCopy = (e: KeyboardEvent) => e.metaKey && e.key.toLowerCase() === "c";
+
+const KEY_FOR_INPUT_TYPE: Record<string, [key: string, mods?: string, char?: string]> = {
+  insertLineBreak: ["enter"],
+  insertParagraph: ["enter"],
+  deleteContentBackward: ["backspace"],
+  deleteContentForward: ["delete"],
+  deleteWordBackward: ["key_w", "ctrl", "w"],
+};
 
 export class InputController {
-  // One-shot modifiers from the key bar. Tap once for the next key, twice to lock.
-  sticky: Mods = { ctrl: false, alt: false, shift: false };
-  locked: Mods = { ctrl: false, alt: false, shift: false };
-  private composing = false;
+  sticky: Mods = { ...NO_MODS };
+  locked: Mods = { ...NO_MODS };
   onModsChange: () => void = () => {};
   onComposition: (text: string | null) => void = () => {};
+  #composing = false;
 
   constructor(
-    private ta: HTMLTextAreaElement,
-    private sink: InputSink,
+    private readonly field: HTMLTextAreaElement,
+    private readonly sink: InputSink,
   ) {
-    ta.addEventListener("keydown", (e) => this.onKeyDown(e));
-    ta.addEventListener("beforeinput", (e) => this.onBeforeInput(e as InputEvent));
-    ta.addEventListener("input", () => this.onInput());
-    ta.addEventListener("compositionstart", () => {
-      this.composing = true;
+    field.addEventListener("keydown", (e) => this.#onKeyDown(e));
+    field.addEventListener("beforeinput", (e) => this.#onBeforeInput(e));
+    field.addEventListener("input", () => this.#onInputWithoutBeforeInput());
+    field.addEventListener("compositionstart", () => {
+      this.#composing = true;
       this.onComposition("");
     });
-    ta.addEventListener("compositionupdate", (e) => this.onComposition((e as CompositionEvent).data ?? ""));
-    ta.addEventListener("compositionend", (e) => {
-      this.composing = false;
+    field.addEventListener("compositionupdate", (e) => this.onComposition(e.data ?? ""));
+    field.addEventListener("compositionend", (e) => {
+      this.#composing = false;
       this.onComposition(null);
-      const data = (e as CompositionEvent).data ?? "";
-      if (data) this.typeText(data);
-      this.reset();
+      if (e.data) this.typeText(e.data);
+      this.#keepSentinel();
     });
-    ta.addEventListener("paste", (e) => {
+    field.addEventListener("paste", (e) => {
       const text = e.clipboardData?.getData("text/plain");
-      if (text) {
-        e.preventDefault();
-        this.sink.paste(text);
-      }
+      if (!text) return;
+      e.preventDefault();
+      this.sink.paste(text);
     });
   }
 
-  private reset() {
-    // Leave a character in the textarea so that Backspace on an empty field
-    // still produces events on Android keyboards.
-    this.ta.value = " ";
-    this.ta.setSelectionRange(1, 1);
+  #keepSentinel() {
+    this.field.value = SENTINEL;
+    this.field.setSelectionRange(1, 1);
   }
 
-  // Show the soft keyboard. After Android's back button hides the keyboard,
-  // the textarea keeps focus and focus() alone does nothing, so blur first.
   focus() {
-    if (document.activeElement === this.ta) this.ta.blur();
-    this.reset();
-    this.ta.focus({ preventScroll: true });
+    if (document.activeElement === this.field) this.field.blur();
+    this.#keepSentinel();
+    this.field.focus({ preventScroll: true });
   }
 
   get mods(): Mods {
-    return {
-      ctrl: this.sticky.ctrl || this.locked.ctrl,
-      alt: this.sticky.alt || this.locked.alt,
-      shift: this.sticky.shift || this.locked.shift,
-    };
+    return { ctrl: this.sticky.ctrl || this.locked.ctrl, alt: this.sticky.alt || this.locked.alt, shift: this.sticky.shift || this.locked.shift };
   }
 
-  toggleMod(m: keyof Mods) {
-    if (this.locked[m]) {
-      this.locked[m] = false;
-      this.sticky[m] = false;
-    } else if (this.sticky[m]) {
-      this.locked[m] = true;
-      this.sticky[m] = false;
-    } else {
-      this.sticky[m] = true;
-    }
+  toggleMod(mod: keyof Mods) {
+    if (this.locked[mod]) [this.locked[mod], this.sticky[mod]] = [false, false];
+    else if (this.sticky[mod]) [this.locked[mod], this.sticky[mod]] = [true, false];
+    else this.sticky[mod] = true;
     this.onModsChange();
   }
 
-  private consumeSticky() {
-    if (this.sticky.ctrl || this.sticky.alt || this.sticky.shift) {
-      this.sticky = { ctrl: false, alt: false, shift: false };
-      this.onModsChange();
-    }
+  #releaseSticky() {
+    if (!Object.values(this.sticky).some(Boolean)) return;
+    this.sticky = { ...NO_MODS };
+    this.onModsChange();
   }
 
-  private onKeyDown(e: KeyboardEvent) {
-    if (e.isComposing || e.keyCode === 229 || this.composing) return;
-    const extra = this.mods;
-    // Let the browser handle Cmd/Ctrl+V so the paste event fires.
-    if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "v") return;
-    if (e.metaKey && e.key.toLowerCase() === "c") return;
-    const chord = e.ctrlKey || e.altKey || e.metaKey || extra.ctrl || extra.alt;
-    if (NON_TEXT.has(e.key) || (chord && e.key.length === 1)) {
-      e.preventDefault();
-      const key = KEY_TO_CODE[e.key] ?? (e.code ? codeToKey(e.code) : (charToKey(e.key) ?? "unidentified"));
-      const lower = e.key.length === 1 ? e.key.toLowerCase() : "";
-      this.sink.key({
-        key,
-        mods: modsOf(e, extra),
-        text: "",
-        unshifted_codepoint: lower ? lower.codePointAt(0)! : 0,
-      });
-      this.consumeSticky();
-      this.reset();
-    }
-  }
+  #onKeyDown(e: KeyboardEvent) {
+    if (e.isComposing || e.keyCode === IME_PROCESS_KEY_CODE || this.#composing) return;
+    if (isBrowserPaste(e) || isBrowserCopy(e)) return;
+    const sticky = this.mods;
+    const isChord = e.ctrlKey || e.altKey || e.metaKey || sticky.ctrl || sticky.alt;
+    const isSingleChar = e.key.length === 1;
+    if (!typesNothing(e.key) && !(isChord && isSingleChar)) return;
 
-  private onBeforeInput(e: InputEvent) {
-    if (this.composing || e.isComposing) return;
-    switch (e.inputType) {
-      case "insertText":
-      case "insertReplacementText":
-        if (e.data) {
-          e.preventDefault();
-          this.typeText(e.data);
-        }
-        return;
-      case "insertLineBreak":
-      case "insertParagraph":
-        e.preventDefault();
-        this.pressKey("enter");
-        return;
-      case "deleteContentBackward":
-        e.preventDefault();
-        this.pressKey("backspace");
-        return;
-      case "deleteContentForward":
-        e.preventDefault();
-        this.pressKey("delete");
-        return;
-      case "deleteWordBackward":
-        e.preventDefault();
-        this.pressKey("key_w", "ctrl", "w");
-        return;
-    }
-  }
-
-  // Some Android keyboards skip beforeinput; catch what they left behind.
-  private onInput() {
-    if (this.composing) return;
-    const v = this.ta.value;
-    if (v.length > 1 && v.startsWith(" ")) this.typeText(v.slice(1));
-    else if (v.length === 0) this.pressKey("backspace");
-    this.reset();
-  }
-
-  typeText(s: string) {
-    const m = this.mods;
-    if ((m.ctrl || m.alt) && [...s].length === 1) {
-      const key = charToKey(s);
-      if (key) {
-        const lower = s.toLowerCase();
-        this.sink.key({ key, mods: modsOf({ shiftKey: false, ctrlKey: false, altKey: false, metaKey: false }, m), text: "", unshifted_codepoint: lower.codePointAt(0)! });
-        this.consumeSticky();
-        return;
-      }
-    }
-    this.sink.text(m.shift ? s.toUpperCase() : s);
-    this.consumeSticky();
-  }
-
-  // A key from the key bar or a gesture.
-  pressKey(key: string, mods = "", ch = "") {
-    const m = this.mods;
-    const all = new Set(mods ? mods.split("+") : []);
-    if (m.shift) all.add("shift");
-    if (m.ctrl) all.add("ctrl");
-    if (m.alt) all.add("alt");
-    const order = ["shift", "ctrl", "alt", "super"];
+    e.preventDefault();
     this.sink.key({
-      key,
-      mods: order.filter((o) => all.has(o)).join("+"),
+      key: NAMED_KEYS[e.key] ?? (e.code ? codeToKey(e.code) : (charToKey(e.key) ?? "unidentified")),
+      mods: modsText(e, sticky),
       text: "",
-      unshifted_codepoint: ch ? ch.codePointAt(0)! : 0,
+      unshifted_codepoint: isSingleChar ? e.key.toLowerCase().codePointAt(0)! : 0,
     });
-    this.consumeSticky();
+    this.#releaseSticky();
+    this.#keepSentinel();
+  }
+
+  #onBeforeInput(e: InputEvent) {
+    if (this.#composing || e.isComposing) return;
+    if (e.inputType === "insertText" || e.inputType === "insertReplacementText") {
+      if (!e.data) return;
+      e.preventDefault();
+      return this.typeText(e.data);
+    }
+    const key = KEY_FOR_INPUT_TYPE[e.inputType];
+    if (!key) return;
+    e.preventDefault();
+    this.pressKey(...key);
+  }
+
+  #onInputWithoutBeforeInput() {
+    if (this.#composing) return;
+    const value = this.field.value;
+    if (value.length > 1 && value.startsWith(SENTINEL)) this.typeText(value.slice(1));
+    else if (!value) this.pressKey("backspace");
+    this.#keepSentinel();
+  }
+
+  typeText(text: string) {
+    const sticky = this.mods;
+    const chordKey = (sticky.ctrl || sticky.alt) && [...text].length === 1 ? charToKey(text) : null;
+    if (chordKey) {
+      const released: ModifierState = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
+      this.sink.key({ key: chordKey, mods: modsText(released, sticky), text: "", unshifted_codepoint: text.toLowerCase().codePointAt(0)! });
+    } else {
+      this.sink.text(sticky.shift ? text.toUpperCase() : text);
+    }
+    this.#releaseSticky();
+  }
+
+  pressKey(key: string, mods = "", char = "") {
+    const sticky = this.mods;
+    const all = new Set(mods ? mods.split("+") : []);
+    for (const mod of ["shift", "ctrl", "alt"] as const) if (sticky[mod]) all.add(mod);
+    this.sink.key({ key, mods: MOD_ORDER.filter((mod) => all.has(mod)).join("+"), text: "", unshifted_codepoint: char ? char.codePointAt(0)! : 0 });
+    this.#releaseSticky();
   }
 }

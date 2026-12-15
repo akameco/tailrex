@@ -38,7 +38,7 @@
       <div id="scrim"></div>
       <main id="main">
         <header id="topbar">
-          <button id="menu-btn" class="icon-btn" aria-label="サイドバー" data-en-label="Sidebar">☰</button>
+          <button id="menu-btn" class="icon-btn" commandfor="app" command="--toggle-sidebar" aria-label="サイドバー" data-en-label="Sidebar">☰</button>
           <div id="title">Rex</div>
           <button id="reflow-btn" class="icon-btn" aria-label="読みやすい表示" aria-pressed="false" title="読みやすい表示（この画面の幅で折り返す）" data-en-label="Readable view (wrap to this screen)">↩︎</button>
           <button id="pane-menu" class="icon-btn" aria-label="ペインのメニュー" data-en-label="Pane menu">⋯</button>
@@ -61,24 +61,24 @@
         <textarea id="ime" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="ターミナルへの入力" data-en-label="Terminal input"></textarea>
       </main>
     </div>
-    <div id="menu" hidden></div>
-    <div id="textview" hidden>
+    <div id="menu" role="menu" popover></div>
+    <dialog id="textview" closedby="closerequest" aria-label="テキスト" data-en-label="Text">
       <div class="textview-bar">
         <input id="textview-search" class="field" type="search" placeholder="検索" data-en-placeholder="Search" enterkeyhint="search" autocomplete="off" />
         <span id="textview-count"></span>
         <button id="textview-prev" class="btn" aria-label="前（古い方）" data-en-label="Previous (older)">↑</button>
         <button id="textview-next" class="btn" aria-label="次（新しい方）" data-en-label="Next (newer)">↓</button>
         <button id="textview-copy" class="btn btn-primary" data-en="Copy">コピー</button>
-        <button id="textview-close" class="btn" data-en="Close">閉じる</button>
+        <button id="textview-close" class="btn" commandfor="textview" command="close" data-en="Close">閉じる</button>
       </div>
       <pre id="textview-body"></pre>
-    </div>
-    <div id="dialog" hidden></div>
-    <div id="toast" hidden></div>
-    <div id="update-bar" role="status" hidden>
+    </dialog>
+    <dialog id="dialog" closedby="any"></dialog>
+    <div id="toast" role="status" popover="manual"></div>
+    <div id="update-bar" role="status" popover="manual">
       <span data-en="A new version is ready">新しい版があります</span>
       <button id="update-reload" class="btn btn-primary" data-en="Update">更新</button>
-      <button id="update-later" class="btn" aria-label="あとで" data-en-label="Later">✕</button>
+      <button id="update-later" class="btn" commandfor="update-bar" command="hide-popover" aria-label="あとで" data-en-label="Later">✕</button>
     </div>
     <script type="module" src="./app.js"></script>
   </body>

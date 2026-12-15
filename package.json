@@ -11,7 +11,7 @@
     "build": "bun run build:vt && bun run build:web",
     "start": "bun server/server.ts",
     "dev": "bun run build && bun server/server.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p web/sw",
     "test": "bun test"
   },
   "devDependencies": {

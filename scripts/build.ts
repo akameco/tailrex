@@ -7,7 +7,7 @@ const dist = join(root, "dist");
 const wasm = join(root, "vt/zig-out/bin/rexvt.wasm");
 const iconWorkDir = join(root, ".rex-web/icon");
 
-const STATIC_FILES = ["index.html", "style.css", "manifest.webmanifest", "icon.svg", "icon-maskable.svg", "sw.js"];
+const STATIC_FILES = ["index.html", "style.css", "manifest.webmanifest", "icon.svg", "icon-maskable.svg"];
 const VERSIONED_FILES = ["index.html", "app.js", "style.css", "sw.js", "rexvt.wasm", "manifest.webmanifest"];
 const PWA_ICONS = ["icon", "icon-maskable"];
 const LARGE_ICON_PX = 512;
@@ -22,11 +22,11 @@ async function isOutdated(output: string, source: string) {
   return outputStat.mtimeMs < sourceStat.mtimeMs;
 }
 
-async function bundleApp() {
+async function bundle(entrypoint: string, output: string) {
   const result = await Bun.build({
-    entrypoints: [join(root, "web/src/main.ts")],
+    entrypoints: [join(root, entrypoint)],
     outdir: dist,
-    naming: "app.js",
+    naming: output,
     target: "browser",
     minify: true,
     sourcemap: "linked",
@@ -67,7 +67,8 @@ if (!(await exists(wasm))) {
 
 await rm(dist, { recursive: true, force: true });
 await mkdir(dist, { recursive: true });
-await bundleApp();
+await bundle("web/src/main.ts", "app.js");
+await bundle("web/sw/sw.ts", "sw.js");
 await Promise.all(STATIC_FILES.map((file) => cp(join(root, "web", file), join(dist, file))));
 await cp(wasm, join(dist, "rexvt.wasm"));
 for (const name of PWA_ICONS) await shipPwaIcon(name);
