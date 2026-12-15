@@ -67,6 +67,8 @@ async function showTerminal() {
   app.view = null;
   const box = $("#term-box");
   const target = app.current;
+  app.terminalStatus = "ready";
+  renderStatus();
   if (!target) return box.replaceChildren(h("div", { className: "empty" }, t("セッションを選んでください", "Choose a session")));
   const module = await vtModule;
   if (app.current !== target) return;
