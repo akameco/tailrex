@@ -58,6 +58,8 @@ export class TerminalView {
       this.renderer.invalidate();
       this.schedule();
       this.scheduleFit();
+      // Keep a zoomed view inside the box after rotating the phone.
+      if (this.zoom > 1) setTimeout(() => this.panBy(0, 0), 50);
     });
     this.ro.observe(o.container);
     this.open();

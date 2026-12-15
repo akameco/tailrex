@@ -192,6 +192,7 @@ async function showTerminal() {
     onExit: () => {},
   });
   view.setReflow(settings.reflow);
+  if (macInUse) view.pauseFit();
   view.focused = document.activeElement === ime;
 }
 
@@ -751,15 +752,24 @@ async function receiveShare() {
     if (!res) continue;
     if (new URL(req.url).pathname.endsWith("/text")) text = await res.text();
     else files.push(new File([await res.blob()], decodeURIComponent(res.headers.get("x-file-name") ?? "file"), { type: res.headers.get("content-type") ?? "" }));
-    await cache.delete(req);
   }
+  if (!files.length && !text) return;
   if (!current) return toast(t("共有を受け取るペインがありません", "No pane to send it to"));
   const where = blockName(current.blockId);
-  const what = files.length ? t(`${files.length} 個のファイル`, files.length > 1 ? `${files.length} files` : "the file") : t("テキスト", "the text");
-  const ok = await dialog({ title: t("共有を受け取る", "Shared with rex-web"), message: t(`${what}を「${where}」に送りますか？`, `Send ${what} to “${where}”?`), ok: t("送る", "Send") });
+  // Show what will be sent: text goes into the terminal as typed input.
+  const preview = [
+    ...files.map((f) => `📎 ${f.name}`),
+    ...(text ? [text.length > 300 ? `${text.slice(0, 300)}…` : text] : []),
+  ].join("\n");
+  const ok = await dialog({
+    title: t(`「${where}」に送りますか？`, `Send to “${where}”?`),
+    message: preview,
+    ok: t("送る", "Send"),
+  });
+  for (const req of keys) await cache.delete(req);
   if (ok === null) return;
   if (files.length) await uploadFiles(files);
-  else if (text) sink.paste(text);
+  if (text) sink.paste(text);
 }
 
 // ---------------------------------------------------------------------------
@@ -814,8 +824,10 @@ function openSnippets() {
 // phone) the pane goes back to the Mac's size, until the phone is used again.
 
 let phoneUsedAt = Date.now();
+let macInUse = false;
 function phoneUsed() {
   phoneUsedAt = Date.now();
+  macInUse = false;
   if (view?.resumeFit()) toast(t("この画面の大きさに戻しました", "Fitted to this screen again"));
 }
 for (const ev of ["pointerdown", "keydown"] as const) document.addEventListener(ev, phoneUsed, { capture: true, passive: true });
@@ -826,7 +838,9 @@ async function checkMac() {
     const { idle } = await fetch("./api/mac-idle", { cache: "no-store" }).then((r) => r.json());
     if (typeof idle !== "number") return;
     const macUsedAt = Date.now() - idle * 1000;
-    if (macUsedAt > phoneUsedAt + 1500 && view?.pauseFit()) toast(t("Mac が使われているので、Mac の大きさに戻しました。触ると戻ります", "The Mac is in use, so the pane is back to its size. Touch to fit again"));
+    if (macUsedAt <= phoneUsedAt + 1500) return;
+    macInUse = true;
+    if (view?.pauseFit()) toast(t("Mac が使われているので、Mac の大きさに戻しました。触ると戻ります", "The Mac is in use, so the pane is back to its size. Touch to fit again"));
   } catch {}
 }
 setInterval(checkMac, 2500);
@@ -946,6 +960,7 @@ async function terminalText(c: Current): Promise<{ text: string; cut: boolean }>
   if (!first.id) return { text: String(first.content ?? ""), cut: false };
   const total = Number(first.total ?? 0);
   let offset = Math.max(0, total - LIMIT);
+  const start = offset;
   const cut = offset > 0;
   let text = offset === 0 ? String(first.content ?? "") : "";
   if (offset === 0) offset = new TextEncoder().encode(text).length;
@@ -953,7 +968,8 @@ async function terminalText(c: Current): Promise<{ text: string; cut: boolean }>
     const part = await rex.call("block.method", { ...base, method: "blob_read", args: { id: first.id, offset, max_bytes: 960_000 } });
     const data = String(part.data ?? "");
     text += data;
-    offset += new TextEncoder().encode(data).length;
+    const lead = offset === start ? (data.match(/^\uFFFD{1,3}/)?.[0].length ?? 0) : 0;
+    offset += new TextEncoder().encode(data).length - lead * 2;
     if (part.eof || !data) break;
   }
   // Starting partway, the first line is a fragment.
@@ -997,16 +1013,18 @@ function searchTextView(query: string) {
     $("#textview-count").textContent = "";
     return;
   }
-  const lower = textViewText.toLowerCase();
-  const q = query.toLowerCase();
+  // Match on the original text: lowercasing can change lengths (İ → i̇).
+  const re = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu");
   const parts: Node[] = [];
   let at = 0;
-  for (let i = lower.indexOf(q); i >= 0 && marks.length < 5000; i = lower.indexOf(q, i + q.length)) {
+  for (const match of textViewText.matchAll(re)) {
+    if (marks.length >= 5000) break;
+    const i = match.index!;
     parts.push(document.createTextNode(textViewText.slice(at, i)));
-    const m = h("mark", {}, textViewText.slice(i, i + q.length));
+    const m = h("mark", {}, match[0]);
     marks.push(m);
     parts.push(m);
-    at = i + q.length;
+    at = i + match[0].length;
   }
   parts.push(document.createTextNode(textViewText.slice(at)));
   pre.replaceChildren(...parts);
@@ -1128,9 +1146,9 @@ box.addEventListener("contextmenu", (e) => e.preventDefault());
 
 // Two fingers pinch to zoom and move the zoomed view.
 const touches = new Map<number, { x: number; y: number }>();
-let pinch: { d0: number } | null = null;
+let pinch: { d0: number; ids: [number, number] } | null = null;
 function touchPair() {
-  const [a, b] = [...touches.values()];
+  const [a, b] = pinch ? pinch.ids.map((id) => touches.get(id)) : [...touches.values()];
   if (!a || !b) return null;
   return { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
 }
@@ -1146,7 +1164,8 @@ box.addEventListener("pointerdown", (e) => {
       if (gesture?.timer) clearTimeout(gesture.timer);
       gesture = null;
       const p = touchPair()!;
-      pinch = { d0: Math.max(1, p.d) };
+      const [i0, i1] = [...touches.keys()];
+      pinch = { d0: Math.max(1, p.d), ids: [i0!, i1!] };
       view.pinchStart(p.x, p.y);
       return;
     }
@@ -1217,7 +1236,7 @@ box.addEventListener("pointermove", (e) => {
 
 function endTouch(e: PointerEvent) {
   touches.delete(e.pointerId);
-  if (pinch && touches.size < 2) {
+  if (pinch && !pinch.ids.every((id) => touches.has(id))) {
     pinch = null;
     view?.pinchEnd();
     // The finger still down mustn't turn into a tap or swipe.

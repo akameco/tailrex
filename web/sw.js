@@ -21,6 +21,14 @@ self.addEventListener("fetch", (e) => {
   // Android's share sheet posts here (manifest share_target). Keep what was
   // shared for the app, which asks where to send it.
   if (e.request.method === "POST" && url.origin === location.origin && url.pathname.endsWith("/share")) {
+    // The share sheet sends no Origin, or our own; a form on another site
+    // would be cross-site.
+    const site = e.request.headers.get("sec-fetch-site");
+    const origin = e.request.headers.get("origin");
+    if (site === "cross-site" || site === "same-site" || (origin && origin !== "null" && origin !== location.origin)) {
+      e.respondWith(new Response("forbidden\n", { status: 403 }));
+      return;
+    }
     e.respondWith(
       (async () => {
         const form = await e.request.formData();

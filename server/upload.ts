@@ -4,10 +4,11 @@
 // image from a pasted path.
 
 import { existsSync, mkdirSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { extname, join } from "node:path";
 
-export const uploadDir = process.env.REX_WEB_UPLOAD_DIR ?? join(homedir(), "Downloads", "rex-web");
+export const uploadDir = () => process.env.REX_WEB_UPLOAD_DIR ?? join(homedir(), "Downloads", "rex-web");
 const maxBytes = Number(process.env.REX_WEB_UPLOAD_MAX_MB ?? 100) * 1024 * 1024;
 
 // A file name that is safe to type into a shell unquoted: letters, digits,
@@ -43,11 +44,22 @@ export async function upload(req: Request): Promise<Response> {
   try {
     name = decodeURIComponent(req.headers.get("x-file-name") ?? "file");
   } catch {}
-  mkdirSync(uploadDir, { recursive: true, mode: 0o700 });
-  const path = freePath(uploadDir, safeName(name));
   const bytes = await req.arrayBuffer();
   if (bytes.byteLength > maxBytes) return new Response("too large\n", { status: 413 });
-  await Bun.write(path, bytes);
+  const dir = uploadDir();
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  // "wx" fails if the file exists, so another upload that picked the same
+  // name a moment ago makes this one try the next.
+  let path = "";
+  for (let tries = 0; ; tries++) {
+    path = freePath(dir, safeName(name));
+    try {
+      await writeFile(path, new Uint8Array(bytes), { flag: "wx", mode: 0o600 });
+      break;
+    } catch (err: any) {
+      if (err?.code !== "EEXIST" || tries > 20) throw err;
+    }
+  }
   console.log(`upload: ${path} (${bytes.byteLength} bytes)`);
   return Response.json({ path });
 }

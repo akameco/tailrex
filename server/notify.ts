@@ -217,15 +217,17 @@ export async function startNotifier(opts: {
     const p = prompts.get(token);
     const answer = p?.answers.find((a) => a.action === action);
     if (!p || !answer) return { ok: false, reason: "unknown" };
+    // One answer per prompt, even if both buttons are tapped at once.
+    prompts.delete(token);
     try {
       const res = await rex.call("block.method", { session_id: p.sessionId, block_id: p.blockId, method: "program_status", args: {} });
       const st = pickStatus(res.records ?? []);
       if (st?.status !== "blocked" || st.updatedAt !== p.updatedAt) return { ok: false, reason: "changed" };
       await rex.call("block.method", { session_id: p.sessionId, block_id: p.blockId, method: "write", args: { data: answer.keys } });
-      prompts.delete(token);
       console.log(`answered from a notification: ${action}`);
       return { ok: true };
     } catch (err) {
+      prompts.set(token, p);
       console.error(`act failed: ${err}`);
       return { ok: false, reason: "failed" };
     }

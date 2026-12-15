@@ -552,6 +552,10 @@ button {
 .dialog-card p {
   margin: 0 0 12px;
   color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 40vh;
+  overflow: auto;
 }
 .field {
   width: 100%;

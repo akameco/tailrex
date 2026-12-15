@@ -120,7 +120,12 @@ const server = Bun.serve<WsData>({
       }
       const endpoint = typeof body?.endpoint === "string" ? body.endpoint : "";
       if (!endpoint.startsWith("https://")) return new Response("bad subscription\n", { status: 400 });
-      if (url.pathname === "/api/push/subscribe") await notifier.subscribe(body);
+      if (url.pathname === "/api/push/subscribe") {
+        if (typeof body?.keys?.p256dh !== "string" || !body.keys.p256dh || typeof body?.keys?.auth !== "string" || !body.keys.auth) {
+          return new Response("bad subscription\n", { status: 400 });
+        }
+        await notifier.subscribe(body);
+      }
       else if (url.pathname === "/api/push/unsubscribe") await notifier.unsubscribe(endpoint);
       else if (url.pathname === "/api/push/test") await notifier.test(endpoint);
       else return new Response("not found\n", { status: 404 });

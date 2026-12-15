@@ -1,0 +1,19 @@
+import { expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const dir = mkdtempSync(join(tmpdir(), "rex-web-upload-"));
+process.env.REX_WEB_UPLOAD_DIR = dir;
+const { upload } = await import("../server/upload");
+
+const post = (name: string, body: string) =>
+  upload(new Request("http://x/api/upload", { method: "POST", body, headers: { "x-file-name": encodeURIComponent(name), "content-length": String(body.length) } }));
+
+test("uploads of the same name at once each get their own file", async () => {
+  const bodies = ["one", "two", "three", "four"];
+  const paths = await Promise.all(bodies.map((b) => post("shot.png", b).then((r) => r.json()).then((j) => j.path as string)));
+  expect(new Set(paths).size).toBe(4);
+  expect(readdirSync(dir).sort()).toEqual(["shot-2.png", "shot-3.png", "shot-4.png", "shot.png"]);
+  expect(paths.map((p) => readFileSync(p, "utf8")).sort()).toEqual([...bodies].sort());
+});
