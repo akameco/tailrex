@@ -237,6 +237,7 @@ export class TerminalView {
     if (message.type === "resize") {
       const { cols, rows } = message as { cols: number; rows: number };
       this.#fit.reportedSize = { cols, rows };
+      if ("owner" in message) this.#fit.noteOwner((message.owner as string | null) ?? null, this.#rex.clientId);
       this.#renderer.invalidate();
     }
     if (message.type === "child_exited") this.options.onExit((message as { exit_code: number }).exit_code);

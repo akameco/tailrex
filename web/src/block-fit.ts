@@ -26,8 +26,24 @@ export class BlockFit {
     this.#owned = false;
   }
 
+  // A pane no other client has sized (one the Mac hasn't shown yet) keeps
+  // Rex's initial size, so it's fitted here even with fit off. Once another
+  // client owns it, that client sizes it.
+  #unclaimed = false;
+  noteOwner(owner: string | null, self: string | null) {
+    const unclaimed = owner === null || owner === self;
+    if (this.#unclaimed === unclaimed) return;
+    this.#unclaimed = unclaimed;
+    if (!unclaimed) this.#owned = false;
+    this.schedule();
+  }
+
+  get #active() {
+    return this.enabled || this.#unclaimed;
+  }
+
   schedule() {
-    if (!this.enabled) return;
+    if (!this.#active) return;
     clearTimeout(this.#timer);
     this.#timer = setTimeout(() => void this.#apply(), FIT_DEBOUNCE_MS);
   }
@@ -37,7 +53,7 @@ export class BlockFit {
   }
 
   #shouldApply() {
-    return this.enabled && !this.paused && !this.suspended && !document.hidden;
+    return this.#active && !this.paused && !this.suspended && !document.hidden;
   }
 
   async #apply() {
@@ -48,7 +64,9 @@ export class BlockFit {
     const { rex, sessionId, blockId } = this.block;
     try {
       if (!this.#owned) {
-        await rex.call("session.own_block", { session_id: sessionId, block_ids: [blockId], mode: "take" });
+        // With fit off, never take a pane from another client.
+        const mode = this.enabled ? "take" : "request";
+        await rex.call("session.own_block", { session_id: sessionId, block_ids: [blockId], mode });
         this.#owned = true;
       }
       if (this.reportedSize?.cols === grid.cols && this.reportedSize.rows === grid.rows) return;
