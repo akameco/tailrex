@@ -1,3 +1,4 @@
+import { CAMERA_PICKER_OPTIONS, FILE_PICKER_OPTIONS, PHOTO_PICKER_OPTIONS } from "../core/upload-delivery";
 import { isKeybarExpanded } from "../core/keybar-state";
 import { $, cx, h } from "../dom";
 import { t } from "../i18n";
@@ -6,7 +7,7 @@ import { isStringArray, readJson, writeJson } from "../settings";
 import { imeField, input, pressKey } from "../terminal-input";
 import { pickFiles } from "../uploads";
 import { isTouchScreen, keyboardVisible, onViewportChange } from "./layout";
-import { dialog } from "./overlay";
+import { dialog, toggleMenu } from "./overlay";
 import { openSnippets } from "./snippets";
 
 const LONG_PRESS_MS = 500;
@@ -52,6 +53,15 @@ function toggleSoftKeyboard() {
   else input.focus();
 }
 
+function openAttachMenu() {
+  const anchor = $(".kb-attach");
+  toggleMenu(anchor, [
+    { label: t("写真・画像", "Photos"), run: () => pickFiles(PHOTO_PICKER_OPTIONS) },
+    isTouchScreen() && { label: t("写真を撮る", "Take photo"), run: () => pickFiles(CAMERA_PICKER_OPTIONS) },
+    { label: t("ファイル", "Files"), run: () => pickFiles(FILE_PICKER_OPTIONS) },
+  ]);
+}
+
 const KEYS: Key[] = [
   { kind: "action", label: t("キーボード", "Keyboard"), run: toggleSoftKeyboard, area: "kb-keyboard", icon: "keyboard" },
   { kind: "key", label: "Esc", key: "escape", area: "kb-esc" },
@@ -66,7 +76,7 @@ const KEYS: Key[] = [
   { kind: "key", label: t("上", "Up"), key: "arrow_up", area: "kb-up", icon: "up" },
   { kind: "key", label: t("下", "Down"), key: "arrow_down", area: "kb-down", icon: "down" },
   { kind: "key", label: t("右", "Right"), key: "arrow_right", area: "kb-right", icon: "right", imeOnly: true },
-  { kind: "action", label: t("ファイルを送る", "Attach a file"), run: pickFiles, area: "kb-attach", icon: "attach", imeOnly: true },
+  { kind: "action", label: t("写真・ファイルを送る", "Attach photos or files"), run: openAttachMenu, area: "kb-attach", icon: "attach", imeOnly: true },
   { kind: "action", label: t("よく使う入力", "Snippets"), run: openSnippets, area: "kb-snip", icon: "snippets" },
   { kind: "key", label: "Enter", key: "enter", area: "kb-enter", icon: "enter" },
 ];

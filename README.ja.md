@@ -45,7 +45,7 @@
 - Claude Code・vim・tmux などのアプリがコピーしたテキスト（OSC 52）も、この端末のクリップボードに入る。Mac 側で選択したときもスマホに届く。ページが前面にないときは、次にページへ戻って触れたときにコピーされる
 
 **Mac に送る**
-- 添付アイコンか Android の共有メニューから、写真・スクショ・ログを `~/Downloads/rex-web` に送り、そのパスをターミナルに入力する。Claude Code に「このスクショを見て」と頼むときに便利
+- 添付アイコンか Android の共有メニューから、写真・スクショ・ファイルを `/tmp/rex-web` に送り、そのパスをターミナルに入力する。AI CLI ペイン（Claude Code・Codex・Antigravity など）では、ログやテキストは中身をそのまま貼り付け、画像は 1 件ずつパスを貼り付けて取り込ませるため、許可確認なしで渡せる
 - 定型文アイコン: `/clear`、`continue`、`git status` などを Enter 付きでワンタップで送る。追加・削除できる
 - 文字のキー（初期は `/` `-`）は長押しで中身を変えられる。Enter は付けずに入力する。空にすると元に戻る
 
@@ -77,7 +77,7 @@ server/server.ts（127.0.0.1:7298、bun）
    ├─ アプリ（dist/）
    ├─ /api/control, /api/data  →  Rex の Unix ソケットへ WebSocket を中継
    ├─ /api/push/*               →  入力待ちの Web Push
-   └─ /api/upload               →  ~/Downloads/rex-web
+   └─ /api/upload               →  /tmp/rex-web
 ```
 
 ブラウザは各ペインを Rex の Ghostty スナップショットから復元し、そのあとのバイト列を libghostty-vt に流して canvas に描く。プログラムの状態（working / blocked / done）は OSC 7501 で Rex に報告される。Claude Code は自分で報告する。
@@ -100,7 +100,7 @@ rex-web を開ける人は Mac のシェルを使えるので、既定で閉じ�
 | `REX_WEB_HTTPS_PORT` | `7443` | `tailscale serve` のポート（setup だけが使う） |
 | `REX_WEB_ALLOWED_LOGINS` | Mac の Tailscale ログイン | 接続を許すログイン |
 | `REX_WEB_PUSH_MAC_IDLE_SECS` | `60` | Mac がこれより最近使われていたら通知しない |
-| `REX_WEB_UPLOAD_DIR` | `~/Downloads/rex-web` | 送ったファイルの置き場所 |
+| `REX_WEB_UPLOAD_DIR` | `/tmp/rex-web` | 送ったファイルの置き場所 |
 | `REX_WEB_UPLOAD_MAX_MB` | `100` | 送れるファイルの大きさの上限 |
 | `REX_WEB_FRAME_ORIGINS` | なし | iframe に埋め込み、`postMessage` で文字とファイルを送ってよい Origin（カンマ区切り）。サイドパネルの拡張なら `chrome-extension://<ID>` |
 

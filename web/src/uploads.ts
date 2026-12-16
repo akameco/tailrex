@@ -1,10 +1,17 @@
 import { app, errorText, rex } from "./app";
 import { FILE_NAME_HEADER, SHARE_CACHE, isSharedText } from "./core/share";
-import { pastedPaths } from "./core/shell";
+import {
+  buildDeliverySteps,
+  isAiTuiTool,
+  isImageFile,
+  readInlineText,
+  type FilePickerOptions,
+  type PreparedUpload,
+} from "./core/upload-delivery";
 import { t } from "./i18n";
 import { sink } from "./terminal-input";
 import { dialog, toast } from "./ui/overlay";
-import { blockName } from "./ui/status";
+import { blockName, blockTool } from "./ui/status";
 
 const PREVIEW_CHARS = 300;
 const WAIT_FOR_PANE_MS = 15_000;
@@ -25,24 +32,79 @@ export async function upload(file: File): Promise<string> {
 const sendingMessage = (file: File, index: number, count: number) =>
   count > 1 ? t(`送信中 ${index + 1}/${count}: ${file.name}`, `Sending ${index + 1}/${count}: ${file.name}`) : t(`送信中: ${file.name}`, `Sending ${file.name}`);
 
+function uploadResultMessage(total: number, inlineCount: number): string {
+  if (inlineCount === total) {
+    return total > 1 ? t(`${total} 個のファイルの中身を貼り付けました`, `Pasted ${total} files`) : t("ファイルの中身を貼り付けました", "Pasted the file contents");
+  }
+  if (inlineCount === 0) {
+    return total > 1 ? t(`${total} 個のファイルを送り、パスを貼り付けました`, `Sent ${total} files and pasted their paths`) : t("ファイルを送り、パスを貼り付けました", "Sent the file and pasted its path");
+  }
+  return t(`${total} 個のファイルを貼り付けました`, `Pasted ${total} files`);
+}
+
 export async function uploadFiles(files: File[]) {
-  if (!app.current || !files.length) return;
-  const paths: string[] = [];
+  const target = app.current;
+  if (!target || !files.length) return;
+  const tool = blockTool(target.blockId);
+  const aiTui = isAiTuiTool(tool);
+  const items: PreparedUpload[] = [];
+  let inlineCount = 0;
   for (const [index, file] of files.entries()) {
+    if (aiTui) {
+      const inlineText = await readInlineText(file);
+      if (inlineText !== null) {
+        items.push({ kind: "inline-text", text: inlineText });
+        inlineCount++;
+        continue;
+      }
+    }
     toast(sendingMessage(file, index, files.length));
     try {
-      paths.push(await upload(file));
+      const path = await upload(file);
+      items.push({ kind: aiTui && isImageFile(file) ? "image-path" : "file-path", path });
     } catch (error) {
       return toast(t(`送れませんでした: ${file.name}（${errorText(error)}）`, `Couldn't send ${file.name} (${errorText(error)})`));
     }
   }
-  sink.paste(pastedPaths(paths));
-  toast(paths.length > 1 ? t(`${paths.length} 個のファイルを送り、パスを貼り付けました`, `Sent ${paths.length} files and pasted their paths`) : t("ファイルを送り、パスを貼り付けました", "Sent the file and pasted its path"));
+  for (const step of buildDeliverySteps(tool, items)) {
+    if (step.kind === "paste") sink.paste(step.text);
+    else sink.text(step.text);
+  }
+  toast(uploadResultMessage(items.length, inlineCount));
 }
 
-export function pickFiles() {
-  const picker = Object.assign(document.createElement("input"), { type: "file", multiple: true });
-  picker.addEventListener("change", () => void uploadFiles([...(picker.files ?? [])]));
+let activePicker: HTMLInputElement | null = null;
+
+export function pickFiles({ accept, capture, multiple = true }: FilePickerOptions = {}) {
+  activePicker?.remove();
+  const picker = Object.assign(document.createElement("input"), { type: "file", multiple });
+  if (accept) picker.accept = accept;
+  if (capture) picker.setAttribute("capture", capture);
+  Object.assign(picker.style, {
+    position: "fixed",
+    left: "-9999px",
+    top: "0",
+    width: "1px",
+    height: "1px",
+    opacity: "0",
+    pointerEvents: "none",
+  });
+  const cleanup = () => {
+    picker.remove();
+    if (activePicker === picker) activePicker = null;
+  };
+  picker.addEventListener(
+    "change",
+    () => {
+      const files = [...(picker.files ?? [])];
+      cleanup();
+      void uploadFiles(files);
+    },
+    { once: true },
+  );
+  picker.addEventListener("cancel", cleanup, { once: true });
+  document.body.append(picker);
+  activePicker = picker;
   picker.click();
 }
 
