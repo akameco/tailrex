@@ -7,12 +7,14 @@ import { t } from "../i18n";
 import { expanded, select, toggleExpanded } from "../navigation";
 import { orderedBlocks, worstStatus, type SessionEntry, type WindowView } from "../store";
 import { saveSettings, settings } from "../settings";
+import { isSidebarVisible, onSidebarOpen } from "./layout";
 import { menu } from "./overlay";
 import { renderStatusList } from "./status-list";
 import { blockTool, sessionTool, statusLine, statusOf, windowName, windowStatus, windowTool } from "./status";
 import { toolBadge } from "./tool-icons";
 
 let searchQuery = "";
+let sidebarDirty = false;
 
 const moreButton = (label: string, items: () => Parameters<typeof menu>[1]) =>
   h("button", { className: "more", "aria-label": label, onclick: (e: Event) => menu(e.currentTarget as HTMLElement, items()) }, "⋯");
@@ -125,6 +127,11 @@ function renderSessionTree() {
 }
 
 export function renderSidebar() {
+  if (!isSidebarVisible()) {
+    sidebarDirty = true;
+    return;
+  }
+  sidebarDirty = false;
   const attention = hasAttentionStatus(store.status.values());
   $("#attention-dot").classList.toggle("visible", !settings.statusList && attention);
   $("#sidebar-view").ariaPressed = String(settings.statusList);
@@ -166,4 +173,7 @@ export function setUpSidebarView() {
     setSearchOpen(false);
   });
   setInterval(() => settings.statusList && !document.hidden && renderStatusList(searchQuery), REFRESH_TIMES_MS);
+  onSidebarOpen(() => {
+    if (sidebarDirty) renderSidebar();
+  });
 }

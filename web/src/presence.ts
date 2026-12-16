@@ -1,6 +1,7 @@
 import { app } from "./app";
 import { macUsedSincePhone } from "./core/presence";
 import { t } from "./i18n";
+import { paneManager } from "./navigation";
 import { settings } from "./settings";
 import { toast } from "./ui/overlay";
 
@@ -10,7 +11,7 @@ let phoneUsedAt = Date.now();
 function phoneUsed() {
   phoneUsedAt = Date.now();
   app.macInUse = false;
-  if (app.view?.resumeFit()) toast(t("この画面の大きさに戻しました", "Fitted to this screen again"));
+  if (paneManager.resumeFit()) toast(t("この画面の大きさに戻しました", "Fitted to this screen again"));
 }
 
 async function macIdleSeconds(): Promise<number | null> {
@@ -24,7 +25,7 @@ async function yieldIfMacInUse() {
   const idle = await macIdleSeconds().catch(() => null);
   if (idle === null || !macUsedSincePhone(idle, phoneUsedAt)) return;
   app.macInUse = true;
-  if (app.view?.pauseFit())
+  if (paneManager.pauseFit())
     toast(t("Mac が使われているので、Mac の大きさに戻しました。触ると戻ります", "The Mac is in use, so the pane is back to its size. Touch to fit again"));
 }
 

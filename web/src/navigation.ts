@@ -1,11 +1,13 @@
 import { DATA_URL, app, render, rex, store, vtModule, type PaneTarget } from "./app";
-import { $, h } from "./dom";
+import { computeTransitionDirection, type TransitionDirection } from "./core/pane-transition";
+import { $ } from "./dom";
 import { t } from "./i18n";
+import { PaneManager } from "./pane-manager";
 import { readJson, settings, writeJson } from "./settings";
 import { orderedBlocks, windowBlocks, type SessionView, type WindowView } from "./store";
 import { TerminalView } from "./terminal-view";
+import { closeSidebarOnMobile, isMobileSidebarOpen } from "./ui/layout";
 import { clearSelection } from "./ui/selection";
-import { closeSidebarOnMobile } from "./ui/layout";
 import { renderStatus } from "./ui/topbar";
 
 const isPaneTarget = (value: unknown): value is PaneTarget =>
@@ -40,80 +42,128 @@ function pickBlock(window: WindowView, blockId?: string) {
   return blocks.find((b) => b.block_id === blockId) ?? blocks.find((b) => b.block_id === window.focused_block_id) ?? blocks[0];
 }
 
-export function select(sessionId: string, windowId?: string, blockId?: string, { focusOnMac = false } = {}) {
+let resolvedVtModule: WebAssembly.Module | null = null;
+void vtModule.then((module) => {
+  resolvedVtModule = module;
+});
+
+export const paneManager = new PaneManager({
+  getContainer: () => $("#term-box"),
+  getSessions: () => store.sessions,
+  createView: (target, container, { active, onBackgroundColor }) => {
+    const view = new TerminalView({
+      rex,
+      sessionId: target.sessionId,
+      blockId: target.blockId,
+      container,
+      module: resolvedVtModule!,
+      dataUrl: DATA_URL,
+      fontSize: settings.fontSize,
+      fit: settings.fit,
+      active,
+      onStatus: (status) => {
+        app.terminalStatus = status;
+        renderStatus();
+      },
+      onAtBottom: (atBottom) => {
+        $("#scroll-bottom").hidden = atBottom;
+      },
+      onBackgroundColor,
+      onExit: () => {},
+    });
+    view.setReflow(settings.reflow);
+    if (app.macInUse) view.pauseFit();
+    view.focused = active && document.activeElement === $("#ime");
+    return view;
+  },
+  onActiveChange: (view) => {
+    app.view = view as TerminalView | null;
+  },
+  onStatusReset: () => {
+    app.terminalStatus = "ready";
+    renderStatus();
+  },
+  onEmpty: (el) => {
+    el.textContent = t("セッションを選んでください", "Choose a session");
+  },
+  onSwipeCommit: (target) => {
+    select(target.sessionId, target.windowId, target.blockId, { focusOnMac: true, animate: false, fromSwipe: true });
+  },
+  isImeFocused: () => document.activeElement === $("#ime"),
+  prefersReducedMotion: () => matchMedia("(prefers-reduced-motion: reduce)").matches,
+});
+
+export function select(
+  sessionId: string,
+  windowId?: string,
+  blockId?: string,
+  { focusOnMac = false, animate = true, fromSwipe = false } = {},
+) {
   const view = store.session(sessionId)?.view;
   if (!view) return;
   const window = pickWindow(view, windowId);
   if (!window) {
     app.current = null;
-    void showTerminal();
+    void showTerminal(null, { animate: false, direction: "none" });
     return render();
   }
   const block = pickBlock(window, blockId);
   if (!block) return;
-  const changed = app.current?.blockId !== block.block_id;
+  const prev = app.current;
+  const wasSidebarOpen = isMobileSidebarOpen();
+  const changed = prev?.blockId !== block.block_id || prev?.sessionId !== sessionId;
   app.current = { sessionId, windowId: window.window_id, blockId: block.block_id };
   saveNavigation();
-  if (changed) void showTerminal();
+  if (changed && !fromSwipe) {
+    const direction = computeTransitionDirection(prev, app.current, store.sessions);
+    void showTerminal(app.current, { animate: animate && !wasSidebarOpen, direction });
+  } else if (fromSwipe) {
+    clearSelection();
+  }
   if (focusOnMac && settings.followFocus) rex.call("session.focus_block", { session_id: sessionId, block_id: block.block_id }).catch(() => {});
   closeSidebarOnMobile();
   render();
 }
 
-async function showTerminal() {
+async function showTerminal(target: PaneTarget | null, options: { animate: boolean; direction: TransitionDirection }) {
   clearSelection();
   $("#scroll-bottom").hidden = true;
-  app.view?.dispose();
-  app.view = null;
-  const box = $("#term-box");
-  const target = app.current;
-  app.terminalStatus = "ready";
-  renderStatus();
-  if (!target) return box.replaceChildren(h("div", { className: "empty" }, t("セッションを選んでください", "Choose a session")));
-  const module = await vtModule;
+  if (!target) {
+    await paneManager.show(null, options);
+    return;
+  }
+  if (!resolvedVtModule) resolvedVtModule = await vtModule;
   if (app.current !== target) return;
-  const view = new TerminalView({
-    rex,
-    sessionId: target.sessionId,
-    blockId: target.blockId,
-    container: box,
-    module,
-    dataUrl: DATA_URL,
-    fontSize: settings.fontSize,
-    fit: settings.fit,
-    onStatus: (status) => {
-      app.terminalStatus = status;
-      renderStatus();
-    },
-    onAtBottom: (atBottom) => {
-      $("#scroll-bottom").hidden = atBottom;
-    },
-    onExit: () => {},
-  });
-  view.setReflow(settings.reflow);
-  if (app.macInUse) view.pauseFit();
-  view.focused = document.activeElement === $("#ime");
-  app.view = view;
+  await paneManager.show(target, options);
 }
 
 export function reconcile() {
+  if (!store.sessions.some((s) => s.view === null)) {
+    const alive = new Set<string>();
+    for (const session of store.sessions) {
+      for (const window of session.view?.windows ?? []) {
+        for (const block of windowBlocks(window)) alive.add(block.block_id);
+      }
+    }
+    paneManager.prune(alive);
+  }
   const { current } = app;
   if (!current) {
     const saved = readJson("current", isPaneTarget);
     const session = (saved && store.session(saved.sessionId)) || store.sessions[0];
-    if (session?.view) select(session.session_id, saved?.windowId, saved?.blockId);
+    if (session?.view) select(session.session_id, saved?.windowId, saved?.blockId, { animate: false });
     return;
   }
   const session = store.session(current.sessionId);
   if (!session) {
     app.current = null;
     const next = store.sessions.find((s) => s.view);
-    if (next) select(next.session_id);
-    else void showTerminal();
+    if (next) select(next.session_id, undefined, undefined, { animate: false });
+    else void showTerminal(null, { animate: false, direction: "none" });
     return;
   }
   if (!session.view) return;
   const window = session.view.windows.find((w) => w.window_id === current.windowId);
-  if (!window) return select(session.session_id);
-  if (!windowBlocks(window).some((b) => b.block_id === current.blockId)) select(session.session_id, window.window_id);
+  if (!window) return select(session.session_id, undefined, undefined, { animate: false });
+  if (!windowBlocks(window).some((b) => b.block_id === current.blockId)) select(session.session_id, window.window_id, undefined, { animate: false });
 }

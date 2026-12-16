@@ -1,6 +1,6 @@
 import { SHELL_FLAVOR, app, blockMethod, rex, store } from "./app";
 import { t } from "./i18n";
-import { expanded, select } from "./navigation";
+import { expanded, paneManager, select } from "./navigation";
 import type { SessionEntry, WindowView } from "./store";
 import { attempt, dialog } from "./ui/overlay";
 
@@ -94,7 +94,12 @@ export async function closePane() {
   const target = app.current;
   if (!target) return;
   const confirmed = await confirmClose(t("このペインを閉じますか？", "Close this pane?"), t("ペインのプログラムは終了します。", "The pane's program will be ended."));
-  if (confirmed) await attempt(t("ペインを閉じる", "Closing the pane"), () => rex.call("block.close", { session_id: target.sessionId, block_id: target.blockId }));
+  if (confirmed) {
+    await attempt(t("ペインを閉じる", "Closing the pane"), async () => {
+      await rex.call("block.close", { session_id: target.sessionId, block_id: target.blockId });
+      paneManager.evictBlock(target.sessionId, target.blockId);
+    });
+  }
 }
 
 export async function clearScreen() {
@@ -102,6 +107,6 @@ export async function clearScreen() {
 }
 
 export function reloadApp() {
-  void app.view?.release();
+  paneManager.disposeAll();
   location.reload();
 }

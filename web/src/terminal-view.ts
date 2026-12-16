@@ -17,9 +17,12 @@ export type TerminalViewOptions = {
   dataUrl: string;
   fontSize: number;
   fit: boolean;
+  active?: boolean;
   onStatus(status: string): void;
   onExit(code: number): void;
   onAtBottom?(atBottom: boolean): void;
+  onFirstFrame?(): void;
+  onBackgroundColor?(cssColor: string): void;
 };
 
 const RETRY_AFTER_STREAM_END_MS = 800;
@@ -27,6 +30,8 @@ const RETRY_AFTER_ERROR_MS = 2000;
 const REPAN_AFTER_RESIZE_MS = 50;
 const CONNECTING_STATUS_DELAY_MS = 200;
 const NO_MODES: TerminalModes = { mouse: false, sgr: false, alternateScreen: false };
+
+const rgbCss = (rgb: number) => `rgb(${(rgb >> 16) & 0xff} ${(rgb >> 8) & 0xff} ${rgb & 0xff})`;
 
 function sameSelection(a: Selection | null, b: Selection | null): boolean {
   if (a === b) return true;
@@ -53,6 +58,10 @@ export class TerminalView {
   #repanTimer: ReturnType<typeof setTimeout> | undefined;
   #connectingStatusTimer: ReturnType<typeof setTimeout> | undefined;
   #lastAtBottom: boolean | null = null;
+  #active: boolean;
+  #dirty = false;
+  #status = "ready";
+  #firstFrameResolvers: Array<(ready: boolean) => void> = [];
   #mounted = false;
   #opening = false;
   #disposed = false;
@@ -62,12 +71,22 @@ export class TerminalView {
     this.sessionId = options.sessionId;
     this.blockId = options.blockId;
     this.#box = options.container;
+    this.#active = options.active ?? true;
     this.#renderer = new Renderer(this.#canvas, options.fontSize);
     this.#zoom = new CanvasZoom(this.#canvas, this.#box, (level) => this.#onZoomLevel(level));
     this.#fit = new BlockFit(this, options.fit, () => this.#measureFit());
+    this.#fit.background = !this.#active;
     this.#resizeObserver = new ResizeObserver(() => this.#onBoxResize());
     this.#resizeObserver.observe(this.#box);
     void this.open();
+  }
+
+  get active() {
+    return this.#active;
+  }
+
+  get status() {
+    return this.#status;
   }
 
   get mounted() {
@@ -78,10 +97,24 @@ export class TerminalView {
     return this.#rex;
   }
 
+  #emitStatus(status: string) {
+    this.#status = status;
+    if (this.#active) this.options.onStatus(status);
+  }
+
+  #resolveFirstFrame(ready: boolean) {
+    const resolvers = this.#firstFrameResolvers.splice(0);
+    for (const resolve of resolvers) resolve(ready);
+  }
+
   #onBoxResize() {
     this.#renderer.invalidate();
-    this.#schedule();
     this.#fit.schedule();
+    if (!this.#active && this.#mounted) {
+      this.#dirty = true;
+      return;
+    }
+    this.#schedule();
     clearTimeout(this.#repanTimer);
     this.#repanTimer = setTimeout(() => {
       this.#repanTimer = undefined;
@@ -208,7 +241,7 @@ export class TerminalView {
       this.#closeStream();
       this.#connectingStatusTimer = setTimeout(() => {
         this.#connectingStatusTimer = undefined;
-        if (!this.#disposed && !this.#vt?.restored) this.options.onStatus("connecting");
+        if (!this.#disposed && !this.#vt?.restored) this.#emitStatus("connecting");
       }, CONNECTING_STATUS_DELAY_MS);
       const [, vt] = await Promise.all([
         this.#rex.call("session.attach", { session_id: this.sessionId }).catch((error) => {
@@ -231,7 +264,7 @@ export class TerminalView {
       clearTimeout(this.#connectingStatusTimer);
       this.#connectingStatusTimer = undefined;
       if (!this.#disposed) {
-        this.options.onStatus(`error: ${(error as Error | null)?.message ?? error}`);
+        this.#emitStatus(`error: ${(error as Error | null)?.message ?? error}`);
         this.#retryTimer = setTimeout(() => void this.open(), RETRY_AFTER_ERROR_MS);
       }
     } finally {
@@ -255,18 +288,24 @@ export class TerminalView {
       onReady: () => {
         clearTimeout(this.#connectingStatusTimer);
         this.#connectingStatusTimer = undefined;
-        this.options.onStatus("ready");
+        this.#emitStatus("ready");
+        this.#fit.schedule(true);
         this.#schedule();
-        this.#fit.schedule();
       },
-      onChange: () => this.#schedule(),
+      onChange: () => {
+        if (!this.#active && this.#mounted) {
+          this.#dirty = true;
+          return;
+        }
+        this.#schedule();
+      },
       onMessage: (message) => this.#onRexMessage(message),
       onEnd: (reason, detail) => {
         if (this.#stream !== stream || this.#disposed) return;
         clearTimeout(this.#connectingStatusTimer);
         this.#connectingStatusTimer = undefined;
-        if (reason === "block_closed") return this.options.onStatus("closed");
-        this.options.onStatus(`reconnecting (${detail})`);
+        if (reason === "block_closed") return this.#emitStatus("closed");
+        this.#emitStatus(`reconnecting (${detail})`);
         this.#retryTimer = setTimeout(() => void this.open(), RETRY_AFTER_STREAM_END_MS);
       },
     });
@@ -287,6 +326,10 @@ export class TerminalView {
       this.#renderer.invalidate();
     }
     if (message.type === "child_exited") this.options.onExit((message as { exit_code: number }).exit_code);
+    if (!this.#active && this.#mounted) {
+      this.#dirty = true;
+      return;
+    }
     this.#schedule();
   }
 
@@ -316,16 +359,65 @@ export class TerminalView {
 
   #show(frame: Frame) {
     this.#lastFrame = frame;
+    this.#dirty = false;
     this.#renderer.draw(frame, this.#box.clientWidth);
+    this.options.onBackgroundColor?.(rgbCss(frame.bg));
     if (!this.#mounted) {
       this.#mounted = true;
       this.#box.replaceChildren(this.#canvas);
+      this.#resolveFirstFrame(true);
+      this.options.onFirstFrame?.();
     }
     const bottom = this.atBottom;
     if (this.#lastAtBottom !== bottom) {
       this.#lastAtBottom = bottom;
-      this.options.onAtBottom?.(bottom);
+      if (this.#active) this.options.onAtBottom?.(bottom);
     }
+  }
+
+  prepareForShow() {
+    if (this.#disposed) return;
+    if (this.#dirty && this.#vt?.restored) this.drawNow();
+  }
+
+  drawNow() {
+    if (this.#frameRequest) {
+      cancelAnimationFrame(this.#frameRequest);
+      this.#frameRequest = 0;
+    }
+    this.#draw();
+  }
+
+  setActive(active: boolean) {
+    if (this.#active === active) return;
+    this.#active = active;
+    this.#fit.background = !active;
+    if (!active) {
+      this.focused = false;
+      return;
+    }
+    this.options.onStatus(this.#status);
+    this.options.onAtBottom?.(this.atBottom);
+    this.#fit.schedule();
+    if (this.#dirty && this.#vt?.restored) this.drawNow();
+  }
+
+  waitForFirstFrame(timeoutMs: number): Promise<boolean> {
+    if (this.#mounted) return Promise.resolve(true);
+    if (this.#disposed) return Promise.resolve(false);
+    return new Promise<boolean>((resolve) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const done = (ready: boolean) => {
+        clearTimeout(timer);
+        resolve(ready);
+      };
+      this.#firstFrameResolvers.push(done);
+      timer = setTimeout(() => {
+        const idx = this.#firstFrameResolvers.indexOf(done);
+        if (idx >= 0) this.#firstFrameResolvers.splice(idx, 1);
+        resolve(false);
+      }, timeoutMs);
+    });
   }
 
   setReflow(on: boolean) {
@@ -398,6 +490,7 @@ export class TerminalView {
 
   dispose() {
     this.#disposed = true;
+    this.#resolveFirstFrame(false);
     this.#resizeObserver.disconnect();
     cancelAnimationFrame(this.#frameRequest);
     clearTimeout(this.#repanTimer);
