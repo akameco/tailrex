@@ -1,6 +1,7 @@
 import { clearScreen, closePane, newWindow, reloadApp, splitPane } from "../actions";
 import { app, rex, store } from "../app";
 import { summarizeOtherAttention, type AttentionPane } from "../core/attention";
+import { computeContainerScrollLeft } from "../core/pill-scroll";
 import { TOOL_META } from "../core/tool-icon";
 import { $, h } from "../dom";
 import { t } from "../i18n";
@@ -65,7 +66,19 @@ function syncPillIndicator(buttonsHost: HTMLElement, indicator: HTMLElement, act
     if (!width) return;
     indicator.style.width = `${width}px`;
     indicator.style.transform = `translateX(${activeBtn.offsetLeft}px)`;
-    activeBtn.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    const scroller = buttonsHost.parentElement;
+    if (scroller && scroller.scrollWidth > scroller.clientWidth) {
+      const padding = buttonsHost.offsetLeft;
+      const nextScrollLeft = computeContainerScrollLeft({
+        itemLeft: padding + activeBtn.offsetLeft,
+        itemWidth: activeBtn.offsetWidth,
+        containerScrollLeft: scroller.scrollLeft,
+        containerClientWidth: scroller.clientWidth,
+        containerScrollWidth: scroller.scrollWidth,
+        padding,
+      });
+      if (nextScrollLeft !== scroller.scrollLeft) scroller.scrollLeft = nextScrollLeft;
+    }
   };
   if (activeBtn.offsetWidth > 0) apply();
   else requestAnimationFrame(apply);
