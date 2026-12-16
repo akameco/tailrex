@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { isKeybarExpanded } from "../web/src/core/keybar-state";
 import { MobileNavStack, type HistoryLike, type NavView } from "../web/src/core/nav-stack";
+import { computeContainerScrollLeft } from "../web/src/core/pill-scroll";
 import { filterListedPanes, filterSessions, hasAttentionStatus, matchesQuery } from "../web/src/core/sidebar-filter";
 import type { ListedPane } from "../web/src/core/status-list";
 import type { ProgramStatus, SessionEntry } from "../web/src/store";
@@ -152,5 +153,82 @@ describe("isKeybarExpanded", () => {
     expect(isKeybarExpanded({ imeFocused: true, composing: false, keyboardOpen: true, touchScreen: true })).toBe(true);
     expect(isKeybarExpanded({ imeFocused: false, composing: true, keyboardOpen: false, touchScreen: true })).toBe(true);
     expect(isKeybarExpanded({ imeFocused: true, composing: false, keyboardOpen: false, touchScreen: false })).toBe(true);
+  });
+});
+
+describe("computeContainerScrollLeft", () => {
+  test("returns 0 when content fits inside container", () => {
+    expect(
+      computeContainerScrollLeft({
+        itemLeft: 40,
+        itemWidth: 28,
+        containerScrollLeft: 12,
+        containerClientWidth: 120,
+        containerScrollWidth: 100,
+        padding: 2,
+      }),
+    ).toBe(0);
+  });
+
+  test("keeps current scrollLeft when item with padding is already visible", () => {
+    expect(
+      computeContainerScrollLeft({
+        itemLeft: 40,
+        itemWidth: 28,
+        containerScrollLeft: 30,
+        containerClientWidth: 100,
+        containerScrollWidth: 200,
+        padding: 2,
+      }),
+    ).toBe(30);
+  });
+
+  test("scrolls left to reveal item clipped on the left including padding", () => {
+    expect(
+      computeContainerScrollLeft({
+        itemLeft: 20,
+        itemWidth: 28,
+        containerScrollLeft: 50,
+        containerClientWidth: 100,
+        containerScrollWidth: 200,
+        padding: 2,
+      }),
+    ).toBe(18);
+  });
+
+  test("scrolls right to reveal item clipped on the right including padding", () => {
+    expect(
+      computeContainerScrollLeft({
+        itemLeft: 140,
+        itemWidth: 28,
+        containerScrollLeft: 20,
+        containerClientWidth: 100,
+        containerScrollWidth: 200,
+        padding: 2,
+      }),
+    ).toBe(70);
+  });
+
+  test("clamps result within [0, containerScrollWidth - containerClientWidth]", () => {
+    expect(
+      computeContainerScrollLeft({
+        itemLeft: 1,
+        itemWidth: 28,
+        containerScrollLeft: 30,
+        containerClientWidth: 100,
+        containerScrollWidth: 200,
+        padding: 4,
+      }),
+    ).toBe(0);
+    expect(
+      computeContainerScrollLeft({
+        itemLeft: 175,
+        itemWidth: 28,
+        containerScrollLeft: 0,
+        containerClientWidth: 100,
+        containerScrollWidth: 200,
+        padding: 4,
+      }),
+    ).toBe(100);
   });
 });
