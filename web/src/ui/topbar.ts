@@ -7,8 +7,10 @@ import { t } from "../i18n";
 import { select } from "../navigation";
 import type { SwipeProgress } from "../pane-manager";
 import { orderedBlocks, worstStatus, type ProgramStatus, type SessionEntry, type WindowView } from "../store";
+import { openAttachMenu } from "../uploads";
 import { onViewportChange } from "./layout";
 import { menu } from "./overlay";
+import { openSnippets } from "./snippets";
 import { blockName, blockTool, statusOf, windowName, windowStatus, windowTool } from "./status";
 import { copyScreen, openTextView } from "./textview";
 import { toolBadge, toolIcon } from "./tool-icons";
@@ -331,6 +333,12 @@ export function setUpPaneMenu() {
     closeTabPopover();
   });
   $("#pane-add-btn").addEventListener("click", () => void splitPane("horizontal"));
+  const dockAttach = $("#dock-attach");
+  const dockSnippets = $("#dock-snippets");
+  dockAttach.addEventListener("pointerdown", (e) => e.preventDefault());
+  dockSnippets.addEventListener("pointerdown", (e) => e.preventDefault());
+  dockAttach.addEventListener("click", (e) => openAttachMenu(e.currentTarget as HTMLElement));
+  dockSnippets.addEventListener("click", (e) => openSnippets(e.currentTarget as HTMLElement));
   $("#attention-jump").addEventListener("click", () => {
     if (nextAttentionTarget) {
       select(nextAttentionTarget.sessionId, nextAttentionTarget.windowId, nextAttentionTarget.blockId, { focusOnMac: true });

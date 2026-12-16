@@ -36,8 +36,7 @@ function chooseSnippetToRemove(anchor: HTMLElement, snippets: string[]) {
   );
 }
 
-export function openSnippets() {
-  const anchor = $(".kb-snip");
+export function openSnippets(anchor: HTMLElement = $("#dock-snippets")) {
   const snippets = loadSnippets();
   toggleMenu(anchor, [
     ...snippets.map((text) => ({ label: text, run: () => sendSnippet(text) })),
