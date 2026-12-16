@@ -1,9 +1,11 @@
 import { clearScreen, closePane, newWindow, reloadApp, splitPane } from "../actions";
 import { app, rex, store } from "../app";
+import { summarizeOtherAttention, type AttentionPane } from "../core/attention";
 import { TOOL_META } from "../core/tool-icon";
 import { $, h } from "../dom";
 import { t } from "../i18n";
 import { select } from "../navigation";
+import type { SwipeProgress } from "../pane-manager";
 import { orderedBlocks, worstStatus, type ProgramStatus, type SessionEntry, type WindowView } from "../store";
 import { onViewportChange } from "./layout";
 import { menu } from "./overlay";
@@ -32,6 +34,7 @@ function renderTitle(session: SessionEntry | undefined, window: WindowView | und
 
 let renderedTabKey = "";
 let renderedPaneKey = "";
+let nextAttentionTarget: AttentionPane | null = null;
 const badgeKey = (tool: string, status: ProgramStatus | null | undefined) => `${tool}:${status?.status ?? ""}`;
 
 function closeTabPopover() {
@@ -64,6 +67,28 @@ function syncPillIndicator(buttonsHost: HTMLElement, indicator: HTMLElement, act
   };
   if (activeBtn.offsetWidth > 0) apply();
   else requestAnimationFrame(apply);
+}
+
+export function setPanePillSwipeProgress(state: SwipeProgress | null) {
+  const buttonsHost = $("#pane-pill-buttons");
+  const indicator = $("#pane-pill-indicator");
+  if (!state) {
+    indicator.classList.remove("is-dragging");
+    const activeIndex = [...buttonsHost.children].findIndex((el) => el.classList.contains("current"));
+    syncPillIndicator(buttonsHost, indicator, Math.max(0, activeIndex));
+    return;
+  }
+  const children = [...buttonsHost.children] as HTMLElement[];
+  const fromBtn = children.find((el) => el.dataset.blockId === state.fromBlockId);
+  if (!fromBtn || !fromBtn.offsetWidth) return;
+  const toBtn = state.toBlockId ? children.find((el) => el.dataset.blockId === state.toBlockId) : undefined;
+  const fromLeft = fromBtn.offsetLeft;
+  const fromWidth = fromBtn.offsetWidth;
+  const toLeft = toBtn ? toBtn.offsetLeft : fromLeft;
+  const toWidth = toBtn ? toBtn.offsetWidth : fromWidth;
+  indicator.classList.add("is-dragging");
+  indicator.style.width = `${fromWidth + (toWidth - fromWidth) * state.progress}px`;
+  indicator.style.transform = `translateX(${fromLeft + (toLeft - fromLeft) * state.progress}px)`;
 }
 
 function renderTabPill(session: SessionEntry) {
@@ -165,6 +190,7 @@ function renderBottomDock(session: SessionEntry | undefined, window: WindowView 
             className: "dock-pane-btn",
             "aria-label": label,
             title: `${label} · ${TOOL_META[tool].label}`,
+            "data-block-id": block.block_id,
             "data-badge-key": badgeKey(tool, status),
             onclick: () => select(session.session_id, window.window_id, block.block_id, { focusOnMac: true }),
           },
@@ -199,6 +225,32 @@ function renderBottomDock(session: SessionEntry | undefined, window: WindowView 
   syncPillIndicator(buttonsHost, $("#pane-pill-indicator"), activeIndex);
 }
 
+function renderAttentionIndicator() {
+  const summary = summarizeOtherAttention(store.sessions, statusOf, app.current);
+  nextAttentionTarget = summary.nextTarget;
+
+  const menuDot = $("#menu-attention-dot");
+  if (summary.otherSessionCount > 0 && summary.otherSessionWorst) {
+    menuDot.hidden = false;
+    menuDot.className = `menu-attention-dot dot dot-${summary.otherSessionWorst}`;
+  } else {
+    menuDot.hidden = true;
+  }
+
+  const jumpBtn = $<HTMLButtonElement>("#attention-jump");
+  const visible = summary.total > 0 && summary.worstStatus !== null;
+  jumpBtn.classList.toggle("is-visible", visible);
+  jumpBtn.setAttribute("aria-hidden", String(!visible));
+  jumpBtn.tabIndex = visible ? 0 : -1;
+  if (!visible) return;
+
+  $("#attention-jump-dot").className = `dot dot-${summary.worstStatus}`;
+  $("#attention-jump-count").textContent = String(summary.total);
+  const label = t(`入力待ちのペインへ移動（${summary.total}件）`, `Jump to waiting pane (${summary.total})`);
+  jumpBtn.ariaLabel = label;
+  jumpBtn.title = label;
+}
+
 export function renderTopbar() {
   const session = app.current ? store.session(app.current.sessionId) : undefined;
   const windows = session?.view?.windows ?? [];
@@ -212,6 +264,7 @@ export function renderTopbar() {
     renderTabPill(session);
   }
   renderBottomDock(session, window);
+  renderAttentionIndicator();
 }
 
 const CONNECTION_TITLE = { open: t("接続中", "Connected"), connecting: t("接続しています", "Connecting"), closed: t("切断", "Disconnected") };
@@ -239,8 +292,18 @@ export function renderStatus() {
   dot.className = `conn conn-${rex.state}`;
   dot.title = CONNECTION_TITLE[rex.state];
   const banner = $("#term-status");
-  banner.textContent = terminalBanner();
-  banner.hidden = !banner.textContent;
+  const text = terminalBanner();
+  const visible = Boolean(text);
+  if (visible) banner.textContent = text;
+  banner.classList.toggle("is-visible", visible);
+  banner.setAttribute("aria-hidden", String(!visible));
+}
+
+export function setScrollBottomVisible(visible: boolean) {
+  const btn = $("#scroll-bottom");
+  btn.classList.toggle("is-visible", visible);
+  btn.setAttribute("aria-hidden", String(!visible));
+  btn.tabIndex = visible ? 0 : -1;
 }
 
 export function setUpPaneMenu() {
@@ -268,6 +331,82 @@ export function setUpPaneMenu() {
     closeTabPopover();
   });
   $("#pane-add-btn").addEventListener("click", () => void splitPane("horizontal"));
+  $("#attention-jump").addEventListener("click", () => {
+    if (nextAttentionTarget) {
+      select(nextAttentionTarget.sessionId, nextAttentionTarget.windowId, nextAttentionTarget.blockId, { focusOnMac: true });
+    }
+  });
+
+  const pillWrap = $("#pane-pill-wrap");
+  let scrubPointerId: number | null = null;
+  let scrubStartX = 0;
+  let scrubbing = false;
+  let suppressNextPillClick = false;
+  const selectPaneAtClientX = (clientX: number) => {
+    const session = app.current ? store.session(app.current.sessionId) : undefined;
+    const window = session?.view?.windows.find((w) => w.window_id === app.current?.windowId);
+    if (!session || !window) return;
+    const buttons = [...$("#pane-pill-buttons").children] as HTMLElement[];
+    if (!buttons.length) return;
+    let best = buttons[0]!;
+    let bestDist = Infinity;
+    for (const btn of buttons) {
+      const rect = btn.getBoundingClientRect();
+      if (clientX >= rect.left && clientX <= rect.right) {
+        best = btn;
+        break;
+      }
+      const dist = Math.abs(clientX - (rect.left + rect.right) / 2);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = btn;
+      }
+    }
+    const blockId = best.dataset.blockId;
+    if (blockId && blockId !== app.current?.blockId) {
+      select(session.session_id, window.window_id, blockId, { focusOnMac: true });
+    }
+  };
+  pillWrap.addEventListener("pointerdown", (e) => {
+    suppressNextPillClick = false;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    scrubPointerId = e.pointerId;
+    scrubStartX = e.clientX;
+    scrubbing = false;
+  });
+  pillWrap.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== scrubPointerId) return;
+    if (!scrubbing) {
+      if (Math.abs(e.clientX - scrubStartX) < 6) return;
+      scrubbing = true;
+      try {
+        pillWrap.setPointerCapture(e.pointerId);
+      } catch {}
+    }
+    selectPaneAtClientX(e.clientX);
+  });
+  const endScrub = (e: PointerEvent) => {
+    if (e.pointerId !== scrubPointerId) return;
+    if (scrubbing) suppressNextPillClick = true;
+    scrubPointerId = null;
+    scrubbing = false;
+    try {
+      if (pillWrap.hasPointerCapture(e.pointerId)) pillWrap.releasePointerCapture(e.pointerId);
+    } catch {}
+  };
+  pillWrap.addEventListener("pointerup", endScrub);
+  pillWrap.addEventListener("pointercancel", endScrub);
+  pillWrap.addEventListener(
+    "click",
+    (e) => {
+      if (!suppressNextPillClick) return;
+      suppressNextPillClick = false;
+      e.preventDefault();
+      e.stopPropagation();
+    },
+    { capture: true },
+  );
+
   $("#pane-menu").addEventListener("click", (e) =>
     menu(e.currentTarget as HTMLElement, [
       { label: t("右に分割", "Split right"), run: () => splitPane("horizontal") },

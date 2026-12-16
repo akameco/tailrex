@@ -20,7 +20,7 @@
         </header>
         <nav id="session-list"></nav>
         <div class="side-edge" aria-hidden="true"></div>
-        <div id="sidebar-search-bar" hidden>
+        <div id="sidebar-search-bar" aria-hidden="true">
           <input id="sidebar-search" class="field" type="search" placeholder="セッションを検索" data-en-placeholder="Filter sessions" autocomplete="off" />
           <button id="sidebar-search-clear" class="icon-btn" aria-label="検索を閉じる" data-en-label="Close search">✕</button>
         </div>
@@ -37,16 +37,17 @@
       <div id="scrim" aria-hidden="true"></div>
       <main id="main">
         <header id="topbar">
-          <button id="menu-btn" class="icon-btn" commandfor="app" command="--toggle-sidebar" aria-label="サイドバー" data-en-label="Sidebar"><span class="menu-icon-desktop" aria-hidden="true">☰</span><svg class="menu-icon-mobile" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button id="menu-btn" class="icon-btn" commandfor="app" command="--toggle-sidebar" aria-label="サイドバー" data-en-label="Sidebar"><span class="menu-icon-desktop" aria-hidden="true">☰</span><svg class="menu-icon-mobile" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="menu-attention-dot" class="menu-attention-dot dot" aria-hidden="true" hidden></span></button>
           <div id="title">Rex</div>
+          <button id="attention-jump" class="attention-jump" aria-hidden="true" tabindex="-1" title="入力待ちのペインへ移動" data-en-label="Jump to waiting pane"><span id="attention-jump-dot" class="dot" aria-hidden="true"></span><span id="attention-jump-count" class="attention-jump-count"></span></button>
           <button id="reflow-btn" class="icon-btn" aria-label="読みやすい表示" aria-pressed="false" title="読みやすい表示（この画面の幅で折り返す）" data-en-label="Readable view (wrap to this screen)">↩︎</button>
           <button id="pane-menu" class="icon-btn" aria-label="ペインのメニュー" data-en-label="Pane menu">⋯</button>
         </header>
         <section id="term-wrap">
           <div id="term-box"></div>
-          <div id="term-status" aria-live="polite" hidden></div>
+          <div id="term-status" aria-live="polite" aria-hidden="true"></div>
           <div id="composition" hidden></div>
-          <button id="scroll-bottom" class="icon-btn" hidden aria-label="一番下へ" title="一番下へ" data-en-label="Jump to bottom">↓</button>
+          <button id="scroll-bottom" class="icon-btn" aria-hidden="true" tabindex="-1" aria-label="一番下へ" title="一番下へ" data-en-label="Jump to bottom">↓</button>
         </section>
         <nav id="bottom-dock" aria-label="ペインとタブ" data-en-label="Panes and tabs" hidden>
           <button id="tab-trigger" type="button" class="dock-tab-trigger glass-surface" popovertarget="tab-popover" aria-haspopup="true" aria-expanded="false" aria-controls="tab-popover" aria-label="タブを切り替え" title="タブを切り替え" data-en-label="Switch tabs">

@@ -16,6 +16,12 @@ import {
 } from "./core/pane-transition";
 import type { SessionEntry } from "./store";
 
+export type SwipeProgress = {
+  fromBlockId: string;
+  toBlockId: string | null;
+  progress: number;
+};
+
 export type PaneView = {
   readonly sessionId: string;
   readonly blockId: string;
@@ -49,6 +55,7 @@ export type PaneManagerOptions = {
   onStatusReset?: () => void;
   onEmpty?: (container: HTMLElement) => void;
   onSwipeCommit?: (target: PaneTarget) => void;
+  onSwipeProgress?: (state: SwipeProgress | null) => void;
   isImeFocused?: () => boolean;
   prefersReducedMotion?: () => boolean;
   maxCached?: number;
@@ -119,6 +126,7 @@ export class PaneManager {
     this.#clearWarmTimers();
     this.#cancelActiveTransition();
     this.cancelSwipe();
+    this.options.onSwipeProgress?.(null);
 
     const container = this.options.getContainer();
     if (!target) {
@@ -220,8 +228,10 @@ export class PaneManager {
         const p = Math.min(1, Math.max(0, -dx / w));
         this.#positionUnderlay(s.active, -PANE_PARALLAX_RATIO * 100 * p, PANE_DIM_OPACITY * p);
         this.#positionOverlay(s.next, (1 - p) * 100);
+        this.options.onSwipeProgress?.({ fromBlockId: s.active.target.blockId, toBlockId: s.next.target.blockId, progress: p });
       } else {
         this.#positionRubberBand(s.active, rubberBandOffset(dx, w));
+        this.options.onSwipeProgress?.({ fromBlockId: s.active.target.blockId, toBlockId: null, progress: 0 });
       }
       return;
     }
@@ -231,20 +241,24 @@ export class PaneManager {
         const p = Math.min(1, Math.max(0, dx / w));
         this.#positionUnderlay(s.prev, -PANE_PARALLAX_RATIO * 100 * (1 - p), PANE_DIM_OPACITY * (1 - p));
         this.#positionOverlay(s.active, p * 100);
+        this.options.onSwipeProgress?.({ fromBlockId: s.active.target.blockId, toBlockId: s.prev.target.blockId, progress: p });
       } else {
         this.#positionRubberBand(s.active, rubberBandOffset(dx, w));
+        this.options.onSwipeProgress?.({ fromBlockId: s.active.target.blockId, toBlockId: null, progress: 0 });
       }
       return;
     }
     if (s.prev) this.#hideSlot(s.prev.slot, s.prev.dim);
     if (s.next) this.#hideSlot(s.next.slot, s.next.dim);
     this.#showSlot(s.active.slot, s.active.dim);
+    this.options.onSwipeProgress?.({ fromBlockId: s.active.target.blockId, toBlockId: null, progress: 0 });
   }
 
   endSwipe(dx: number, velocityPxPerMs: number): void {
     const s = this.#swipe;
     if (!s) return;
     this.#swipe = null;
+    this.options.onSwipeProgress?.(null);
     const decision = decideSwipe(dx, velocityPxPerMs, s.width, Boolean(s.prev), Boolean(s.next));
 
     if (decision === "next" && s.next) {
@@ -418,6 +432,7 @@ export class PaneManager {
     const s = this.#swipe;
     if (!s) return;
     this.#swipe = null;
+    this.options.onSwipeProgress?.(null);
     if (s.prev) this.#hideSlot(s.prev.slot, s.prev.dim);
     if (s.next) this.#hideSlot(s.next.slot, s.next.dim);
     this.#showSlot(s.active.slot, s.active.dim);
@@ -477,6 +492,7 @@ export class PaneManager {
     this.#clearWarmTimers();
     this.#cancelActiveTransition();
     this.#swipe = null;
+    this.options.onSwipeProgress?.(null);
     this.#clearEmpty();
     for (const entry of [...this.#cache.values()]) {
       this.#disposeEntry(entry);
