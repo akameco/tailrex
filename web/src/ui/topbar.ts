@@ -4,7 +4,7 @@ import { TOOL_META } from "../core/tool-icon";
 import { $, h } from "../dom";
 import { t } from "../i18n";
 import { select } from "../navigation";
-import { orderedBlocks, worstStatus, type SessionEntry, type WindowView } from "../store";
+import { orderedBlocks, worstStatus, type ProgramStatus, type SessionEntry, type WindowView } from "../store";
 import { onViewportChange } from "./layout";
 import { menu } from "./overlay";
 import { blockName, blockTool, statusOf, windowName, windowStatus, windowTool } from "./status";
@@ -32,6 +32,7 @@ function renderTitle(session: SessionEntry | undefined, window: WindowView | und
 
 let renderedTabKey = "";
 let renderedPaneKey = "";
+const badgeKey = (tool: string, status: ProgramStatus | null | undefined) => `${tool}:${status?.status ?? ""}`;
 
 function closeTabPopover() {
   const popover = $("#tab-popover");
@@ -75,18 +76,20 @@ function renderTabPill(session: SessionEntry) {
       ...windows.map((win, i) => {
         const label = windowName(win, i);
         const tool = windowTool(win);
+        const status = windowStatus(win);
         return h(
           "button",
           {
             className: "dock-tab-btn",
             title: `${label} · ${TOOL_META[tool].label}`,
             "aria-label": label,
+            "data-badge-key": badgeKey(tool, status),
             onclick: () => {
               select(session.session_id, win.window_id, undefined, { focusOnMac: true });
               closeTabPopover();
             },
           },
-          toolBadge(tool, windowStatus(win)),
+          toolBadge(tool, status),
           h("span", { className: "dock-tab-label" }, label),
         );
       }),
@@ -97,11 +100,17 @@ function renderTabPill(session: SessionEntry) {
       if (!btn) continue;
       const label = windowName(win, i);
       const tool = windowTool(win);
-      btn.title = `${label} · ${TOOL_META[tool].label}`;
-      btn.ariaLabel = label;
-      btn.firstElementChild?.replaceWith(toolBadge(tool, windowStatus(win)));
+      const status = windowStatus(win);
+      const key = badgeKey(tool, status);
+      const title = `${label} · ${TOOL_META[tool].label}`;
+      if (btn.title !== title) btn.title = title;
+      if (btn.ariaLabel !== label) btn.ariaLabel = label;
+      if (btn.dataset.badgeKey !== key) {
+        btn.dataset.badgeKey = key;
+        btn.firstElementChild?.replaceWith(toolBadge(tool, status));
+      }
       const textEl = btn.lastElementChild;
-      if (textEl) textEl.textContent = label;
+      if (textEl && textEl.textContent !== label) textEl.textContent = label;
     }
   }
   const activeIndex = Math.max(0, windows.findIndex((w) => w.window_id === app.current?.windowId));
@@ -148,6 +157,7 @@ function renderBottomDock(session: SessionEntry | undefined, window: WindowView 
     buttonsHost.replaceChildren(
       ...blocks.map((block, i) => {
         const tool = blockTool(block.block_id);
+        const status = statusOf(block.block_id);
         const label = `${i + 1}: ${blockName(block.block_id, block.label)}`;
         return h(
           "button",
@@ -155,9 +165,10 @@ function renderBottomDock(session: SessionEntry | undefined, window: WindowView 
             className: "dock-pane-btn",
             "aria-label": label,
             title: `${label} · ${TOOL_META[tool].label}`,
+            "data-badge-key": badgeKey(tool, status),
             onclick: () => select(session.session_id, window.window_id, block.block_id, { focusOnMac: true }),
           },
-          toolBadge(tool, statusOf(block.block_id)),
+          toolBadge(tool, status),
         );
       }),
     );
@@ -166,10 +177,16 @@ function renderBottomDock(session: SessionEntry | undefined, window: WindowView 
       const btn = buttonsHost.children[i] as HTMLButtonElement | undefined;
       if (!btn) continue;
       const tool = blockTool(block.block_id);
+      const status = statusOf(block.block_id);
+      const key = badgeKey(tool, status);
       const label = `${i + 1}: ${blockName(block.block_id, block.label)}`;
-      btn.ariaLabel = label;
-      btn.title = `${label} · ${TOOL_META[tool].label}`;
-      btn.firstElementChild?.replaceWith(toolBadge(tool, statusOf(block.block_id)));
+      const title = `${label} · ${TOOL_META[tool].label}`;
+      if (btn.ariaLabel !== label) btn.ariaLabel = label;
+      if (btn.title !== title) btn.title = title;
+      if (btn.dataset.badgeKey !== key) {
+        btn.dataset.badgeKey = key;
+        btn.firstElementChild?.replaceWith(toolBadge(tool, status));
+      }
     }
   }
   const activeIndex = Math.max(0, blocks.findIndex((b) => b.block_id === app.current?.blockId));

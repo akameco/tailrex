@@ -1,7 +1,9 @@
 import { app } from "../app";
 import { clickReport, scrollAction } from "../core/mouse-report";
+import { SWIPE_AXIS_LOCK_RATIO, SWIPE_EDGE_GUARD_PX } from "../core/pane-transition";
 import { distanceAndMidpoint, type Point } from "../core/zoom";
 import { $ } from "../dom";
+import { paneManager } from "../navigation";
 import { input, pressKey, sink } from "../terminal-input";
 import { lineAt, orderSelection, urlAt, wordAt, type Point as Cell } from "../vt";
 import { clearSelection, finishSelection, openUrl, setSelection } from "./selection";
@@ -20,9 +22,11 @@ const LINE_DELTA_MODE = 1;
 type Gesture = {
   start: Point;
   last: Point;
+  lastTime: number;
+  velocityX: number;
   pendingScrollPx: number;
   moved: boolean;
-  mode: "pending" | "scroll" | "select";
+  mode: "pending" | "scroll" | "select" | "pane-swipe";
   selectionAnchor: Cell | null;
   isMouse: boolean;
   longPress: ReturnType<typeof setTimeout> | undefined;
@@ -64,6 +68,7 @@ function fingerPair() {
 }
 
 function startPinch() {
+  if (gesture?.mode === "pane-swipe") paneManager.cancelSwipe();
   endGesture();
   const pair = fingerPair()!;
   const [first, second] = touches.keys();
@@ -107,6 +112,8 @@ function onPointerDown(e: PointerEvent) {
   const started: Gesture = {
     start: pointOf(e),
     last: pointOf(e),
+    lastTime: e.timeStamp || performance.now(),
+    velocityX: 0,
     pendingScrollPx: 0,
     moved: false,
     mode: "pending",
@@ -147,6 +154,7 @@ function onPointerMove(e: PointerEvent) {
   }
   if (!view) return;
   if (gesture.mode === "select") return extendSelection(gesture, e);
+  if (gesture.mode === "pane-swipe") return swipePane(gesture, e);
 
   const slop = gesture.isMouse ? TAP_SLOP_PX.mouse : TAP_SLOP_PX.touch;
   const beyondSlop = Math.abs(e.clientY - gesture.start.y) >= slop || Math.abs(e.clientX - gesture.start.x) >= slop;
@@ -154,7 +162,30 @@ function onPointerMove(e: PointerEvent) {
   gesture.moved = true;
   clearTimeout(gesture.longPress);
   if (gesture.isMouse) return startMouseSelection(gesture, e);
+  if (gesture.mode === "pending" && canStartPaneSwipe(gesture, e) && paneManager.beginSwipe()) {
+    gesture.mode = "pane-swipe";
+    return swipePane(gesture, e);
+  }
   swipe(gesture, e);
+}
+
+function canStartPaneSwipe(g: Gesture, e: PointerEvent): boolean {
+  const { view } = app;
+  if (!view || view.zoomLevel > 1 || view.selection) return false;
+  if (g.start.x < SWIPE_EDGE_GUARD_PX) return false;
+  const dx = e.clientX - g.start.x;
+  const dy = e.clientY - g.start.y;
+  return Math.abs(dx) > Math.abs(dy) * SWIPE_AXIS_LOCK_RATIO;
+}
+
+function swipePane(swiping: Gesture, e: PointerEvent) {
+  const now = e.timeStamp || performance.now();
+  const dt = Math.max(1, now - swiping.lastTime);
+  const instVelocity = (e.clientX - swiping.last.x) / dt;
+  swiping.velocityX = swiping.velocityX * 0.6 + instVelocity * 0.4;
+  swiping.last = pointOf(e);
+  swiping.lastTime = now;
+  paneManager.updateSwipe(e.clientX - swiping.start.x);
 }
 
 function extendSelection(dragging: Gesture, e: PointerEvent) {
@@ -234,6 +265,11 @@ function onPointerUp(e: PointerEvent) {
   const ended = gesture;
   endGesture();
   if (!ended) return;
+  if (ended.mode === "pane-swipe") {
+    tapChain = null;
+    paneManager.endSwipe(e.clientX - ended.start.x, ended.velocityX);
+    return;
+  }
   if (ended.mode === "select") {
     tapChain = null;
     return finishSelection();
@@ -289,6 +325,7 @@ export function setUpGestures() {
   terminal.addEventListener("pointermove", onPointerMove);
   terminal.addEventListener("pointerup", onPointerUp);
   terminal.addEventListener("pointercancel", (e) => {
+    if (gesture?.mode === "pane-swipe") paneManager.cancelSwipe();
     releaseFinger(e);
     endGesture();
   });

@@ -1,6 +1,6 @@
 import { app, errorText, rex, setRender, store } from "./app";
 import { localizeDocument, t } from "./i18n";
-import { reconcile, startFromNotificationLink } from "./navigation";
+import { paneManager, reconcile, startFromNotificationLink } from "./navigation";
 import { setUpServiceWorker } from "./notifications";
 import { shareScreenWithMac } from "./presence";
 import { receiveShare } from "./uploads";
@@ -32,7 +32,7 @@ function stayConnected() {
     try {
       await store.load();
       reconcile();
-      app.view?.poke(resumed);
+      paneManager.poke(resumed);
     } catch (error) {
       toast(t(`読み込みに失敗しました: ${errorText(error)}`, `Loading failed: ${errorText(error)}`));
     }
@@ -42,7 +42,7 @@ function stayConnected() {
     renderAll();
   });
   document.addEventListener("visibilitychange", () => {
-    app.view?.onVisibility(document.hidden);
+    paneManager.onVisibility(document.hidden);
     if (!document.hidden) rex.poke();
   });
   addEventListener("online", () => rex.poke());

@@ -4,12 +4,14 @@ export type Grid = { cols: number; rows: number };
 export type BlockRef = { rex: RexControl; sessionId: string; blockId: string };
 
 const FIT_DEBOUNCE_MS = 150;
+const BACKGROUND_FIT_DEBOUNCE_MS = 400;
 const MIN_BOX_PX = 50;
 
 export class BlockFit {
   enabled: boolean;
   paused = false;
   suspended = false;
+  background = false;
   reportedSize: Grid | null = null;
   #owned = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
@@ -42,10 +44,19 @@ export class BlockFit {
     return this.enabled || this.#unclaimed;
   }
 
-  schedule() {
+  schedule(immediate = false) {
     if (!this.#active) return;
     clearTimeout(this.#timer);
-    this.#timer = setTimeout(() => void this.#apply(), FIT_DEBOUNCE_MS);
+    if (immediate) {
+      this.#timer = undefined;
+      void this.#apply();
+      return;
+    }
+    const delay = this.background ? BACKGROUND_FIT_DEBOUNCE_MS : FIT_DEBOUNCE_MS;
+    this.#timer = setTimeout(() => {
+      this.#timer = undefined;
+      void this.#apply();
+    }, delay);
   }
 
   cancel() {

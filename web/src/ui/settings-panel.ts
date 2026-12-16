@@ -1,6 +1,6 @@
-import { app } from "../app";
 import { $ } from "../dom";
 import { languageSetting, setLanguageSetting, t, type LanguageSetting } from "../i18n";
+import { paneManager } from "../navigation";
 import { FONT_SIZE_RANGE, saveSettings, settings } from "../settings";
 import { toast } from "./overlay";
 
@@ -31,14 +31,14 @@ function update(change: () => void) {
 function setFontSize(px: number) {
   update(() => {
     settings.fontSize = Math.min(FONT_SIZE_RANGE.max, Math.max(FONT_SIZE_RANGE.min, px));
-    app.view?.setFontSize(settings.fontSize);
+    paneManager.setFontSize(settings.fontSize);
   });
 }
 
 function toggleReflow() {
   update(() => {
     settings.reflow = !settings.reflow;
-    app.view?.setReflow(settings.reflow);
+    paneManager.setReflow(settings.reflow);
   });
   toast(settings.reflow ? t("読みやすい表示：この画面の幅で折り返します", "Readable view: wrapped to this screen") : t("通常の表示に戻しました", "Back to the normal view"));
 }
@@ -54,11 +54,11 @@ export function setUpSettings() {
   $("#font-inc").addEventListener("click", () => setFontSize(settings.fontSize + 1));
   onToggle("#fit", (checked) => {
     settings.fit = checked;
-    app.view?.setFit(checked);
+    paneManager.setFit(checked);
   });
   onToggle("#yield-mac", (checked) => {
     settings.yieldToMac = checked;
-    if (!checked) app.view?.resumeFit();
+    if (!checked) paneManager.resumeFit();
   });
   onToggle("#follow-focus", (checked) => {
     settings.followFocus = checked;

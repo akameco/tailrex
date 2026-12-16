@@ -6,8 +6,16 @@ const touchScreen = matchMedia("(pointer: coarse)");
 const KEYBOARD_MIN_PX = 120;
 const isEmbedded = window.top !== window;
 const viewportListeners = new Set<() => void>();
+const sidebarOpenListeners = new Set<() => void>();
 
 export const isTouchScreen = () => touchScreen.matches;
+export const isMobileSidebarOpen = () => narrowScreen.matches && $("#app").classList.contains("sidebar-open");
+export const isSidebarVisible = () => !narrowScreen.matches || $("#app").classList.contains("sidebar-open");
+
+export function onSidebarOpen(listener: () => void): () => void {
+  sidebarOpenListeners.add(listener);
+  return () => sidebarOpenListeners.delete(listener);
+}
 
 export function onViewportChange(listener: () => void): () => void {
   viewportListeners.add(listener);
@@ -22,6 +30,9 @@ function applySidebarState(open: boolean) {
   } else {
     $("#sidebar").inert = false;
     $("#main").inert = false;
+  }
+  if (open) {
+    for (const listener of sidebarOpenListeners) listener();
   }
 }
 
