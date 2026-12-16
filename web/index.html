@@ -62,6 +62,14 @@
             </div>
             <button id="pane-add-btn" class="glass-btn dock-add-btn" aria-label="ペインを分割" title="ペインを分割" data-en-label="Split pane">＋</button>
           </div>
+          <div id="dock-actions" class="dock-actions dock-pill glass-surface">
+            <button id="dock-attach" type="button" class="dock-action-btn" aria-label="貼付・送る" title="貼付・送る" data-en-label="Attach or paste">
+              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M20.5 11.5 12 20a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4L15 7.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <button id="dock-snippets" type="button" class="dock-action-btn" aria-label="よく使う入力" title="よく使う入力" data-en-label="Snippets">
+              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M9 6h11.5M9 12h11.5M9 18h11.5M4 6h.01M4 12h.01M4 18h.01" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
         </nav>
         <div id="sel-start" class="sel-handle" hidden></div>
         <div id="sel-end" class="sel-handle" hidden></div>
@@ -71,7 +79,8 @@
           <button id="sel-all" data-en="Select all">すべて選択</button>
           <button id="sel-close" aria-label="選択をやめる" data-en-label="Clear selection">✕</button>
         </div>
-        <nav id="keybar"></nav>
+        <nav id="keybar" aria-label="補助キー" data-en-label="Accessory keys"></nav>
+        <div id="kb-popup" aria-hidden="true"></div>
         <textarea id="ime" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="ターミナルへの入力" data-en-label="Terminal input"></textarea>
       </main>
     </div>

@@ -2,15 +2,19 @@ import { app, errorText, rex } from "./app";
 import { FILE_NAME_HEADER, SHARE_CACHE, isSharedText } from "./core/share";
 import {
   buildDeliverySteps,
+  CAMERA_PICKER_OPTIONS,
+  FILE_PICKER_OPTIONS,
   isAiTuiTool,
   isImageFile,
+  PHOTO_PICKER_OPTIONS,
   readInlineText,
   type FilePickerOptions,
   type PreparedUpload,
 } from "./core/upload-delivery";
 import { t } from "./i18n";
 import { sink } from "./terminal-input";
-import { dialog, toast } from "./ui/overlay";
+import { isTouchScreen } from "./ui/layout";
+import { dialog, toast, toggleMenu } from "./ui/overlay";
 import { blockName, blockTool } from "./ui/status";
 
 const PREVIEW_CHARS = 300;
@@ -106,6 +110,44 @@ export function pickFiles({ accept, capture, multiple = true }: FilePickerOption
   document.body.append(picker);
   activePicker = picker;
   picker.click();
+}
+
+export async function pasteClipboard() {
+  let text: string | null = null;
+  if (navigator.clipboard?.readText) {
+    try {
+      text = await navigator.clipboard.readText();
+      if (!text) {
+        toast(t("クリップボードが空です", "Clipboard is empty"));
+        return;
+      }
+      sink.paste(text);
+      toast(t("貼り付けました", "Pasted"));
+      return;
+    } catch {
+      text = null;
+    }
+  }
+  const manual = await dialog({
+    title: t("貼り付け", "Paste"),
+    message: t("クリップボードを読めませんでした。ここに貼り付けてください。", "Couldn't read the clipboard. Paste here instead."),
+    value: "",
+    ok: t("送る", "Send"),
+  });
+  if (manual) {
+    sink.paste(manual);
+    toast(t("貼り付けました", "Pasted"));
+  }
+}
+
+export function openAttachMenu(anchor: HTMLElement) {
+  toggleMenu(anchor, [
+    { label: t("写真・画像", "Photos"), run: () => pickFiles(PHOTO_PICKER_OPTIONS) },
+    isTouchScreen() && { label: t("写真を撮る", "Take photo"), run: () => pickFiles(CAMERA_PICKER_OPTIONS) },
+    { label: t("ファイル", "Files"), run: () => pickFiles(FILE_PICKER_OPTIONS) },
+    null,
+    { label: t("クリップボードを貼り付け", "Paste clipboard"), run: pasteClipboard },
+  ]);
 }
 
 async function readShared(cache: Cache, requests: readonly Request[]) {
