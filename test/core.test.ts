@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { boxGlyphRects, boxGlyphShape } from "../web/src/box-glyphs";
 import { headline, DONE_STAYS_NEWS_MS } from "../web/src/core/headline";
 import { InputQueue, type PendingInput } from "../web/src/core/input-queue";
-import { MAX_WHEEL_STEPS, clickReport, scrollAction } from "../web/src/core/mouse-report";
+import { MAX_WHEEL_STEPS, clickReport, dragReport, scrollAction, type TerminalModes } from "../web/src/core/mouse-report";
 import { blockName, windowName } from "../web/src/core/names";
 import { MAC_USE_MARGIN_MS, macUsedSincePhone } from "../web/src/core/presence";
 import { isSharedText } from "../web/src/core/share";
@@ -72,20 +72,35 @@ describe("readNewestText", () => {
 
 describe("mouse reports", () => {
   const cell = { col: 2, row: 4 };
+  const modes = (on: Partial<TerminalModes>): TerminalModes => ({ mouse: false, drags: false, sgr: false, alternateScreen: false, ...on });
   test("SGR click is a press and a release", () => {
-    expect(clickReport({ mouse: true, sgr: true, alternateScreen: false }, cell)).toBe("\x1b[<0;3;5M\x1b[<0;3;5m");
+    expect(clickReport(modes({ mouse: true, sgr: true }), cell)).toBe("\x1b[<0;3;5M\x1b[<0;3;5m");
   });
   test("X10 click encodes coordinates as characters", () => {
-    expect(clickReport({ mouse: true, sgr: false, alternateScreen: false }, cell)).toBe("\x1b[M #%\x1b[M##%");
+    expect(clickReport(modes({ mouse: true }), cell)).toBe("\x1b[M #%\x1b[M##%");
   });
   test("no report without mouse mode or past X10's range", () => {
-    expect(clickReport({ mouse: false, sgr: true, alternateScreen: false }, cell)).toBeNull();
-    expect(clickReport({ mouse: true, sgr: false, alternateScreen: false }, { col: 300, row: 1 })).toBeNull();
+    expect(clickReport(modes({ sgr: true }), cell)).toBeNull();
+    expect(clickReport(modes({ mouse: true }), { col: 300, row: 1 })).toBeNull();
   });
   test("wheel goes to the program, to arrows, or to the scrollback", () => {
-    expect(scrollAction({ mouse: true, sgr: true, alternateScreen: true }, -2, cell)).toEqual({ kind: "report", text: "\x1b[<64;3;5M".repeat(2) });
-    expect(scrollAction({ mouse: false, sgr: false, alternateScreen: true }, 50, cell)).toEqual({ kind: "arrows", key: "arrow_down", count: MAX_WHEEL_STEPS });
-    expect(scrollAction({ mouse: false, sgr: false, alternateScreen: false }, -3, cell)).toEqual({ kind: "scrollback", lines: -3 });
+    expect(scrollAction(modes({ mouse: true, sgr: true, alternateScreen: true }), -2, cell)).toEqual({ kind: "report", text: "\x1b[<64;3;5M".repeat(2) });
+    expect(scrollAction(modes({ alternateScreen: true }), 50, cell)).toEqual({ kind: "arrows", key: "arrow_down", count: MAX_WHEEL_STEPS });
+    expect(scrollAction(modes({}), -3, cell)).toEqual({ kind: "scrollback", lines: -3 });
+  });
+  test("SGR drag is a press, motions with the button held, and a release", () => {
+    const sgrDrags = modes({ mouse: true, drags: true, sgr: true });
+    expect(dragReport(sgrDrags, "press", cell)).toBe("\x1b[<0;3;5M");
+    expect(dragReport(sgrDrags, "move", { col: 7, row: 4 })).toBe("\x1b[<32;8;5M");
+    expect(dragReport(sgrDrags, "release", { col: 7, row: 4 })).toBe("\x1b[<0;8;5m");
+  });
+  test("X10 drag releases with button 3", () => {
+    const x10Drags = modes({ mouse: true, drags: true });
+    expect(dragReport(x10Drags, "move", cell)).toBe("\x1b[M@#%");
+    expect(dragReport(x10Drags, "release", cell)).toBe("\x1b[M##%");
+  });
+  test("no drag report when the program only reads clicks", () => {
+    expect(dragReport(modes({ mouse: true, sgr: true }), "press", cell)).toBeNull();
   });
 });
 

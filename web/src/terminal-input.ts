@@ -31,6 +31,10 @@ export const sink: InputSink = {
   paste: (text) => enqueue({ kind: "paste", text }),
 };
 
+export function sendMouseReport(text: string) {
+  if (app.current) queue.push({ kind: "text", text });
+}
+
 export const pressKey = (key: string, mods = "", codepoint = 0) =>
   sink.key({ key, mods, text: "", unshifted_codepoint: codepoint } satisfies KeySpec);
 

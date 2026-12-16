@@ -28,6 +28,9 @@ typedef struct {
   size_t cap; // in words
   uint8_t *fmt; // last rv_format_vt output
   size_t fmt_len;
+  uint8_t *clip; // last clipboard write, until rv_take_clipboard takes it
+  size_t clip_len;
+  bool clip_pending;
 } RV;
 
 static uint32_t rgb(GhosttyColorRgb c) {
@@ -57,6 +60,52 @@ static bool ensure_cap(RV *rv, size_t words, size_t used_words) {
   return true;
 }
 
+static void free_clip(RV *rv) {
+  if (rv->clip) ghostty_wasm_free(rv->clip, rv->clip_len ? rv->clip_len : 1);
+  rv->clip = NULL;
+  rv->clip_len = 0;
+}
+
+static bool is_plain_text(GhosttyString mime) {
+  static const char prefix[] = "text/plain";
+  size_t n = sizeof(prefix) - 1;
+  if (mime.len < n) return false;
+  for (size_t i = 0; i < n; i++)
+    if (mime.ptr[i] != (uint8_t)prefix[i]) return false;
+  return mime.len == n || mime.ptr[n] == ';';
+}
+
+// OSC 52 (and OSC 1337 Copy, OSC 5522) writes to the standard clipboard:
+// keep the plain text for JS to pick up with rv_take_clipboard.
+static void on_clipboard_write(GhosttyTerminal term, void *userdata, const GhosttyClipboardWrite *write) {
+  (void)term;
+  RV *rv = userdata;
+  GhosttyClipboardWriteReply reply = GHOSTTY_INIT_SIZED(GhosttyClipboardWriteReply);
+  reply.result = GHOSTTY_CLIPBOARD_WRITE_RESULT_UNSUPPORTED;
+  for (size_t i = 0; write->location == GHOSTTY_CLIPBOARD_LOCATION_STANDARD && i < write->contents_len; i++) {
+    if (!is_plain_text(write->contents[i].mime)) continue;
+    GhosttyString data = write->contents[i].data;
+    uint8_t *copy = ghostty_wasm_alloc(data.len ? data.len : 1);
+    if (!copy) {
+      reply.result = GHOSTTY_CLIPBOARD_WRITE_RESULT_IO_ERROR;
+      break;
+    }
+    for (size_t j = 0; j < data.len; j++) copy[j] = data.ptr[j];
+    free_clip(rv);
+    rv->clip = copy;
+    rv->clip_len = data.len;
+    rv->clip_pending = true;
+    reply.result = GHOSTTY_CLIPBOARD_WRITE_RESULT_SUCCESS;
+    break;
+  }
+  write->reply(write, &reply);
+}
+
+static void install_callbacks(RV *rv) {
+  ghostty_terminal_set(rv->term, GHOSTTY_TERMINAL_OPT_USERDATA, rv);
+  ghostty_terminal_set(rv->term, GHOSTTY_TERMINAL_OPT_CLIPBOARD_WRITE, (const void *)on_clipboard_write);
+}
+
 EXPORT void rv_free(RV *rv) {
   if (!rv) return;
   if (rv->term) ghostty_terminal_free(rv->term);
@@ -65,6 +114,7 @@ EXPORT void rv_free(RV *rv) {
   if (rv->rs) ghostty_render_state_free(rv->rs);
   if (rv->buf) ghostty_wasm_free(rv->buf, rv->cap * sizeof(uint32_t));
   if (rv->fmt) ghostty_free(NULL, rv->fmt, rv->fmt_len);
+  free_clip(rv);
   ghostty_wasm_free(rv, sizeof(RV));
 }
 
@@ -96,6 +146,7 @@ EXPORT int rv_restore(RV *rv, const uint8_t *data, size_t len, size_t *consumed)
     *consumed = off;
     if (rv->term) ghostty_terminal_free(rv->term);
     rv->term = term;
+    install_callbacks(rv);
   }
   ghostty_snapshot_decoder_free(dec);
   return r;
@@ -105,11 +156,23 @@ EXPORT int rv_restore(RV *rv, const uint8_t *data, size_t len, size_t *consumed)
 EXPORT int rv_init_blank(RV *rv, uint16_t cols, uint16_t rows) {
   if (rv->term) ghostty_terminal_free(rv->term);
   rv->term = NULL;
-  return ghostty_terminal_new(NULL, &rv->term, cols, rows);
+  GhosttyResult r = ghostty_terminal_new(NULL, &rv->term, cols, rows);
+  if (r == GHOSTTY_SUCCESS) install_callbacks(rv);
+  return r;
 }
 
 EXPORT void rv_write(RV *rv, const uint8_t *data, size_t len) {
   if (rv->term) ghostty_terminal_vt_write(rv->term, data, len);
+}
+
+// The text of the latest clipboard write since the last call, or NULL.
+// The bytes stay valid until the next clipboard write or rv_free.
+EXPORT uint8_t *rv_take_clipboard(RV *rv, size_t *out_len) {
+  *out_len = 0;
+  if (!rv->clip_pending) return NULL;
+  rv->clip_pending = false;
+  *out_len = rv->clip_len;
+  return rv->clip ? rv->clip : (uint8_t *)"";
 }
 
 EXPORT int rv_resize(RV *rv, uint16_t cols, uint16_t rows, uint32_t cw, uint32_t ch) {

@@ -48,6 +48,7 @@ type Exports = {
   rv_render(rv: number): number;
   rv_format_vt(rv: number, lengthPointer: number): number;
   rv_scrollback_rows(rv: number): number;
+  rv_take_clipboard?(rv: number, lengthPointer: number): number;
 };
 
 let compiled: Promise<WebAssembly.Module> | null = null;
@@ -131,6 +132,16 @@ export class VtTerminal {
   write(data: Uint8Array) {
     if (this.#disposed) return;
     if (data.length) this.#withBytes(data, (pointer) => this.#exports.rv_write(this.#rv, pointer, data.length));
+  }
+
+  takeClipboard(): string | null {
+    const take = this.#exports.rv_take_clipboard;
+    if (this.#disposed || !take) return null;
+    return this.#withAllocation(U32_SLOT_BYTES, (lengthSlot) => {
+      const pointer = take(this.#rv, lengthSlot);
+      if (!pointer) return null;
+      return new TextDecoder().decode(new Uint8Array(this.#exports.memory.buffer, pointer, this.#readU32(lengthSlot)));
+    });
   }
 
   resize(cols: number, rows: number, cellWidth = 0, cellHeight = 0) {

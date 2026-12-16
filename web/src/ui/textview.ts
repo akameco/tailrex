@@ -104,7 +104,7 @@ async function copyFromTextView() {
 export async function copyScreen() {
   const target = app.current;
   if (!target) return;
-  const { content } = await blockMethod(target, "format", { format: "text" });
+  const { content } = await blockMethod(target, "format", { format: "text", unwrap: true });
   const text = String(content ?? "").replace(TRAILING_NEWLINES, "");
   await copyOrShow(text, { copied: t("コピーしました", "Copied"), title: t("画面のテキスト", "Screen text") });
 }

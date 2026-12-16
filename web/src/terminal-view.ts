@@ -21,6 +21,7 @@ export type TerminalViewOptions = {
   onStatus(status: string): void;
   onExit(code: number): void;
   onAtBottom?(atBottom: boolean): void;
+  onClipboard?(text: string): void;
   onFirstFrame?(): void;
   onBackgroundColor?(cssColor: string): void;
 };
@@ -29,7 +30,7 @@ const RETRY_AFTER_STREAM_END_MS = 800;
 const RETRY_AFTER_ERROR_MS = 2000;
 const REPAN_AFTER_RESIZE_MS = 50;
 const CONNECTING_STATUS_DELAY_MS = 200;
-const NO_MODES: TerminalModes = { mouse: false, sgr: false, alternateScreen: false };
+const NO_MODES: TerminalModes = { mouse: false, drags: false, sgr: false, alternateScreen: false };
 
 const rgbCss = (rgb: number) => `rgb(${(rgb >> 16) & 0xff} ${(rgb >> 8) & 0xff} ${rgb & 0xff})`;
 
@@ -299,6 +300,9 @@ export class TerminalView {
         }
         this.#schedule();
       },
+      onClipboard: (text) => {
+        if (this.#active) this.options.onClipboard?.(text);
+      },
       onMessage: (message) => this.#onRexMessage(message),
       onEnd: (reason, detail) => {
         if (this.#stream !== stream || this.#disposed) return;
@@ -479,6 +483,7 @@ export class TerminalView {
     const anyOn = (...modes: number[]) => modes.some((mode) => vt.isModeOn(mode));
     return {
       mouse: anyOn(DecMode.mouseClicks, DecMode.mouseDrags, DecMode.mouseMotion),
+      drags: anyOn(DecMode.mouseDrags, DecMode.mouseMotion),
       sgr: anyOn(DecMode.sgrMouse),
       alternateScreen: anyOn(DecMode.alternateScreen, DecMode.alternateScreenLegacy, DecMode.alternateScreenOriginal),
     };

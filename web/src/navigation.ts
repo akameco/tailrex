@@ -8,7 +8,7 @@ import { orderedBlocks, windowBlocks, type SessionView, type WindowView } from "
 import { TerminalView } from "./terminal-view";
 import { stopScrollMomentum } from "./ui/gestures";
 import { closeSidebarOnMobile, isMobileSidebarOpen } from "./ui/layout";
-import { clearSelection } from "./ui/selection";
+import { clearSelection, copyFromApp } from "./ui/selection";
 import { renderStatus, setPanePillSwipeProgress, setScrollBottomVisible } from "./ui/topbar";
 
 const isPaneTarget = (value: unknown): value is PaneTarget =>
@@ -75,6 +75,7 @@ export const paneManager = new PaneManager({
       onAtBottom: (atBottom) => {
         setScrollBottomVisible(!atBottom);
       },
+      onClipboard: copyFromApp,
       onBackgroundColor,
       onExit: () => {},
     });

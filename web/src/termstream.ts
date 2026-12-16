@@ -6,6 +6,7 @@ export type TermStreamEvents = {
   onChange(): void;
   onMessage(message: RexMessage): void;
   onEnd(reason: StreamEnd, detail: string): void;
+  onClipboard?(text: string): void;
 };
 
 const SNAPSHOT_BURST_PAUSE_MS = 25;
@@ -85,6 +86,8 @@ export class TermStream {
   #feed(bytes: Uint8Array) {
     if (!bytes.length || !this.#filter) return;
     this.#filter.push(bytes);
+    const copied = this.vt.takeClipboard();
+    if (copied) this.events.onClipboard?.(copied);
     this.events.onChange();
   }
 }

@@ -2,10 +2,10 @@ import { app } from "../app";
 import { extractUrl } from "../core/url";
 import { $ } from "../dom";
 import { t } from "../i18n";
-import { orderSelection, wholeScreenSelection, type Selection } from "../vt";
+import { orderSelection, wholeScreenSelection, type Point, type Selection } from "../vt";
+import { sendDrag } from "./app-drag";
 import { copyOrShow, toast } from "./overlay";
 
-const HANDLE_AIM_ABOVE_CELLS = 1.2;
 const BAR_GAP_PX = 10;
 const BAR_MIN_TOP_PX = 60;
 const BAR_BELOW_OFFSET_PX = 28;
@@ -14,21 +14,40 @@ const SCREEN_MARGIN_PX = 8;
 const selectionBar = () => $("#sel-bar");
 const ENDS = ["start", "end"] as const;
 
+// A range selected inside a program by a forwarded drag; the handles re-drag it.
+let appRange: { anchor: Point; head: Point } | null = null;
+
+const appSelection = () => (appRange ? orderSelection(appRange.anchor, appRange.head) : null);
+
 export function setSelection(selection: Selection | null) {
   const view = app.view;
   if (!view) return;
+  appRange = null;
   view.setSelection(selection);
   placeHandles();
   if (!selection) selectionBar().hidden = true;
 }
 
 export function clearSelection() {
+  clearAppRange();
   if (app.view?.selection) setSelection(null);
+}
+
+export function showAppRange(anchor: Point, head: Point) {
+  if (app.view?.selection) setSelection(null);
+  appRange = { anchor, head };
+  placeHandles();
+}
+
+export function clearAppRange() {
+  if (!appRange) return;
+  appRange = null;
+  placeHandles();
 }
 
 function placeHandles() {
   const { view } = app;
-  const selection = view?.selection;
+  const selection = view?.selection ?? appSelection();
   for (const end of ENDS) {
     const handle = $(`#sel-${end}`);
     handle.hidden = !selection;
@@ -36,6 +55,7 @@ function placeHandles() {
     const cell = end === "start" ? view.cellClientRect(selection.startCol, selection.startRow) : view.cellClientRect(selection.endCol, selection.endRow);
     handle.style.left = `${end === "start" ? cell.left : cell.left + cell.width}px`;
     handle.style.top = `${cell.top + cell.height}px`;
+    handle.style.setProperty("--line-h", `${cell.height}px`);
   }
 }
 
@@ -49,11 +69,42 @@ export function finishSelection() {
   if (text) void copyOnSelect(text);
 }
 
-async function copyOnSelect(text: string) {
+async function copyOnSelect(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
     toast(t("コピーしました", "Copied"));
-  } catch {}
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const REPEATED_APP_COPY_MS = 1000;
+
+let pendingAppCopy: string | null = null;
+let appCopyInFlight = false;
+let lastAppCopy = { text: "", at: 0 };
+
+export function copyFromApp(text: string) {
+  if (text === lastAppCopy.text && performance.now() - lastAppCopy.at < REPEATED_APP_COPY_MS) return;
+  pendingAppCopy = text;
+  void flushAppCopy();
+}
+
+async function flushAppCopy() {
+  const text = pendingAppCopy;
+  if (appCopyInFlight || text === null) return;
+  appCopyInFlight = true;
+  const copied = await copyOnSelect(text);
+  appCopyInFlight = false;
+  if (!copied) return;
+  lastAppCopy = { text, at: performance.now() };
+  if (pendingAppCopy === text) pendingAppCopy = null;
+  else void flushAppCopy();
+}
+
+function retryAppCopy() {
+  void flushAppCopy();
 }
 
 function showSelectionBar() {
@@ -99,21 +150,45 @@ function selectWholeScreen() {
 function dragHandle(end: (typeof ENDS)[number]) {
   const handle = $(`#sel-${end}`);
   const finishDrag = (e: PointerEvent) => {
-    if (handle.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId);
-    finishSelection();
+    const captured = handle.hasPointerCapture(e.pointerId);
+    if (captured) handle.releasePointerCapture(e.pointerId);
+    if (!appRange) finishSelection();
+    else if (captured) sendDrag("release", appRange.head);
   };
+  const fixedEndOf = (selection: Selection): Point =>
+    end === "start" ? { col: selection.endCol, row: selection.endRow } : { col: selection.startCol, row: selection.startRow };
+  const movingEndOf = (selection: Selection): Point =>
+    end === "start" ? { col: selection.startCol, row: selection.startRow } : { col: selection.endCol, row: selection.endRow };
+  let grabOffset = { x: 0, y: 0 };
   handle.addEventListener("pointerdown", (e) => {
     e.stopPropagation();
     e.preventDefault();
     handle.setPointerCapture(e.pointerId);
     selectionBar().hidden = true;
+    const { view } = app;
+    const shown = view?.selection ?? appSelection();
+    if (!view || !shown) return;
+    const moving = movingEndOf(shown);
+    const target = view.cellClientRect(moving.col, moving.row);
+    grabOffset = { x: target.left + target.width / 2 - e.clientX, y: target.top + target.height / 2 - e.clientY };
+    if (!appRange) return;
+    const anchor = fixedEndOf(shown);
+    appRange = { anchor, head: moving };
+    sendDrag("press", anchor);
+    sendDrag("move", moving);
   });
   handle.addEventListener("pointermove", (e) => {
     const { view } = app;
-    const selection = view?.selection;
-    if (!handle.hasPointerCapture(e.pointerId) || !view || !selection) return;
-    const fixedEnd = end === "start" ? { col: selection.endCol, row: selection.endRow } : { col: selection.startCol, row: selection.startRow };
-    setSelection(orderSelection(fixedEnd, view.cellAt(e.clientX, e.clientY - view.cellHeight * HANDLE_AIM_ABOVE_CELLS)));
+    if (!handle.hasPointerCapture(e.pointerId) || !view) return;
+    const cell = view.cellAt(e.clientX + grabOffset.x, e.clientY + grabOffset.y);
+    if (appRange) {
+      if (cell.col === appRange.head.col && cell.row === appRange.head.row) return;
+      appRange.head = cell;
+      sendDrag("move", cell);
+      return placeHandles();
+    }
+    const selection = view.selection;
+    if (selection) setSelection(orderSelection(fixedEndOf(selection), cell));
   });
   handle.addEventListener("pointerup", finishDrag);
   handle.addEventListener("pointercancel", finishDrag);
@@ -122,7 +197,10 @@ function dragHandle(end: (typeof ENDS)[number]) {
 const isCopyShortcut = (e: KeyboardEvent) =>
   e.key.toLowerCase() === "c" && ((e.metaKey && !e.ctrlKey) || (e.ctrlKey && e.shiftKey));
 
+const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+
 export function setUpSelection() {
+  document.documentElement.dataset.platform = isIOS() ? "ios" : "android";
   for (const end of ENDS) dragHandle(end);
   $("#sel-open").addEventListener("click", () => {
     const url = $("#sel-open").dataset.url;
@@ -145,8 +223,11 @@ export function setUpSelection() {
     toast(t("コピーしました", "Copied"));
   });
 
+  addEventListener("focus", retryAppCopy);
+  document.addEventListener("pointerdown", retryAppCopy, { capture: true });
+
   visualViewport?.addEventListener("resize", () => {
-    if (!app.view?.selection) return;
+    if (!app.view?.selection && !appRange) return;
     placeHandles();
     if (!selectionBar().hidden) showSelectionBar();
   });

@@ -7,7 +7,8 @@ import { $ } from "../dom";
 import { paneManager } from "../navigation";
 import { input, pressKey, sink } from "../terminal-input";
 import { lineAt, orderSelection, urlAt, wordAt, type Point as Cell } from "../vt";
-import { clearSelection, finishSelection, openUrl, setSelection } from "./selection";
+import { sendDrag } from "./app-drag";
+import { clearAppRange, clearSelection, finishSelection, openUrl, setSelection, showAppRange } from "./selection";
 import { openTextView } from "./textview";
 
 const LONG_PRESS_MS = 450;
@@ -29,8 +30,10 @@ type Gesture = {
   velocityY: number;
   pendingScrollPx: number;
   moved: boolean;
-  mode: "pending" | "scroll" | "select" | "pane-swipe";
+  mode: "pending" | "scroll" | "select" | "app-drag" | "pane-swipe";
   selectionAnchor: Cell | null;
+  appStart: Cell | null;
+  appCell: Cell | null;
   isMouse: boolean;
   longPress: ReturnType<typeof setTimeout> | undefined;
 };
@@ -120,7 +123,13 @@ const pointOf = (e: PointerEvent): Point => ({ x: e.clientX, y: e.clientY });
 
 function endGesture() {
   clearTimeout(gesture?.longPress);
+  if (gesture?.mode === "app-drag" && gesture.appCell) sendDrag("release", gesture.appCell);
   gesture = null;
+}
+
+function touchCellAt(x: number, y: number): Cell | null {
+  const { view } = app;
+  return view ? view.cellAt(x, y - view.cellHeight * TOUCH_AIM_ABOVE_CELLS) : null;
 }
 
 function fingerPair() {
@@ -165,6 +174,7 @@ function sendClick(at: Point) {
 function onPointerDown(e: PointerEvent) {
   stoppedMomentumOnDown = stopScrollMomentum();
   if (!app.view || !app.view.mounted) return;
+  clearAppRange();
   const isMouse = e.pointerType === "mouse";
   if (isMouse && e.button !== PRIMARY_BUTTON) return;
   if (!isMouse) {
@@ -184,6 +194,8 @@ function onPointerDown(e: PointerEvent) {
     moved: false,
     mode: "pending",
     selectionAnchor: null,
+    appStart: null,
+    appCell: null,
     isMouse,
     longPress: undefined,
   };
@@ -200,10 +212,27 @@ function capturePointer(pointerId: number) {
 
 function onLongPress(pressed: Gesture) {
   pressed.longPress = undefined;
-  if (pressed.mode !== "pending" || pressed.moved || !app.view) return;
-  pressed.mode = "scroll";
+  const { view } = app;
+  if (pressed.mode !== "pending" || pressed.moved || !view) return;
   navigator.vibrate?.(LONG_PRESS_VIBRATION_MS);
+  const cell = touchCellAt(pressed.start.x, pressed.start.y);
+  if (cell && app.current && !view.reflowing && view.modes().drags) {
+    pressed.mode = "app-drag";
+    pressed.appStart = cell;
+    pressed.appCell = cell;
+    sendDrag("press", cell);
+    return;
+  }
+  pressed.mode = "scroll";
   void openTextView();
+}
+
+function dragInApp(dragging: Gesture, e: PointerEvent) {
+  const cell = touchCellAt(e.clientX, e.clientY);
+  const last = dragging.appCell;
+  if (!cell || (last && cell.col === last.col && cell.row === last.row)) return;
+  dragging.appCell = cell;
+  sendDrag("move", cell);
 }
 
 function onPointerMove(e: PointerEvent) {
@@ -220,6 +249,7 @@ function onPointerMove(e: PointerEvent) {
   }
   if (!view) return;
   if (gesture.mode === "select") return extendSelection(gesture, e);
+  if (gesture.mode === "app-drag") return dragInApp(gesture, e);
   if (gesture.mode === "pane-swipe") return swipePane(gesture, e);
 
   const slop = gesture.isMouse ? TAP_SLOP_PX.mouse : TAP_SLOP_PX.touch;
@@ -334,6 +364,12 @@ function onPointerUp(e: PointerEvent) {
   const ended = gesture;
   endGesture();
   if (!ended) return;
+  if (ended.mode === "app-drag") {
+    tapChain = null;
+    const { appStart, appCell } = ended;
+    if (appStart && appCell && (appStart.col !== appCell.col || appStart.row !== appCell.row)) showAppRange(appStart, appCell);
+    return;
+  }
   if (ended.mode === "pane-swipe") {
     tapChain = null;
     paneManager.endSwipe(e.clientX - ended.start.x, ended.velocityX);
@@ -394,6 +430,7 @@ function onWheel(e: WheelEvent) {
   const { view } = app;
   if (!view) return;
   e.preventDefault();
+  clearAppRange();
   wheelPx += e.deltaMode === LINE_DELTA_MODE ? e.deltaY * view.cellHeight : e.deltaY;
   const lines = Math.trunc(wheelPx / view.cellHeight);
   if (!lines) return;

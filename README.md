@@ -45,8 +45,10 @@ It is the same Rex session: the Mac keeps running everything, and the phone is o
 - **Jump to bottom** (`↓`) button appears while scrolled back
 
 **Read and copy**
-- Long press opens the scrollback as plain text: native selection, copy, search, and clickable URL links
+- Long press opens the scrollback as plain text: native selection, copy, search, and clickable URL links. "Select text…" in the menu opens it too
+- In programs that read mouse drags, such as Claude Code, long press and then move your finger to select inside the program. The program copies the original text without its display line breaks, and it lands in this device's clipboard (OSC 52, below). Drag the handles at either end to adjust the range afterwards
 - Tap a URL (or `Cmd/Ctrl + click` on desktop) to open or copy it; double tap selects a word and triple tap selects a logical line. A selection is copied to the device's clipboard as soon as it is made, with wrapped URLs copied as one line
+- Text copied by programs such as Claude Code, vim, or tmux (OSC 52) lands in this device's clipboard too, even when the selection was made on the Mac. If the page isn't in front, the copy happens the next time you come back and touch it
 
 **Send things to the Mac**
 - Attach icon or Android's share sheet: photos, screenshots, logs go to `~/Downloads/rex-web` and their paths are typed into the terminal — handy for "look at this screenshot" in Claude Code

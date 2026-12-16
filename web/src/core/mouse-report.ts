@@ -1,4 +1,4 @@
-export type TerminalModes = { mouse: boolean; sgr: boolean; alternateScreen: boolean };
+export type TerminalModes = { mouse: boolean; drags: boolean; sgr: boolean; alternateScreen: boolean };
 export type Cell = { col: number; row: number };
 
 const ESC = "\x1b";
@@ -6,6 +6,7 @@ const X10_MAX_COORDINATE = 223;
 const X10_OFFSET = 32;
 const LEFT_BUTTON = 0;
 const X10_RELEASE = 3;
+const MOTION = 32;
 const WHEEL_UP = 64;
 const WHEEL_DOWN = 65;
 export const MAX_WHEEL_STEPS = 10;
@@ -18,6 +19,16 @@ export function clickReport(modes: TerminalModes, cell: Cell): string | null {
   if (modes.sgr) return sgr(LEFT_BUTTON, cell, "M") + sgr(LEFT_BUTTON, cell, "m");
   if (cell.col < X10_MAX_COORDINATE && cell.row < X10_MAX_COORDINATE) return x10(LEFT_BUTTON, cell) + x10(X10_RELEASE, cell);
   return null;
+}
+
+export type DragPhase = "press" | "move" | "release";
+
+export function dragReport(modes: TerminalModes, phase: DragPhase, cell: Cell): string | null {
+  if (!modes.drags) return null;
+  const button = phase === "move" ? LEFT_BUTTON + MOTION : LEFT_BUTTON;
+  if (modes.sgr) return sgr(button, cell, phase === "release" ? "m" : "M");
+  if (cell.col >= X10_MAX_COORDINATE || cell.row >= X10_MAX_COORDINATE) return null;
+  return x10(phase === "release" ? X10_RELEASE : button, cell);
 }
 
 export type ScrollAction =
