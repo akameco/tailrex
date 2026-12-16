@@ -1,10 +1,9 @@
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { extname, join } from "node:path";
 import { badRequest, jsonResponse, textResponse } from "./http";
 
-export const uploadDir = () => process.env.REX_WEB_UPLOAD_DIR ?? join(homedir(), "Downloads", "rex-web");
+export const uploadDir = () => process.env.REX_WEB_UPLOAD_DIR ?? "/tmp/rex-web";
 
 const DEFAULT_MAX_UPLOAD_MB = 100;
 const BYTES_PER_MIB = 1024 * 1024;

@@ -64,6 +64,7 @@ export type MenuItem = { label: string; run: () => unknown; danger?: boolean } |
 
 let menuAnchor: HTMLElement | undefined;
 let anchorOfMenuOpenAtPress: HTMLElement | undefined;
+let menuGeneration = 0;
 
 const menuIsOpen = () => $("#menu").matches(":popover-open");
 
@@ -84,6 +85,7 @@ export function toggleMenu(anchor: HTMLElement, items: MenuItem[]) {
 
 export function menu(anchor: HTMLElement, items: MenuItem[]) {
   const root = $("#menu");
+  const generation = ++menuGeneration;
   if (root.matches(":popover-open")) root.hidePopover();
   menuAnchor = anchor;
   root.replaceChildren(
@@ -94,9 +96,10 @@ export function menu(anchor: HTMLElement, items: MenuItem[]) {
             {
               className: cx("menu-item", item.danger && "danger"),
               role: "menuitem",
+              onpointerdown: (e: Event) => e.preventDefault(),
               onclick: () => {
-                root.hidePopover();
                 void item.run();
+                if (menuGeneration === generation && root.matches(":popover-open")) root.hidePopover();
               },
             },
             item.label,

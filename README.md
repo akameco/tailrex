@@ -51,7 +51,7 @@ It is the same Rex session: the Mac keeps running everything, and the phone is o
 - Text copied by programs such as Claude Code, vim, or tmux (OSC 52) lands in this device's clipboard too, even when the selection was made on the Mac. If the page isn't in front, the copy happens the next time you come back and touch it
 
 **Send things to the Mac**
-- Attach icon or Android's share sheet: photos, screenshots, logs go to `~/Downloads/rex-web` and their paths are typed into the terminal — handy for "look at this screenshot" in Claude Code
+- Attach icon or Android's share sheet: photos, screenshots, and files go to `/tmp/rex-web` and their paths are typed into the terminal. In AI CLI panes (Claude Code, Codex, Antigravity, etc.), logs and text files are pasted inline and images are pasted one path at a time so the CLI attaches them directly without permission prompts
 - Snippets icon: `/clear`, `continue`, `git status`… sent with Enter in one tap; add or remove your own
 - Text keys (`/` `-` to start): long press to change what they type, without Enter; leave it empty to restore
 
@@ -83,7 +83,7 @@ server/server.ts on 127.0.0.1:7298 (bun)
    ├─ the app (dist/)
    ├─ /api/control, /api/data  →  Rex's Unix socket (WebSocket relay)
    ├─ /api/push/*               →  Web Push for waiting panes
-   └─ /api/upload               →  ~/Downloads/rex-web
+   └─ /api/upload               →  /tmp/rex-web
 ```
 
 The browser restores each pane from Rex's Ghostty snapshot, then feeds the live byte stream into libghostty-vt and draws the screen on a canvas. Programs report their state (working, blocked, done) to Rex with OSC 7501; Claude Code does this on its own.
@@ -106,7 +106,7 @@ rex-web gives whoever can open it a shell on your Mac, so it is locked down by d
 | `REX_WEB_HTTPS_PORT` | `7443` | Port for `tailscale serve` (setup only) |
 | `REX_WEB_ALLOWED_LOGINS` | the Mac's Tailscale login | Who may connect |
 | `REX_WEB_PUSH_MAC_IDLE_SECS` | `60` | Don't notify if the Mac was used more recently than this |
-| `REX_WEB_UPLOAD_DIR` | `~/Downloads/rex-web` | Where uploads go |
+| `REX_WEB_UPLOAD_DIR` | `/tmp/rex-web` | Where uploads go |
 | `REX_WEB_UPLOAD_MAX_MB` | `100` | Largest upload |
 | `REX_WEB_FRAME_ORIGINS` | (none) | Comma-separated origins that may frame the app and send it text and files with `postMessage`, such as `chrome-extension://<id>` for a side panel |
 

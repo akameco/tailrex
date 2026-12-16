@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 const dir = mkdtempSync(join(tmpdir(), "rex-web-upload-"));
 process.env.REX_WEB_UPLOAD_DIR = dir;
-const { maxUploadBytes, upload } = await import("../server/upload");
+const { maxUploadBytes, upload, uploadDir } = await import("../server/upload");
 
 const post = (name: string, body: string) =>
   upload(new Request("http://x/api/upload", { method: "POST", body, headers: { "x-file-name": encodeURIComponent(name), "content-length": String(body.length) } }));
@@ -44,5 +44,16 @@ test("invalid REX_WEB_UPLOAD_MAX_MB falls back to default and body limit rejects
   } finally {
     if (previous === undefined) delete process.env.REX_WEB_UPLOAD_MAX_MB;
     else process.env.REX_WEB_UPLOAD_MAX_MB = previous;
+  }
+});
+
+test("uploadDir defaults to /tmp/rex-web when REX_WEB_UPLOAD_DIR is unset", () => {
+  const previous = process.env.REX_WEB_UPLOAD_DIR;
+  try {
+    delete process.env.REX_WEB_UPLOAD_DIR;
+    expect(uploadDir()).toBe("/tmp/rex-web");
+  } finally {
+    if (previous === undefined) delete process.env.REX_WEB_UPLOAD_DIR;
+    else process.env.REX_WEB_UPLOAD_DIR = previous;
   }
 });
