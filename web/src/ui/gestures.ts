@@ -4,7 +4,7 @@ import { distanceAndMidpoint, type Point } from "../core/zoom";
 import { $ } from "../dom";
 import { input, pressKey, sink } from "../terminal-input";
 import { lineAt, orderSelection, urlAt, wordAt, type Point as Cell } from "../vt";
-import { clearSelection, openUrl, setSelection, showSelectionBar } from "./selection";
+import { clearSelection, finishSelection, openUrl, setSelection } from "./selection";
 import { openTextView } from "./textview";
 
 const LONG_PRESS_MS = 450;
@@ -214,18 +214,18 @@ function selectTargetAt(kind: "url" | "word" | "line", at: Point): boolean {
   const cell = view.cellAt(at.x, at.y);
   if (kind === "line") {
     setSelection(lineAt(view.frame, cell.row));
-    showSelectionBar();
+    finishSelection();
     return true;
   }
   const hit = urlAt(view.frame, cell.col, cell.row);
   if (kind === "url") {
     if (!hit) return false;
     setSelection(hit.selection);
-    showSelectionBar();
+    finishSelection();
     return true;
   }
   setSelection(hit ? hit.selection : wordAt(view.frame, cell.col, cell.row));
-  showSelectionBar();
+  finishSelection();
   return true;
 }
 
@@ -236,7 +236,7 @@ function onPointerUp(e: PointerEvent) {
   if (!ended) return;
   if (ended.mode === "select") {
     tapChain = null;
-    return showSelectionBar();
+    return finishSelection();
   }
   if (ended.moved) {
     tapChain = null;

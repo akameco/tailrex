@@ -22,6 +22,10 @@ export type WindowView = {
 
 export type SessionView = { revision: number; session_id: string; label: string; active_window_id?: string; windows: WindowView[] };
 
+export type ProcessEntry = { pid: number; name: string; argv0?: string; invoked_path?: string; path?: string; script?: string; cwd?: string };
+
+export type BlockProcess = { foreground?: ProcessEntry | null; child?: ProcessEntry | null; ancestors?: ProcessEntry[] | null };
+
 export type ProgramStatus = { status: string; msg?: string; kind?: string; app?: string; progress?: number | null; updatedAt?: string };
 
 export type SessionEntry = { session_id: string; label: string; view: SessionView | null };
@@ -61,6 +65,17 @@ export function pickStatus(records: StatusRecord[]): ProgramStatus | null {
   return worstStatus(statuses);
 }
 
+export function pickApp(records: StatusRecord[]): string | null {
+  const nonEmpty = (record: StatusRecord) => {
+    const app = (record.effective_app ?? record.app)?.trim();
+    return app || null;
+  };
+  const active = records.find((record) => !QUIET_STATES.has(String(record.state ?? "")) && nonEmpty(record));
+  if (active) return nonEmpty(active);
+  const anyRecord = records.find((record) => nonEmpty(record));
+  return anyRecord ? nonEmpty(anyRecord) : null;
+}
+
 export const worstStatus = (statuses: (ProgramStatus | null | undefined)[]): ProgramStatus | null =>
   statuses.reduce<ProgramStatus | null>((worst, status) => (status && (!worst || rank(status) > rank(worst)) ? status : worst), null);
 
@@ -95,6 +110,8 @@ export class Store {
   sessions: SessionEntry[] = [];
   status = new Map<string, ProgramStatus>();
   titles = new Map<string, string>();
+  processes = new Map<string, BlockProcess>();
+  apps = new Map<string, string>();
   #listeners = new Set<() => void>();
   #listReload = new Debouncer<"list">(COALESCE_MS.list);
   #sessionRefresh = new Debouncer<string>(COALESCE_MS.session);
@@ -147,6 +164,8 @@ export class Store {
     }
     for (const blockId of this.status.keys()) if (!alive.has(blockId)) this.status.delete(blockId);
     for (const blockId of this.titles.keys()) if (!alive.has(blockId)) this.titles.delete(blockId);
+    for (const blockId of this.processes.keys()) if (!alive.has(blockId)) this.processes.delete(blockId);
+    for (const blockId of this.apps.keys()) if (!alive.has(blockId)) this.apps.delete(blockId);
   }
 
   async #reloadList() {
@@ -180,9 +199,24 @@ export class Store {
 
   async #loadStatus(sessionId: string, blockId: string) {
     const blockMethod = (method: string) => this.rex.call("block.method", { session_id: sessionId, block_id: blockId, method, args: {} });
-    const status = pickStatus((await blockMethod("program_status")).records ?? []);
+    const [statusResult, processResult] = await Promise.all([
+      blockMethod("program_status"),
+      blockMethod("process").catch(() => null),
+    ]);
+    const records: StatusRecord[] = statusResult?.records ?? [];
+    const status = pickStatus(records);
     if (status) this.status.set(blockId, status);
     else this.status.delete(blockId);
+    const appName = pickApp(records);
+    if (appName) this.apps.set(blockId, appName);
+    else this.apps.delete(blockId);
+    if (processResult && typeof processResult === "object") {
+      this.processes.set(blockId, {
+        foreground: processResult.foreground ?? null,
+        child: processResult.child ?? null,
+        ancestors: processResult.ancestors ?? null,
+      });
+    }
     if (!this.titles.has(blockId)) {
       const { title } = await blockMethod("title");
       if (typeof title === "string") this.titles.set(blockId, title);
@@ -207,13 +241,34 @@ export class Store {
         this.#statusLoad.cancel(closedId);
         this.status.delete(closedId);
         this.titles.delete(closedId);
+        this.processes.delete(closedId);
+        this.apps.delete(closedId);
       }
     }
     this.#sessionRefresh.run(sessionId, () => this.refreshSession(sessionId));
   }
 
-  #onBlockEvent(sessionId: string, { name = "", block_id: blockId, payload }: { name?: string; block_id: string; payload?: { title?: unknown } }) {
+  #onBlockEvent(
+    sessionId: string,
+    {
+      name = "",
+      block_id: blockId,
+      payload,
+    }: {
+      name?: string;
+      block_id: string;
+      payload?: { title?: unknown; foreground?: ProcessEntry | null; ancestors?: ProcessEntry[] | null };
+    },
+  ) {
     if (name.startsWith("program_status")) this.#loadStatusSoon(sessionId, blockId);
+    if (name === "process_changed") {
+      this.processes.set(blockId, {
+        foreground: payload?.foreground ?? null,
+        child: this.processes.get(blockId)?.child ?? null,
+        ancestors: payload?.ancestors ?? null,
+      });
+      this.#emit();
+    }
     if (name === "title_changed" && typeof payload?.title === "string") {
       this.titles.set(blockId, payload.title);
       this.#emit();

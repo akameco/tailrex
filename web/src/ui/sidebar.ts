@@ -1,6 +1,7 @@
 import { closeSession, closeWindow, moveSession, newWindow, renameSession, renameWindow } from "../actions";
 import { app, rex, store } from "../app";
 import { filterSessions, hasAttentionStatus } from "../core/sidebar-filter";
+import { TOOL_META } from "../core/tool-icon";
 import { $, cx, h } from "../dom";
 import { t } from "../i18n";
 import { expanded, select, toggleExpanded } from "../navigation";
@@ -8,7 +9,8 @@ import { orderedBlocks, worstStatus, type SessionEntry, type WindowView } from "
 import { saveSettings, settings } from "../settings";
 import { menu } from "./overlay";
 import { renderStatusList } from "./status-list";
-import { statusDot, statusLine, statusOf, windowName, windowStatus } from "./status";
+import { blockTool, sessionTool, statusLine, statusOf, windowName, windowStatus, windowTool } from "./status";
+import { toolBadge } from "./tool-icons";
 
 let searchQuery = "";
 
@@ -30,7 +32,7 @@ function sessionHeader(session: SessionEntry, index: number, open: boolean) {
     h(
       "button",
       { className: "session-name", onclick: () => select(session.session_id) },
-      statusDot(worstStatus(windows.map(windowStatus))),
+      toolBadge(sessionTool(session), worstStatus(windows.map(windowStatus))),
       h("span", { className: "label" }, session.label),
       h("span", { className: "count" }, session.view ? String(windows.length) : "…"),
     ),
@@ -64,7 +66,7 @@ function windowRow(session: SessionEntry, window: WindowView, index: number) {
     h(
       "button",
       { className: "window-name", onclick: () => select(session.session_id, window.window_id, undefined, { focusOnMac: true }) },
-      statusDot(windowStatus(window)),
+      toolBadge(windowTool(window), windowStatus(window)),
       h("span", { className: "label" }, windowName(window, index)),
       paneCount > 1 && h("span", { className: "count" }, t(`${paneCount} ペイン`, `${paneCount} panes`)),
     ),
@@ -99,7 +101,17 @@ function sessionItem(session: SessionEntry, index: number, windows: WindowView[]
 const REFRESH_TIMES_MS = 30_000;
 
 function renderSessionTree() {
-  const filtered = filterSessions(store.sessions, searchQuery, (id) => store.titles.get(id), statusOf);
+  const filtered = filterSessions(
+    store.sessions,
+    searchQuery,
+    (id) => store.titles.get(id),
+    statusOf,
+    (id) => {
+      const toolId = blockTool(id);
+      const fg = store.processes.get(id)?.foreground;
+      return [TOOL_META[toolId].label, toolId, store.apps.get(id), fg?.name, fg?.argv0];
+    },
+  );
   const items = filtered.map(({ session, windows }, index) =>
     sessionItem(session, index, windows, Boolean(searchQuery.trim())),
   );

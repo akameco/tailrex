@@ -1,6 +1,7 @@
 import { store } from "../app";
 import { headline } from "../core/headline";
 import { blockName as nameOf, windowName as windowNameOf } from "../core/names";
+import { detectTool, processFallbackLabel, type ToolId } from "../core/tool-icon";
 import { cx, h } from "../dom";
 import { t } from "../i18n";
 import { select } from "../navigation";
@@ -10,11 +11,56 @@ const titleOf = (blockId: string) => store.titles.get(blockId);
 
 export const blockName = (blockId: string, fallback?: string) => nameOf(titleOf, blockId, fallback);
 
-export const windowName = (window: WindowView, index: number) => windowNameOf(window, t(`タブ ${index + 1}`, `Tab ${index + 1}`), titleOf);
-
 export const statusOf = (blockId: string) => store.status.get(blockId);
 
 export const windowStatus = (window: WindowView) => worstStatus(orderedBlocks(window).map((b) => statusOf(b.block_id)));
+
+const TOOL_STATUS_RANK: Partial<Record<string, number>> = { blocked: 4, error: 3, working: 2, done: 1 };
+
+export const blockTool = (blockId: string): ToolId =>
+  detectTool({
+    app: store.apps.get(blockId),
+    process: store.processes.get(blockId),
+    title: store.titles.get(blockId),
+    hasActiveStatus: store.status.has(blockId),
+  });
+
+export function windowTool(window: WindowView): ToolId {
+  const blocks = orderedBlocks(window);
+  if (blocks.length === 0) return "shell";
+  let best = blocks.find((b) => b.block_id === window.focused_block_id) ?? blocks[0]!;
+  let bestRank = TOOL_STATUS_RANK[statusOf(best.block_id)?.status ?? ""] ?? 0;
+  for (const block of blocks) {
+    const rank = TOOL_STATUS_RANK[statusOf(block.block_id)?.status ?? ""] ?? 0;
+    if (rank > bestRank) {
+      best = block;
+      bestRank = rank;
+    }
+  }
+  return blockTool(best.block_id);
+}
+
+export function sessionTool(session: SessionEntry): ToolId {
+  const windows = session.view?.windows ?? [];
+  if (windows.length === 0) return "shell";
+  let best = windows.find((w) => w.window_id === session.view?.active_window_id) ?? windows[0]!;
+  let bestRank = TOOL_STATUS_RANK[windowStatus(best)?.status ?? ""] ?? 0;
+  for (const window of windows) {
+    const rank = TOOL_STATUS_RANK[windowStatus(window)?.status ?? ""] ?? 0;
+    if (rank > bestRank) {
+      best = window;
+      bestRank = rank;
+    }
+  }
+  return windowTool(best);
+}
+
+export function windowName(window: WindowView, index: number) {
+  const blocks = orderedBlocks(window);
+  const shown = blocks.find((b) => b.block_id === window.focused_block_id) ?? blocks[0];
+  const smartFallback = shown ? processFallbackLabel(store.processes.get(shown.block_id), blockTool(shown.block_id)) : undefined;
+  return windowNameOf(window, smartFallback ?? t(`タブ ${index + 1}`, `Tab ${index + 1}`), titleOf);
+}
 
 export function statusDot(status: ProgramStatus | null | undefined) {
   if (!status) return h("span", { className: "dot" });

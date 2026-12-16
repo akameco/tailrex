@@ -1,10 +1,11 @@
+import { isKeybarExpanded } from "../core/keybar-state";
 import { $, cx, h } from "../dom";
 import { t } from "../i18n";
 import type { Mods } from "../input";
 import { isStringArray, readJson, writeJson } from "../settings";
-import { imeField, input, pressKey, sink } from "../terminal-input";
+import { imeField, input, pressKey } from "../terminal-input";
 import { pickFiles } from "../uploads";
-import { keyboardVisible } from "./layout";
+import { isTouchScreen, keyboardVisible, onViewportChange } from "./layout";
 import { dialog } from "./overlay";
 import { openSnippets } from "./snippets";
 
@@ -16,7 +17,6 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 
 const ICONS = {
   attach: ["M20.5 11.5 12 20a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4L15 7.5"],
-  paste: ["M9 3.5h6v3H9z", "M9 5H5.5v15.5h13V5H15"],
   keyboard: [
     "M4 6h16a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 20 18H4a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 4 6Z",
     "M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14h8",
@@ -30,10 +30,10 @@ const ICONS = {
 };
 
 type Key =
-  | { kind: "key"; label: string; key: string; area?: string; icon?: keyof typeof ICONS }
-  | { kind: "mod"; label: string; mod: keyof Mods }
-  | { kind: "text"; slot: number }
-  | { kind: "action"; label: string; run: () => unknown; area?: string; icon?: keyof typeof ICONS };
+  | { kind: "key"; label: string; key: string; area?: string; icon?: keyof typeof ICONS; imeOnly?: boolean }
+  | { kind: "mod"; label: string; mod: keyof Mods; area?: string; imeOnly?: boolean }
+  | { kind: "text"; slot: number; area?: string; imeOnly?: boolean }
+  | { kind: "action"; label: string; run: () => unknown; area?: string; icon?: keyof typeof ICONS; imeOnly?: boolean };
 
 function icon(name: keyof typeof ICONS) {
   const svg = document.createElementNS(SVG_NS, "svg");
@@ -47,18 +47,6 @@ function icon(name: keyof typeof ICONS) {
   return svg;
 }
 
-async function pasteClipboard() {
-  const text = await navigator.clipboard.readText().catch(() =>
-    dialog({
-      title: t("貼り付け", "Paste"),
-      message: t("クリップボードを読めませんでした。ここに貼り付けてください。", "Couldn't read the clipboard. Paste here instead."),
-      value: "",
-      ok: t("送る", "Send"),
-    }),
-  );
-  if (text) sink.paste(text);
-}
-
 function toggleSoftKeyboard() {
   if (keyboardVisible()) imeField().blur();
   else input.focus();
@@ -66,19 +54,19 @@ function toggleSoftKeyboard() {
 
 const KEYS: Key[] = [
   { kind: "action", label: t("キーボード", "Keyboard"), run: toggleSoftKeyboard, area: "kb-keyboard", icon: "keyboard" },
-  { kind: "key", label: "Esc", key: "escape" },
-  { kind: "key", label: "Tab", key: "tab" },
-  { kind: "mod", label: "Ctrl", mod: "ctrl" },
-  { kind: "mod", label: "Alt", mod: "alt" },
-  { kind: "action", label: t("ファイルを送る", "Attach a file"), run: pickFiles, area: "kb-attach", icon: "attach" },
-  { kind: "action", label: "^C", run: () => pressKey(CTRL_C.key, CTRL_C.mods, CTRL_C.codepoint) },
-  ...DEFAULT_TEXT_KEYS.map((_, slot): Key => ({ kind: "text", slot })),
-  { kind: "mod", label: "Shift", mod: "shift" },
-  { kind: "key", label: t("左", "Left"), key: "arrow_left", area: "kb-left", icon: "left" },
+  { kind: "key", label: "Esc", key: "escape", area: "kb-esc" },
+  { kind: "key", label: "Tab", key: "tab", area: "kb-tab" },
+  { kind: "mod", label: "Ctrl", mod: "ctrl", area: "kb-ctrl", imeOnly: true },
+  { kind: "mod", label: "Alt", mod: "alt", area: "kb-alt", imeOnly: true },
+  { kind: "action", label: "^C", run: () => pressKey(CTRL_C.key, CTRL_C.mods, CTRL_C.codepoint), area: "kb-ctrlc" },
+  { kind: "text", slot: 0, area: "kb-text-0", imeOnly: true },
+  { kind: "text", slot: 1, area: "kb-text-1", imeOnly: true },
+  { kind: "mod", label: "Shift", mod: "shift", area: "kb-shift", imeOnly: true },
+  { kind: "key", label: t("左", "Left"), key: "arrow_left", area: "kb-left", icon: "left", imeOnly: true },
   { kind: "key", label: t("上", "Up"), key: "arrow_up", area: "kb-up", icon: "up" },
-  { kind: "key", label: t("右", "Right"), key: "arrow_right", area: "kb-right", icon: "right" },
-  { kind: "action", label: t("貼り付け", "Paste"), run: pasteClipboard, area: "kb-paste", icon: "paste" },
   { kind: "key", label: t("下", "Down"), key: "arrow_down", area: "kb-down", icon: "down" },
+  { kind: "key", label: t("右", "Right"), key: "arrow_right", area: "kb-right", icon: "right", imeOnly: true },
+  { kind: "action", label: t("ファイルを送る", "Attach a file"), run: pickFiles, area: "kb-attach", icon: "attach", imeOnly: true },
   { kind: "action", label: t("よく使う入力", "Snippets"), run: openSnippets, area: "kb-snip", icon: "snippets" },
   { kind: "key", label: "Enter", key: "enter", area: "kb-enter", icon: "enter" },
 ];
@@ -147,7 +135,8 @@ function keyButton(key: Key, texts: string[]) {
     isOn && "on",
     isLocked && "locked",
     key.kind === "text" && "kb-text",
-    "area" in key && key.area,
+    key.imeOnly && "kb-ime",
+    key.area,
   );
   const iconName = key.kind === "action" || key.kind === "key" ? key.icon : undefined;
   const spokenLabel = iconName && "label" in key ? key.label : null;
@@ -169,6 +158,35 @@ function keyButton(key: Key, texts: string[]) {
 export function renderKeybar() {
   const texts = textKeys();
   $("#keybar").replaceChildren(...KEYS.map((key) => keyButton(key, texts)));
+}
+
+export function setUpKeybar() {
+  const field = imeField();
+  let composing = false;
+  const syncExpanded = () => {
+    const expanded = isKeybarExpanded({
+      imeFocused: document.activeElement === field,
+      composing,
+      keyboardOpen: keyboardVisible(),
+      touchScreen: isTouchScreen(),
+    });
+    $("#keybar").classList.toggle("expanded", expanded);
+  };
+  field.addEventListener("focus", syncExpanded);
+  field.addEventListener("blur", () => {
+    composing = false;
+    syncExpanded();
+  });
+  field.addEventListener("compositionstart", () => {
+    composing = true;
+    syncExpanded();
+  });
+  field.addEventListener("compositionend", () => {
+    composing = false;
+    syncExpanded();
+  });
+  onViewportChange(syncExpanded);
+  syncExpanded();
 }
 
 input.onModsChange = renderKeybar;

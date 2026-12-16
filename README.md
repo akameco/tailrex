@@ -37,7 +37,7 @@ It is the same Rex session: the Mac keeps running everything, and the phone is o
 
 **A terminal that works on a phone**
 - Rendered by [libghostty-vt](https://github.com/ghostty-org/ghostty) compiled to WebAssembly: colors, wide characters, alternate screen, mouse reporting, exactly like the Mac
-- Key bar with keyboard toggle, Esc, Tab, Ctrl, Alt, Shift, arrows, Enter, and paste; the soft keyboard opens only when you ask for it
+- Key bar with keyboard toggle, Esc, Tab, Ctrl, Alt, Shift, arrows, and Enter; collapses to 1 compact row until the soft keyboard or IME is open
 - Taps are clicks for programs that read the mouse (Claude Code's buttons, vim, less)
 - Pinch to zoom, drawn sharp at every size
 - **Readable view**: re-wraps the output to the phone's width without resizing the Mac's terminal
@@ -46,7 +46,7 @@ It is the same Rex session: the Mac keeps running everything, and the phone is o
 
 **Read and copy**
 - Long press opens the scrollback as plain text: native selection, copy, search, and clickable URL links
-- Tap a URL (or `Cmd/Ctrl + click` on desktop) to open or copy it; double tap selects a word and triple tap selects a logical line, with wrapped URLs copied as one line
+- Tap a URL (or `Cmd/Ctrl + click` on desktop) to open or copy it; double tap selects a word and triple tap selects a logical line. A selection is copied to the device's clipboard as soon as it is made, with wrapped URLs copied as one line
 
 **Send things to the Mac**
 - Attach icon or Android's share sheet: photos, screenshots, logs go to `~/Downloads/rex-web` and their paths are typed into the terminal — handy for "look at this screenshot" in Claude Code
@@ -54,7 +54,7 @@ It is the same Rex session: the Mac keeps running everything, and the phone is o
 - Text keys (`/` `-` to start): long press to change what they type, without Enter; leave it empty to restore
 
 **Manage sessions**
-- On mobile, navigate between the card-based session list and the active terminal with a two-layer transition synced to your phone's back gesture; switch split panes from the floating pill bar at the bottom
+- On mobile, navigate between the card-based session list and the active terminal with a two-layer transition synced to your phone's back gesture; switch split panes from the icon-only bottom pill dock and open the floating tab switcher pill from the tab button beside it, with live tool icons (Claude Code, Antigravity, Codex, Vercel, shells, and more) from Rex
 - Create, rename, reorder and close sessions and tabs; split and close panes
 - Installable PWA that offers updates when you rebuild
 
