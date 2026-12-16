@@ -1,6 +1,7 @@
 import { BlockFit, boxIsUsable, type Grid } from "./block-fit";
 import { CanvasZoom } from "./canvas-zoom";
 import type { TerminalModes } from "./core/mouse-report";
+import { isSameTheme, normalizeTheme, type TerminalTheme } from "./core/theme";
 import type { Point } from "./core/zoom";
 import { ReflowView } from "./reflow-view";
 import type { RexControl, RexMessage } from "./rex";
@@ -24,6 +25,9 @@ export type TerminalViewOptions = {
   onClipboard?(text: string): void;
   onFirstFrame?(): void;
   onBackgroundColor?(cssColor: string): void;
+  getTheme?(): TerminalTheme;
+  whenThemeReady?(): Promise<void>;
+  onServerTheme?(theme: TerminalTheme): void;
 };
 
 const RETRY_AFTER_STREAM_END_MS = 800;
@@ -66,6 +70,10 @@ export class TerminalView {
   #mounted = false;
   #opening = false;
   #disposed = false;
+  #hasServerTheme = false;
+  #receivedExternalTheme = false;
+  #appliedFallback = false;
+  #lastSentTheme: TerminalTheme | null = null;
 
   constructor(private readonly options: TerminalViewOptions) {
     this.#rex = options.rex;
@@ -282,6 +290,10 @@ export class TerminalView {
     this.#vt?.dispose();
     this.#vt = null;
     this.#stream = null;
+    this.#hasServerTheme = false;
+    this.#receivedExternalTheme = false;
+    this.#appliedFallback = false;
+    this.#lastSentTheme = null;
   }
 
   #connectStream(vt: VtTerminal): TermStream {
@@ -289,6 +301,15 @@ export class TerminalView {
       onReady: () => {
         clearTimeout(this.#connectingStatusTimer);
         this.#connectingStatusTimer = undefined;
+        if (vt.hasDefaultColors?.()) this.#hasServerTheme = true;
+        if (!this.#hasServerTheme) {
+          const theme = this.options.getTheme?.();
+          if (theme) {
+            vt.setTheme?.(theme);
+            this.#appliedFallback = true;
+            void this.#syncThemeToServer(vt, theme);
+          }
+        }
         this.#emitStatus("ready");
         this.#fit.schedule(true);
         this.#schedule();
@@ -322,12 +343,64 @@ export class TerminalView {
     void this.open();
   }
 
+  async #syncThemeToServer(vt: VtTerminal, appliedLocal: TerminalTheme) {
+    await this.options.whenThemeReady?.();
+    if (this.#disposed || this.#vt !== vt || this.#receivedExternalTheme) return;
+    const theme = this.options.getTheme?.();
+    if (!theme) return;
+    if (!isSameTheme(appliedLocal, theme)) {
+      vt.setTheme?.(theme);
+      this.#renderer.invalidate();
+      this.#reflow?.rebuildNow();
+      this.#schedule();
+    }
+    if (!isSameTheme(this.#lastSentTheme, theme)) {
+      this.#sendThemeToServer(theme);
+    }
+  }
+
+  #sendThemeToServer(theme: TerminalTheme) {
+    const payload = normalizeTheme(theme);
+    if (!payload) return;
+    this.#lastSentTheme = payload;
+    void this.#rex
+      .call("block.method", {
+        session_id: this.sessionId,
+        block_id: this.blockId,
+        method: "set_theme",
+        args: payload,
+      })
+      .catch(() => {});
+  }
+
+  refreshTheme(theme: TerminalTheme) {
+    if (this.#disposed || !this.#appliedFallback || this.#receivedExternalTheme || !this.#vt?.restored) return;
+    const normalized = normalizeTheme(theme);
+    if (!normalized || isSameTheme(this.#lastSentTheme, normalized)) return;
+    this.#vt.setTheme?.(normalized);
+    this.#renderer.invalidate();
+    this.#reflow?.rebuildNow();
+    this.#schedule();
+    this.#sendThemeToServer(normalized);
+  }
+
   #onRexMessage(message: RexMessage) {
     if (message.type === "resize") {
       const { cols, rows } = message as { cols: number; rows: number };
       this.#fit.reportedSize = { cols, rows };
       if ("owner" in message) this.#fit.noteOwner((message.owner as string | null) ?? null, this.#rex.clientId);
       this.#renderer.invalidate();
+    } else if (message.type === "theme") {
+      this.#hasServerTheme = true;
+      const normalized = normalizeTheme(message);
+      const isEcho = normalized !== null && isSameTheme(this.#lastSentTheme, normalized);
+      if (!isEcho) {
+        this.#receivedExternalTheme = true;
+        this.#appliedFallback = false;
+        if (normalized) this.options.onServerTheme?.(normalized);
+      }
+      this.#renderer.invalidate();
+      this.#reflow?.rebuildNow();
     }
     if (message.type === "child_exited") this.options.onExit((message as { exit_code: number }).exit_code);
     if (!this.#active && this.#mounted) {

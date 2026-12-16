@@ -3,6 +3,7 @@ import { localizeDocument, t } from "./i18n";
 import { paneManager, reconcile, startFromNotificationLink } from "./navigation";
 import { setUpServiceWorker } from "./notifications";
 import { shareScreenWithMac } from "./presence";
+import { loadTheme, onThemeChange } from "./theme";
 import { receiveShare } from "./uploads";
 import { setUpEmbedding } from "./embed";
 import { watchForUpdates } from "./updates";
@@ -29,6 +30,7 @@ function stayConnected() {
   rex.onState(async (state, resumed) => {
     renderStatus();
     if (state !== "open") return;
+    void loadTheme();
     try {
       await store.load();
       reconcile();
@@ -43,7 +45,10 @@ function stayConnected() {
   });
   document.addEventListener("visibilitychange", () => {
     paneManager.onVisibility(document.hidden);
-    if (!document.hidden) rex.poke();
+    if (!document.hidden) {
+      rex.poke();
+      void loadTheme();
+    }
   });
   addEventListener("online", () => rex.poke());
 }
@@ -51,6 +56,8 @@ function stayConnected() {
 localizeDocument();
 startFromNotificationLink();
 setRender(renderAll);
+onThemeChange((theme) => paneManager.refreshTheme(theme));
+void loadTheme();
 
 setUpSidebar();
 setUpSidebarView();

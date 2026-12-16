@@ -1,0 +1,62 @@
+import { DEFAULT_THEME, isSameTheme, normalizeTheme, type TerminalTheme } from "./core/theme";
+import { readJson, writeJson } from "./settings";
+
+const THEME_LOAD_TIMEOUT_MS = 500;
+
+let serverTheme: TerminalTheme | null = null;
+let learnedTheme: TerminalTheme | null = readJson("theme", (v): v is TerminalTheme => normalizeTheme(v) !== null);
+if (learnedTheme) learnedTheme = normalizeTheme(learnedTheme);
+
+let activeLoad: Promise<TerminalTheme> | null = null;
+let initialLoad: Promise<void> | null = null;
+const listeners = new Set<(theme: TerminalTheme) => void>();
+
+export function getPreferredTheme(): TerminalTheme {
+  return serverTheme ?? learnedTheme ?? DEFAULT_THEME;
+}
+
+export function onThemeChange(listener: (theme: TerminalTheme) => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function notifyListeners(theme: TerminalTheme) {
+  for (const listener of listeners) listener(theme);
+}
+
+export function rememberLiveTheme(theme: TerminalTheme) {
+  const normalized = normalizeTheme(theme);
+  if (!normalized || isSameTheme(learnedTheme, normalized)) return;
+  learnedTheme = normalized;
+  if (typeof globalThis.localStorage !== "undefined") {
+    writeJson("theme", normalized);
+  }
+}
+
+export function loadTheme(): Promise<TerminalTheme> {
+  if (activeLoad) return activeLoad;
+  const run = (async () => {
+    try {
+      const response = await fetch("./api/theme", { cache: "no-store" });
+      if (response.ok) {
+        const data = (await response.json()) as { theme?: unknown };
+        const next = normalizeTheme(data?.theme);
+        if (next && !isSameTheme(serverTheme, next)) {
+          serverTheme = next;
+          notifyListeners(next);
+        }
+      }
+    } catch {}
+    return getPreferredTheme();
+  })().finally(() => {
+    if (activeLoad === run) activeLoad = null;
+  });
+  activeLoad = run;
+  initialLoad ??= run.then(() => {});
+  return run;
+}
+
+export async function whenThemeLoaded(): Promise<void> {
+  const pending = initialLoad ?? loadTheme().then(() => {});
+  await Promise.race([pending, new Promise<void>((resolve) => setTimeout(resolve, THEME_LOAD_TIMEOUT_MS))]);
+}

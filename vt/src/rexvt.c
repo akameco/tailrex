@@ -37,6 +37,14 @@ static uint32_t rgb(GhosttyColorRgb c) {
   return ((uint32_t)c.r << 16) | ((uint32_t)c.g << 8) | (uint32_t)c.b;
 }
 
+static GhosttyColorRgb rgb_from_u32(uint32_t v) {
+  return (GhosttyColorRgb){
+    .r = (uint8_t)((v >> 16) & 0xff),
+    .g = (uint8_t)((v >> 8) & 0xff),
+    .b = (uint8_t)(v & 0xff),
+  };
+}
+
 static bool ensure_cap(RV *rv, size_t words, size_t used_words) {
   if (words <= rv->cap) return true;
   size_t max_words = SIZE_MAX / sizeof(uint32_t);
@@ -340,4 +348,42 @@ EXPORT uint8_t *rv_format_vt(RV *rv, size_t *out_len) {
   rv->fmt_len = len;
   *out_len = len;
   return ptr;
+}
+
+static void set_opt_color(GhosttyTerminal term, GhosttyTerminalOption opt, uint32_t val) {
+  if (val & HAS_COLOR) {
+    GhosttyColorRgb c = rgb_from_u32(val);
+    ghostty_terminal_set(term, opt, &c);
+  } else {
+    ghostty_terminal_set(term, opt, NULL);
+  }
+}
+
+EXPORT int rv_set_theme(RV *rv, uint32_t fg, uint32_t bg, uint32_t cursor, const uint32_t *palette, uint32_t palette_len) {
+  if (!rv || !rv->term) return GHOSTTY_INVALID_VALUE;
+  set_opt_color(rv->term, GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, fg);
+  set_opt_color(rv->term, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, bg);
+  set_opt_color(rv->term, GHOSTTY_TERMINAL_OPT_COLOR_CURSOR, cursor);
+  if (!palette || palette_len == 0) {
+    ghostty_terminal_set(rv->term, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, NULL);
+  } else {
+    GhosttyColorRgb pal[256];
+    ghostty_color_palette_default(pal);
+    for (uint32_t i = 0; i < palette_len; i++) {
+      uint32_t idx = palette[i * 2];
+      if (idx < 256) pal[idx] = rgb_from_u32(palette[i * 2 + 1]);
+    }
+    ghostty_terminal_set(rv->term, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, pal);
+  }
+  return GHOSTTY_SUCCESS;
+}
+
+EXPORT int rv_has_default_colors(RV *rv) {
+  if (!rv || !rv->term) return 0;
+  GhosttyColorRgb c;
+  if (ghostty_terminal_get(rv->term, GHOSTTY_TERMINAL_DATA_COLOR_BACKGROUND_DEFAULT, &c) == GHOSTTY_SUCCESS ||
+      ghostty_terminal_get(rv->term, GHOSTTY_TERMINAL_DATA_COLOR_FOREGROUND_DEFAULT, &c) == GHOSTTY_SUCCESS) {
+    return 1;
+  }
+  return 0;
 }

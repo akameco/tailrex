@@ -6,6 +6,7 @@ import { PaneManager } from "./pane-manager";
 import { readJson, settings, writeJson } from "./settings";
 import { orderedBlocks, windowBlocks, type SessionView, type WindowView } from "./store";
 import { TerminalView } from "./terminal-view";
+import { getPreferredTheme, rememberLiveTheme, whenThemeLoaded } from "./theme";
 import { stopScrollMomentum } from "./ui/gestures";
 import { closeSidebarOnMobile, isMobileSidebarOpen } from "./ui/layout";
 import { clearSelection, copyFromApp } from "./ui/selection";
@@ -77,6 +78,9 @@ export const paneManager = new PaneManager({
       },
       onClipboard: copyFromApp,
       onBackgroundColor,
+      getTheme: getPreferredTheme,
+      whenThemeReady: whenThemeLoaded,
+      onServerTheme: rememberLiveTheme,
       onExit: () => {},
     });
     view.setReflow(settings.reflow);
