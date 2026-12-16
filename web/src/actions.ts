@@ -1,6 +1,6 @@
 import { SHELL_FLAVOR, app, blockMethod, rex, store } from "./app";
 import { t } from "./i18n";
-import { expanded, paneManager, select } from "./navigation";
+import { expandSession, paneManager, select } from "./navigation";
 import type { SessionEntry, WindowView } from "./store";
 import { attempt, dialog } from "./ui/overlay";
 
@@ -18,7 +18,7 @@ export async function newSession() {
   if (label === null) return;
   await attempt(t("セッションの作成", "Creating the session"), async () => {
     const { session_id } = await rex.call("session.create", { initial_windows: [{ layout: SHELL_LAYOUT }], ...(label.trim() && { label: label.trim() }) });
-    expanded.add(session_id);
+    expandSession(session_id);
     await store.load();
     select(session_id);
   });
@@ -51,7 +51,7 @@ export async function newWindow(session: SessionEntry) {
   await attempt(t("タブの作成", "Creating the tab"), async () => {
     const { window_id } = await rex.call("session.new_window", { session_id: session.session_id, layout: SHELL_LAYOUT });
     await store.refreshSession(session.session_id);
-    expanded.add(session.session_id);
+    expandSession(session.session_id);
     select(session.session_id, window_id, undefined, { focusOnMac: true });
   });
 }

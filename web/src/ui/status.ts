@@ -83,6 +83,13 @@ function headlineText(status: ProgramStatus) {
   return status.msg ? `${head}: ${status.msg}` : head;
 }
 
+export function windowHeadline(window: WindowView): { text: string; status: string; blockId: string } | null {
+  const panes = orderedBlocks(window).map((block) => ({ pane: { window, block }, status: statusOf(block.block_id) }));
+  const news = headline(panes);
+  if (!news) return null;
+  return { text: headlineText(news.status), status: news.status.status, blockId: news.pane.block.block_id };
+}
+
 export function statusLine(session: SessionEntry, windows: WindowView[]) {
   const panes = windows.flatMap((window) => orderedBlocks(window).map((block) => ({ pane: { window, block }, status: statusOf(block.block_id) })));
   const news = headline(panes);

@@ -4,58 +4,91 @@ import { filterSessions, hasAttentionStatus } from "../core/sidebar-filter";
 import { TOOL_META } from "../core/tool-icon";
 import { $, cx, h } from "../dom";
 import { t } from "../i18n";
-import { expanded, select, toggleExpanded } from "../navigation";
+import { isSessionExpanded, select, toggleExpanded } from "../navigation";
 import { orderedBlocks, worstStatus, type SessionEntry, type WindowView } from "../store";
 import { saveSettings, settings } from "../settings";
 import { isSidebarVisible, onSidebarOpen } from "./layout";
 import { menu } from "./overlay";
 import { renderStatusList } from "./status-list";
-import { blockTool, sessionTool, statusLine, statusOf, windowName, windowStatus, windowTool } from "./status";
+import { blockTool, statusLine, statusOf, windowHeadline, windowName, windowStatus, windowTool } from "./status";
 import { toolBadge } from "./tool-icons";
 
 let searchQuery = "";
 let sidebarDirty = false;
 
-const moreButton = (label: string, items: () => Parameters<typeof menu>[1]) =>
-  h("button", { className: "more", "aria-label": label, onclick: (e: Event) => menu(e.currentTarget as HTMLElement, items()) }, "⋯");
+function chevronSvg() {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("width", "12");
+  svg.setAttribute("height", "12");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", "M4 6l4 4 4-4");
+  path.setAttribute("fill", "none");
+  path.setAttribute("stroke", "currentColor");
+  path.setAttribute("stroke-width", "1.8");
+  path.setAttribute("stroke-linecap", "round");
+  path.setAttribute("stroke-linejoin", "round");
+  svg.append(path);
+  return svg;
+}
+
+const menuButton = (className: string, label: string, items: () => Parameters<typeof menu>[1]) =>
+  h("button", { className, "aria-label": label, onclick: (e: Event) => menu(e.currentTarget as HTMLElement, items()) }, "⋯");
 
 function sessionHeader(session: SessionEntry, index: number, open: boolean) {
   const windows = session.view?.windows ?? [];
   const isFirst = index === 0;
   const isLast = index === store.sessions.length - 1;
+  const worst = !open ? worstStatus(windows.map(windowStatus)) : null;
+  const showCollapsedDot = worst && (worst.status === "blocked" || worst.status === "error" || worst.status === "working");
   return h(
     "div",
-    { className: cx("session-row", app.current?.sessionId === session.session_id && "current") },
+    { className: "session-header" },
     h(
       "button",
-      { className: "twisty", "aria-expanded": String(open), "aria-label": open ? t("たたむ", "Collapse") : t("開く", "Expand"), onclick: () => toggleExpanded(session.session_id) },
-      open ? "▾" : "▸",
+      {
+        className: "session-twisty",
+        "aria-expanded": String(open),
+        "aria-label": open ? t("たたむ", "Collapse") : t("開く", "Expand"),
+        onclick: () => toggleExpanded(session.session_id),
+      },
+      chevronSvg(),
     ),
+    h("h3", { className: "session-title", title: session.label }, session.label),
+    !open && session.view && h("span", { className: "session-collapsed-count" }, String(windows.length)),
+    showCollapsedDot && h("span", { className: `dot dot-${worst.status}`, "aria-hidden": "true" }),
     h(
-      "button",
-      { className: "session-name", onclick: () => select(session.session_id) },
-      toolBadge(sessionTool(session), worstStatus(windows.map(windowStatus))),
-      h("span", { className: "label" }, session.label),
-      h("span", { className: "count" }, session.view ? String(windows.length) : "…"),
+      "span",
+      { className: "session-actions" },
+      h(
+        "button",
+        {
+          className: "session-action-btn",
+          "aria-label": t("新しいタブ", "New tab"),
+          title: t("新しいタブ", "New tab"),
+          onclick: () => void newWindow(session),
+        },
+        "＋",
+      ),
+      menuButton("session-action-btn", t("セッションのメニュー", "Session menu"), () => [
+        { label: t("新しいタブ", "New tab"), run: () => newWindow(session) },
+        { label: t("名前を変更", "Rename"), run: () => renameSession(session) },
+        !isFirst && { label: t("上へ移動", "Move up"), run: () => moveSession(session, -1) },
+        !isLast && { label: t("下へ移動", "Move down"), run: () => moveSession(session, 1) },
+        null,
+        { label: t("セッションを閉じる", "Close session"), run: () => closeSession(session), danger: true },
+      ]),
     ),
-    h(
-      "button",
-      { className: "more session-add-tab", "aria-label": t("新しいタブ", "New tab"), title: t("新しいタブ", "New tab"), onclick: () => void newWindow(session) },
-      "＋",
-    ),
-    moreButton(t("セッションのメニュー", "Session menu"), () => [
-      { label: t("新しいタブ", "New tab"), run: () => newWindow(session) },
-      { label: t("名前を変更", "Rename"), run: () => renameSession(session) },
-      !isFirst && { label: t("上へ移動", "Move up"), run: () => moveSession(session, -1) },
-      !isLast && { label: t("下へ移動", "Move down"), run: () => moveSession(session, 1) },
-      null,
-      { label: t("セッションを閉じる", "Close session"), run: () => closeSession(session), danger: true },
-    ]),
   );
 }
 
 function windowRow(session: SessionEntry, window: WindowView, index: number) {
-  const paneCount = orderedBlocks(window).length;
+  const blocks = orderedBlocks(window);
+  const paneCount = blocks.length;
+  const winStatus = windowStatus(window);
+  const news = windowHeadline(window);
+  const urgentBlockId = news && (news.status === "blocked" || news.status === "error") ? news.blockId : undefined;
   return h(
     "div",
     {
@@ -67,23 +100,34 @@ function windowRow(session: SessionEntry, window: WindowView, index: number) {
     },
     h(
       "button",
-      { className: "window-name", onclick: () => select(session.session_id, window.window_id, undefined, { focusOnMac: true }) },
-      toolBadge(windowTool(window), windowStatus(window)),
-      h("span", { className: "label" }, windowName(window, index)),
-      paneCount > 1 && h("span", { className: "count" }, t(`${paneCount} ペイン`, `${paneCount} panes`)),
+      {
+        className: "window-main",
+        onclick: () => select(session.session_id, window.window_id, urgentBlockId, { focusOnMac: true }),
+      },
+      toolBadge(windowTool(window), winStatus),
+      h(
+        "span",
+        { className: "window-meta" },
+        h(
+          "span",
+          { className: "window-title-row" },
+          h("span", { className: "window-title" }, windowName(window, index)),
+          paneCount > 1 && h("span", { className: "window-pane-count" }, String(paneCount)),
+        ),
+        news && h("span", { className: cx("window-sub", `status-${news.status}`), title: news.text }, news.text),
+      ),
     ),
-    moreButton(t("タブのメニュー", "Tab menu"), () => [
+    menuButton("window-more", t("タブのメニュー", "Tab menu"), () => [
       { label: t("名前を変更", "Rename"), run: () => renameWindow(session, window) },
       null,
       { label: t("タブを閉じる", "Close tab"), run: () => closeWindow(session, window), danger: true },
     ]),
     h("span", { className: "row-chevron", "aria-hidden": "true" }, "›"),
-    statusLine(session, [window]),
   );
 }
 
 function sessionItem(session: SessionEntry, index: number, windows: WindowView[], forceOpen: boolean) {
-  const open = forceOpen || expanded.has(session.session_id) || app.current?.sessionId === session.session_id;
+  const open = forceOpen || isSessionExpanded(session.session_id) || app.current?.sessionId === session.session_id;
   return h(
     "div",
     { className: "session" },
@@ -94,8 +138,9 @@ function sessionItem(session: SessionEntry, index: number, windows: WindowView[]
       h(
         "div",
         { className: "windows windows-card" },
-        ...windows.map((window, i) => windowRow(session, window, i)),
-        !searchQuery.trim() && h("button", { className: "window-add", onclick: () => newWindow(session) }, t("＋ 新しいタブ", "＋ New tab")),
+        ...(windows.length
+          ? windows.map((window, i) => windowRow(session, window, i))
+          : [!searchQuery.trim() && h("button", { className: "window-add", onclick: () => newWindow(session) }, t("＋ 新しいタブ", "＋ New tab"))]),
       ),
   );
 }
@@ -139,15 +184,29 @@ export function renderSidebar() {
   else renderSessionTree();
 }
 
+function animateListSwitch() {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const list = $("#session-list");
+  list.animate?.(
+    [
+      { opacity: 0.25, transform: "translateY(4px)" },
+      { opacity: 1, transform: "translateY(0)" },
+    ],
+    { duration: 160, easing: "cubic-bezier(0.32, 0.72, 0, 1)" },
+  );
+}
+
 function setSearchOpen(open: boolean) {
   const bar = $("#sidebar-search-bar");
   const input = $<HTMLInputElement>("#sidebar-search");
   const button = $("#sidebar-search-btn");
-  bar.hidden = !open;
+  bar.classList.toggle("is-open", open);
+  bar.setAttribute("aria-hidden", String(!open));
   button.ariaPressed = String(open);
   if (open) {
     input.focus();
   } else {
+    input.blur();
     searchQuery = "";
     input.value = "";
     renderSidebar();
@@ -159,8 +218,9 @@ export function setUpSidebarView() {
     settings.statusList = !settings.statusList;
     saveSettings();
     renderSidebar();
+    animateListSwitch();
   });
-  $("#sidebar-search-btn").addEventListener("click", () => setSearchOpen($("#sidebar-search-bar").hidden === true));
+  $("#sidebar-search-btn").addEventListener("click", () => setSearchOpen(!$("#sidebar-search-bar").classList.contains("is-open")));
   $("#sidebar-search-clear").addEventListener("click", () => setSearchOpen(false));
   const searchInput = $<HTMLInputElement>("#sidebar-search");
   searchInput.addEventListener("input", () => {

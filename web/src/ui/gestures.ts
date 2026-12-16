@@ -1,4 +1,5 @@
 import { app } from "../app";
+import { sampleVelocity, shouldStartMomentum, stepMomentum } from "../core/momentum";
 import { clickReport, scrollAction } from "../core/mouse-report";
 import { SWIPE_AXIS_LOCK_RATIO, SWIPE_EDGE_GUARD_PX } from "../core/pane-transition";
 import { distanceAndMidpoint, type Point } from "../core/zoom";
@@ -23,7 +24,9 @@ type Gesture = {
   start: Point;
   last: Point;
   lastTime: number;
+  lastScrollTime: number;
   velocityX: number;
+  velocityY: number;
   pendingScrollPx: number;
   moved: boolean;
   mode: "pending" | "scroll" | "select" | "pane-swipe";
@@ -38,6 +41,64 @@ let gesture: Gesture | null = null;
 let pinch: { startDistance: number; fingers: [number, number] } | null = null;
 let wheelPx = 0;
 let tapChain: { count: number; time: number; point: Point } | null = null;
+let momentumRaf = 0;
+let momentumVelocity = 0;
+let momentumPendingPx = 0;
+let momentumLastTime = 0;
+let momentumPoint: Point = { x: 0, y: 0 };
+let momentumView: typeof app.view = null;
+let stoppedMomentumOnDown = false;
+
+export function stopScrollMomentum(): boolean {
+  if (!momentumRaf) return false;
+  cancelAnimationFrame(momentumRaf);
+  momentumRaf = 0;
+  momentumVelocity = 0;
+  momentumPendingPx = 0;
+  momentumView = null;
+  return true;
+}
+
+function startScrollMomentum(velocity: number, at: Point) {
+  stopScrollMomentum();
+  const view = app.view;
+  if (!view || view.zoomLevel > 1) return;
+  momentumView = view;
+  momentumVelocity = velocity;
+  momentumPendingPx = 0;
+  momentumPoint = at;
+  momentumLastTime = performance.now();
+
+  const tick = (now: number) => {
+    momentumRaf = 0;
+    const currentView = app.view;
+    if (!currentView || currentView !== momentumView || !currentView.mounted || currentView.zoomLevel > 1) {
+      stopScrollMomentum();
+      return;
+    }
+    const { deltaPx, nextVelocity, done } = stepMomentum(momentumVelocity, now - momentumLastTime);
+    momentumLastTime = now;
+    momentumVelocity = nextVelocity;
+    momentumPendingPx += deltaPx;
+    const lines = Math.trunc(momentumPendingPx / currentView.cellHeight);
+    if (lines !== 0) {
+      momentumPendingPx -= lines * currentView.cellHeight;
+      const modes = currentView.modes();
+      if (-lines > 0 && currentView.atBottom && !modes.mouse && !modes.alternateScreen) {
+        stopScrollMomentum();
+        return;
+      }
+      scrollTerminal(-lines, momentumPoint);
+    }
+    if (done) {
+      stopScrollMomentum();
+      return;
+    }
+    momentumRaf = requestAnimationFrame(tick);
+  };
+
+  momentumRaf = requestAnimationFrame(tick);
+}
 
 const isLinkModifier = (e: { metaKey: boolean; ctrlKey: boolean }) => e.metaKey || e.ctrlKey;
 
@@ -68,6 +129,7 @@ function fingerPair() {
 }
 
 function startPinch() {
+  stopScrollMomentum();
   if (gesture?.mode === "pane-swipe") paneManager.cancelSwipe();
   endGesture();
   const pair = fingerPair()!;
@@ -101,6 +163,7 @@ function sendClick(at: Point) {
 }
 
 function onPointerDown(e: PointerEvent) {
+  stoppedMomentumOnDown = stopScrollMomentum();
   if (!app.view || !app.view.mounted) return;
   const isMouse = e.pointerType === "mouse";
   if (isMouse && e.button !== PRIMARY_BUTTON) return;
@@ -109,11 +172,14 @@ function onPointerDown(e: PointerEvent) {
     if (touches.size === 2) return startPinch();
     if (touches.size > 2 || pinch) return;
   }
+  const now = e.timeStamp || performance.now();
   const started: Gesture = {
     start: pointOf(e),
     last: pointOf(e),
-    lastTime: e.timeStamp || performance.now(),
+    lastTime: now,
+    lastScrollTime: now,
     velocityX: 0,
+    velocityY: 0,
     pendingScrollPx: 0,
     moved: false,
     mode: "pending",
@@ -208,9 +274,12 @@ function swipe(swiping: Gesture, e: PointerEvent) {
   const { view } = app;
   if (!view) return;
   swiping.mode = "scroll";
+  const now = e.timeStamp || performance.now();
   const delta = { x: e.clientX - swiping.last.x, y: e.clientY - swiping.last.y };
   swiping.last = pointOf(e);
   const unpannedY = view.zoomLevel > 1 ? view.panBy(delta) : delta.y;
+  swiping.velocityY = sampleVelocity(swiping.velocityY, unpannedY, now - swiping.lastScrollTime);
+  swiping.lastScrollTime = now;
   swiping.pendingScrollPx += unpannedY;
   const lines = Math.trunc(swiping.pendingScrollPx / view.cellHeight);
   if (!lines) return;
@@ -274,7 +343,20 @@ function onPointerUp(e: PointerEvent) {
     tapChain = null;
     return finishSelection();
   }
+  if (ended.mode === "scroll") {
+    tapChain = null;
+    const idleMs = (e.timeStamp || performance.now()) - ended.lastScrollTime;
+    if (!ended.isMouse && app.view && app.view.zoomLevel <= 1 && shouldStartMomentum(ended.velocityY, idleMs)) {
+      startScrollMomentum(ended.velocityY, ended.last);
+    }
+    return;
+  }
   if (ended.moved) {
+    tapChain = null;
+    return;
+  }
+  if (stoppedMomentumOnDown) {
+    stoppedMomentumOnDown = false;
     tapChain = null;
     return;
   }
@@ -308,6 +390,7 @@ function onPointerUp(e: PointerEvent) {
 }
 
 function onWheel(e: WheelEvent) {
+  stopScrollMomentum();
   const { view } = app;
   if (!view) return;
   e.preventDefault();
@@ -325,6 +408,7 @@ export function setUpGestures() {
   terminal.addEventListener("pointermove", onPointerMove);
   terminal.addEventListener("pointerup", onPointerUp);
   terminal.addEventListener("pointercancel", (e) => {
+    stopScrollMomentum();
     if (gesture?.mode === "pane-swipe") paneManager.cancelSwipe();
     releaseFinger(e);
     endGesture();

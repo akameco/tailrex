@@ -6,22 +6,29 @@ import { PaneManager } from "./pane-manager";
 import { readJson, settings, writeJson } from "./settings";
 import { orderedBlocks, windowBlocks, type SessionView, type WindowView } from "./store";
 import { TerminalView } from "./terminal-view";
+import { stopScrollMomentum } from "./ui/gestures";
 import { closeSidebarOnMobile, isMobileSidebarOpen } from "./ui/layout";
 import { clearSelection } from "./ui/selection";
-import { renderStatus } from "./ui/topbar";
+import { renderStatus, setPanePillSwipeProgress, setScrollBottomVisible } from "./ui/topbar";
 
 const isPaneTarget = (value: unknown): value is PaneTarget =>
   typeof value === "object" && value !== null && typeof (value as PaneTarget).sessionId === "string";
 
-export const expanded = new Set<string>(readJson("expanded", (v): v is string[] => Array.isArray(v)) ?? []);
+export const collapsed = new Set<string>(readJson("collapsed", (v): v is string[] => Array.isArray(v)) ?? []);
+
+export const isSessionExpanded = (sessionId: string) => !collapsed.has(sessionId);
+
+export function expandSession(sessionId: string) {
+  collapsed.delete(sessionId);
+}
 
 export function saveNavigation() {
   if (app.current) writeJson("current", app.current);
-  writeJson("expanded", [...expanded]);
+  writeJson("collapsed", [...collapsed]);
 }
 
 export function toggleExpanded(sessionId: string) {
-  if (!expanded.delete(sessionId)) expanded.add(sessionId);
+  if (!collapsed.delete(sessionId)) collapsed.add(sessionId);
   saveNavigation();
   render();
 }
@@ -66,7 +73,7 @@ export const paneManager = new PaneManager({
         renderStatus();
       },
       onAtBottom: (atBottom) => {
-        $("#scroll-bottom").hidden = atBottom;
+        setScrollBottomVisible(!atBottom);
       },
       onBackgroundColor,
       onExit: () => {},
@@ -87,8 +94,10 @@ export const paneManager = new PaneManager({
     el.textContent = t("セッションを選んでください", "Choose a session");
   },
   onSwipeCommit: (target) => {
+    stopScrollMomentum();
     select(target.sessionId, target.windowId, target.blockId, { focusOnMac: true, animate: false, fromSwipe: true });
   },
+  onSwipeProgress: setPanePillSwipeProgress,
   isImeFocused: () => document.activeElement === $("#ime"),
   prefersReducedMotion: () => matchMedia("(prefers-reduced-motion: reduce)").matches,
 });
@@ -126,8 +135,9 @@ export function select(
 }
 
 async function showTerminal(target: PaneTarget | null, options: { animate: boolean; direction: TransitionDirection }) {
+  stopScrollMomentum();
   clearSelection();
-  $("#scroll-bottom").hidden = true;
+  setScrollBottomVisible(false);
   if (!target) {
     await paneManager.show(null, options);
     return;
