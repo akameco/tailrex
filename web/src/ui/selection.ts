@@ -43,7 +43,20 @@ export function openUrl(url: string) {
   window.open(url, "_blank", "noopener,noreferrer");
 }
 
-export function showSelectionBar() {
+export function finishSelection() {
+  showSelectionBar();
+  const text = app.view?.selectedText() ?? "";
+  if (text) void copyOnSelect(text);
+}
+
+async function copyOnSelect(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(t("コピーしました", "Copied"));
+  } catch {}
+}
+
+function showSelectionBar() {
   const { view } = app;
   const selection = view?.selection;
   const bar = selectionBar();
@@ -80,14 +93,14 @@ function selectWholeScreen() {
   const whole = wholeScreenSelection(frame);
   if (!whole) return;
   setSelection(whole);
-  showSelectionBar();
+  finishSelection();
 }
 
 function dragHandle(end: (typeof ENDS)[number]) {
   const handle = $(`#sel-${end}`);
   const finishDrag = (e: PointerEvent) => {
     if (handle.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId);
-    showSelectionBar();
+    finishSelection();
   };
   handle.addEventListener("pointerdown", (e) => {
     e.stopPropagation();

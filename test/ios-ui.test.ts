@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { isKeybarExpanded } from "../web/src/core/keybar-state";
 import { MobileNavStack, type HistoryLike, type NavView } from "../web/src/core/nav-stack";
 import { filterListedPanes, filterSessions, hasAttentionStatus, matchesQuery } from "../web/src/core/sidebar-filter";
 import type { ListedPane } from "../web/src/core/status-list";
@@ -141,5 +142,15 @@ describe("MobileNavStack", () => {
     desktop.syncInitial("list");
     desktop.handlePopState();
     expect(history.entries).toEqual([null]);
+  });
+});
+
+describe("isKeybarExpanded", () => {
+  test("collapses to one row unless IME composition or active keyboard input is open", () => {
+    expect(isKeybarExpanded({ imeFocused: false, composing: false, keyboardOpen: false, touchScreen: true })).toBe(false);
+    expect(isKeybarExpanded({ imeFocused: true, composing: false, keyboardOpen: false, touchScreen: true })).toBe(false);
+    expect(isKeybarExpanded({ imeFocused: true, composing: false, keyboardOpen: true, touchScreen: true })).toBe(true);
+    expect(isKeybarExpanded({ imeFocused: false, composing: true, keyboardOpen: false, touchScreen: true })).toBe(true);
+    expect(isKeybarExpanded({ imeFocused: true, composing: false, keyboardOpen: false, touchScreen: false })).toBe(true);
   });
 });

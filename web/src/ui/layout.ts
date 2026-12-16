@@ -5,6 +5,14 @@ const narrowScreen = matchMedia("(max-width: 900px)");
 const touchScreen = matchMedia("(pointer: coarse)");
 const KEYBOARD_MIN_PX = 120;
 const isEmbedded = window.top !== window;
+const viewportListeners = new Set<() => void>();
+
+export const isTouchScreen = () => touchScreen.matches;
+
+export function onViewportChange(listener: () => void): () => void {
+  viewportListeners.add(listener);
+  return () => viewportListeners.delete(listener);
+}
 
 function applySidebarState(open: boolean) {
   $("#app").classList.toggle("sidebar-open", open);
@@ -67,6 +75,7 @@ export function followVisualViewport() {
         : { width: viewport.width, height: viewport.height };
     document.documentElement.style.setProperty("--vvh", `${viewport.height}px`);
     scrollTo(0, 0);
+    for (const listener of viewportListeners) listener();
   };
   viewport.addEventListener("resize", fitToViewport);
   viewport.addEventListener("scroll", fitToViewport);

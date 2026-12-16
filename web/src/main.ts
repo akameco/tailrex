@@ -8,7 +8,7 @@ import { setUpEmbedding } from "./embed";
 import { watchForUpdates } from "./updates";
 import { newSession } from "./actions";
 import { setUpGestures } from "./ui/gestures";
-import { renderKeybar } from "./ui/keybar";
+import { renderKeybar, setUpKeybar } from "./ui/keybar";
 import { followVisualViewport, setUpSidebar } from "./ui/layout";
 import { toast } from "./ui/overlay";
 import { setUpSelection } from "./ui/selection";
@@ -67,6 +67,7 @@ watchForUpdates();
 setUpServiceWorker();
 stayConnected();
 
+setUpKeybar();
 renderKeybar();
 renderAll();
 void receiveShare();

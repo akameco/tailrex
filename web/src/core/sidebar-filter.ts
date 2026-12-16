@@ -26,6 +26,7 @@ export function filterSessions(
   query: string,
   titleOf: TitleOf,
   statusOf: (blockId: string) => ProgramStatus | undefined,
+  extraFieldsOf?: (blockId: string) => readonly (string | undefined)[],
 ): FilteredSession[] {
   const normalized = query.trim().toLowerCase();
   if (!normalized) {
@@ -44,7 +45,7 @@ export function filterSessions(
       const fields: (string | undefined)[] = [windowName(window, `Tab ${index + 1}`, titleOf)];
       for (const block of blocks) {
         const status = statusOf(block.block_id);
-        fields.push(titleOf(block.block_id), block.label, status?.app, status?.msg);
+        fields.push(titleOf(block.block_id), block.label, status?.app, status?.msg, ...(extraFieldsOf ? extraFieldsOf(block.block_id) : []));
       }
       return matchesQuery(normalized, fields);
     });

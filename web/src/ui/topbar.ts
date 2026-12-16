@@ -1,12 +1,15 @@
 import { clearScreen, closePane, newWindow, reloadApp, splitPane } from "../actions";
 import { app, rex, store } from "../app";
-import { $, cx, h } from "../dom";
+import { TOOL_META } from "../core/tool-icon";
+import { $, h } from "../dom";
 import { t } from "../i18n";
 import { select } from "../navigation";
-import { orderedBlocks, type SessionEntry, type WindowView } from "../store";
+import { orderedBlocks, worstStatus, type SessionEntry, type WindowView } from "../store";
+import { onViewportChange } from "./layout";
 import { menu } from "./overlay";
-import { blockName, statusDot, statusOf, windowName, windowStatus } from "./status";
+import { blockName, blockTool, statusOf, windowName, windowStatus, windowTool } from "./status";
 import { copyScreen, openTextView } from "./textview";
+import { toolBadge, toolIcon } from "./tool-icons";
 
 function renderTitle(session: SessionEntry | undefined, window: WindowView | undefined, windowIndex: number) {
   const sessionName = session?.label ?? "Rex";
@@ -14,95 +17,169 @@ function renderTitle(session: SessionEntry | undefined, window: WindowView | und
     $("#title").replaceChildren(h("span", { className: "title-primary" }, sessionName));
     return;
   }
+  const activeTool = app.current?.blockId ? blockTool(app.current.blockId) : windowTool(window);
   $("#title").replaceChildren(
-    h("span", { className: "title-primary" }, windowName(window, windowIndex)),
+    h(
+      "span",
+      { className: "title-heading" },
+      toolIcon(activeTool),
+      h("span", { className: "title-primary" }, windowName(window, windowIndex)),
+    ),
     h("span", { className: "title-sep" }, " / "),
     h("span", { className: "title-secondary" }, sessionName),
   );
 }
 
-function renderTabs(session: SessionEntry | undefined) {
-  const tabs = $("#tabs");
-  tabs.hidden = !session?.view;
-  if (!session?.view) return;
-  tabs.replaceChildren(
-    ...session.view.windows.map((window, i) =>
-      h(
-        "button",
-        {
-          className: cx("tab", window.window_id === app.current?.windowId && "current"),
-          onclick: () => select(session.session_id, window.window_id, undefined, { focusOnMac: true }),
-        },
-        statusDot(windowStatus(window)),
-        windowName(window, i),
-      ),
-    ),
-    h("button", { className: "tab tab-add", "aria-label": t("新しいタブ", "New tab"), onclick: () => newWindow(session) }, "＋"),
-  );
+let renderedTabKey = "";
+let renderedPaneKey = "";
+
+function closeTabPopover() {
+  const popover = $("#tab-popover");
+  if (popover.matches(":popover-open")) popover.hidePopover();
 }
 
-function renderPanes(session: SessionEntry | undefined, window: WindowView | undefined) {
-  const panes = $("#panes");
-  const blocks = window ? orderedBlocks(window) : [];
-  panes.hidden = blocks.length < 2;
-  if (!session || !window || panes.hidden) return;
-  panes.replaceChildren(
-    ...blocks.map((block, i) =>
-      h(
-        "button",
-        {
-          className: cx("pane", block.block_id === app.current?.blockId && "current"),
-          onclick: () => select(session.session_id, window.window_id, block.block_id, { focusOnMac: true }),
-        },
-        statusDot(statusOf(block.block_id)),
-        `${i + 1}: ${blockName(block.block_id, block.label)}`,
-      ),
-    ),
-  );
+function positionTabPopover() {
+  const popover = $("#tab-popover");
+  const mainRect = $("#main").getBoundingClientRect();
+  const dockRect = $("#bottom-dock").getBoundingClientRect();
+  popover.style.top = `${Math.round(dockRect.top - 8)}px`;
+  popover.style.left = `${Math.round(mainRect.left + mainRect.width / 2)}px`;
+  popover.style.maxWidth = `${Math.max(200, Math.round(mainRect.width - 20))}px`;
 }
 
-let renderedSwitcherKey = "";
+function syncPillIndicator(buttonsHost: HTMLElement, indicator: HTMLElement, activeIndex: number) {
+  const activeBtn = buttonsHost.children[activeIndex] as HTMLElement | undefined;
+  if (!activeBtn) {
+    indicator.style.width = "0px";
+    indicator.style.transform = "translateX(0px)";
+    return;
+  }
+  const apply = () => {
+    const width = activeBtn.offsetWidth;
+    if (!width) return;
+    indicator.style.width = `${width}px`;
+    indicator.style.transform = `translateX(${activeBtn.offsetLeft}px)`;
+    activeBtn.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  };
+  if (activeBtn.offsetWidth > 0) apply();
+  else requestAnimationFrame(apply);
+}
 
-function renderPaneSwitcher(session: SessionEntry | undefined, window: WindowView | undefined) {
-  const switcher = $("#pane-switcher");
+function renderTabPill(session: SessionEntry) {
+  const windows = session.view?.windows ?? [];
+  const buttonsHost = $("#tab-pill-buttons");
+  const key = `${session.session_id}:${windows.map((w) => w.window_id).join(",")}`;
+  if (key !== renderedTabKey) {
+    renderedTabKey = key;
+    buttonsHost.replaceChildren(
+      ...windows.map((win, i) => {
+        const label = windowName(win, i);
+        const tool = windowTool(win);
+        return h(
+          "button",
+          {
+            className: "dock-tab-btn",
+            title: `${label} · ${TOOL_META[tool].label}`,
+            "aria-label": label,
+            onclick: () => {
+              select(session.session_id, win.window_id, undefined, { focusOnMac: true });
+              closeTabPopover();
+            },
+          },
+          toolBadge(tool, windowStatus(win)),
+          h("span", { className: "dock-tab-label" }, label),
+        );
+      }),
+    );
+  } else {
+    for (const [i, win] of windows.entries()) {
+      const btn = buttonsHost.children[i] as HTMLButtonElement | undefined;
+      if (!btn) continue;
+      const label = windowName(win, i);
+      const tool = windowTool(win);
+      btn.title = `${label} · ${TOOL_META[tool].label}`;
+      btn.ariaLabel = label;
+      btn.firstElementChild?.replaceWith(toolBadge(tool, windowStatus(win)));
+      const textEl = btn.lastElementChild;
+      if (textEl) textEl.textContent = label;
+    }
+  }
+  const activeIndex = Math.max(0, windows.findIndex((w) => w.window_id === app.current?.windowId));
+  for (const [i, btn] of [...buttonsHost.children].entries()) {
+    const isCurrent = i === activeIndex;
+    btn.classList.toggle("current", isCurrent);
+    if (isCurrent) btn.setAttribute("aria-current", "page");
+    else btn.removeAttribute("aria-current");
+  }
+  if ($("#tab-popover").matches(":popover-open")) {
+    syncPillIndicator(buttonsHost, $("#tab-pill-indicator"), activeIndex);
+  }
+}
+
+function renderBottomDock(session: SessionEntry | undefined, window: WindowView | undefined) {
+  const dock = $("#bottom-dock");
+  const tabTrigger = $<HTMLButtonElement>("#tab-trigger");
+  tabTrigger.disabled = !session?.view;
+  dock.hidden = !session?.view;
+  if (!session?.view || dock.hidden) {
+    renderedPaneKey = "";
+    return;
+  }
+  const windows = session.view.windows;
+  const activeTabIndex = Math.max(0, windows.findIndex((w) => w.window_id === app.current?.windowId));
+  $("#tab-trigger-count").textContent = windows.length > 1 ? `${activeTabIndex + 1}/${windows.length}` : String(windows.length);
+  const otherStatus = worstStatus(windows.filter((w) => w.window_id !== app.current?.windowId).map(windowStatus));
+  const triggerDot = $("#tab-trigger-dot");
+  triggerDot.hidden = !otherStatus;
+  if (otherStatus) triggerDot.className = `tab-trigger-dot dot dot-${otherStatus.status}`;
+
+  const paneControls = $("#pane-controls");
   const blocks = window ? orderedBlocks(window) : [];
-  switcher.hidden = !session || !window || blocks.length < 2;
-  if (!session || !window || switcher.hidden) {
-    renderedSwitcherKey = "";
+  const hasMultiplePanes = Boolean(window && blocks.length >= 2);
+  paneControls.hidden = !hasMultiplePanes;
+  if (!window || !hasMultiplePanes) {
+    renderedPaneKey = "";
     return;
   }
   const buttonsHost = $("#pane-pill-buttons");
   const key = `${session.session_id}:${window.window_id}:${blocks.map((b) => b.block_id).join(",")}`;
-  if (key !== renderedSwitcherKey) {
-    renderedSwitcherKey = key;
+  if (key !== renderedPaneKey) {
+    renderedPaneKey = key;
     buttonsHost.replaceChildren(
-      ...blocks.map((block, i) =>
-        h(
+      ...blocks.map((block, i) => {
+        const tool = blockTool(block.block_id);
+        const label = `${i + 1}: ${blockName(block.block_id, block.label)}`;
+        return h(
           "button",
           {
-            className: "pane-pill-btn",
-            "aria-label": `${i + 1}: ${blockName(block.block_id, block.label)}`,
-            title: `${i + 1}: ${blockName(block.block_id, block.label)}`,
+            className: "dock-pane-btn",
+            "aria-label": label,
+            title: `${label} · ${TOOL_META[tool].label}`,
             onclick: () => select(session.session_id, window.window_id, block.block_id, { focusOnMac: true }),
           },
-          statusDot(statusOf(block.block_id)),
-          h("span", { className: "pane-pill-index" }, String(i + 1)),
-        ),
-      ),
+          toolBadge(tool, statusOf(block.block_id)),
+        );
+      }),
     );
   } else {
     for (const [i, block] of blocks.entries()) {
       const btn = buttonsHost.children[i] as HTMLButtonElement | undefined;
       if (!btn) continue;
+      const tool = blockTool(block.block_id);
       const label = `${i + 1}: ${blockName(block.block_id, block.label)}`;
       btn.ariaLabel = label;
-      btn.title = label;
-      btn.firstElementChild?.replaceWith(statusDot(statusOf(block.block_id)));
+      btn.title = `${label} · ${TOOL_META[tool].label}`;
+      btn.firstElementChild?.replaceWith(toolBadge(tool, statusOf(block.block_id)));
     }
   }
   const activeIndex = Math.max(0, blocks.findIndex((b) => b.block_id === app.current?.blockId));
-  for (const [i, btn] of [...buttonsHost.children].entries()) btn.classList.toggle("current", i === activeIndex);
-  $("#pane-pill-indicator").style.transform = `translateX(${activeIndex * 36}px)`;
+  for (const [i, btn] of [...buttonsHost.children].entries()) {
+    const isCurrent = i === activeIndex;
+    btn.classList.toggle("current", isCurrent);
+    if (isCurrent) btn.setAttribute("aria-current", "true");
+    else btn.removeAttribute("aria-current");
+  }
+  syncPillIndicator(buttonsHost, $("#pane-pill-indicator"), activeIndex);
 }
 
 export function renderTopbar() {
@@ -111,9 +188,13 @@ export function renderTopbar() {
   const windowIndex = windows.findIndex((w) => w.window_id === app.current?.windowId);
   const window = windows[windowIndex];
   renderTitle(session, window, windowIndex);
-  renderTabs(session);
-  renderPanes(session, window);
-  renderPaneSwitcher(session, window);
+  if (!session?.view) {
+    renderedTabKey = "";
+    closeTabPopover();
+  } else {
+    renderTabPill(session);
+  }
+  renderBottomDock(session, window);
 }
 
 const CONNECTION_TITLE = { open: t("接続中", "Connected"), connecting: t("接続しています", "Connecting"), closed: t("切断", "Disconnected") };
@@ -146,6 +227,29 @@ export function renderStatus() {
 }
 
 export function setUpPaneMenu() {
+  const tabTrigger = $<HTMLButtonElement>("#tab-trigger");
+  const tabPopover = $("#tab-popover");
+  tabPopover.addEventListener("beforetoggle", (e) => {
+    if ((e as ToggleEvent).newState === "open") positionTabPopover();
+  });
+  tabPopover.addEventListener("toggle", (e) => {
+    const isOpen = (e as ToggleEvent).newState === "open";
+    tabTrigger.setAttribute("aria-expanded", String(isOpen));
+    if (!isOpen) return;
+    positionTabPopover();
+    const session = app.current ? store.session(app.current.sessionId) : undefined;
+    const windows = session?.view?.windows ?? [];
+    const activeIndex = Math.max(0, windows.findIndex((w) => w.window_id === app.current?.windowId));
+    syncPillIndicator($("#tab-pill-buttons"), $("#tab-pill-indicator"), activeIndex);
+  });
+  onViewportChange(() => {
+    if (tabPopover.matches(":popover-open")) positionTabPopover();
+  });
+  $("#tab-add-btn").addEventListener("click", () => {
+    const session = app.current ? store.session(app.current.sessionId) : undefined;
+    if (session) void newWindow(session);
+    closeTabPopover();
+  });
   $("#pane-add-btn").addEventListener("click", () => void splitPane("horizontal"));
   $("#pane-menu").addEventListener("click", (e) =>
     menu(e.currentTarget as HTMLElement, [

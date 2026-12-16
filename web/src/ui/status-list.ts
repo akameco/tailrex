@@ -5,7 +5,8 @@ import { $, cx, h } from "../dom";
 import { t } from "../i18n";
 import { select } from "../navigation";
 import { orderedBlocks } from "../store";
-import { statusDot, windowName } from "./status";
+import { blockTool, windowName } from "./status";
+import { toolBadge } from "./tool-icons";
 
 const GROUP_TITLE: Record<ListedStatus, string> = {
   blocked: t("入力待ち", "Waiting"),
@@ -44,7 +45,7 @@ function paneRow(pane: ListedPane, now: number) {
       title: [pane.title, pane.status.app, pane.status.msg].filter(Boolean).join(" · "),
       onclick: () => select(pane.sessionId, pane.windowId, pane.blockId, { focusOnMac: true }),
     },
-    statusDot(pane.status),
+    toolBadge(blockTool(pane.blockId), pane.status),
     h("span", { className: "listed-title" }, pane.title),
     h("span", { className: "listed-time" }, timeAgo(pane.status.updatedAt, now, t("今", "now"))),
     h("span", { className: "listed-detail" }, detail),

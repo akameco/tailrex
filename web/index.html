@@ -42,21 +42,26 @@
           <button id="reflow-btn" class="icon-btn" aria-label="読みやすい表示" aria-pressed="false" title="読みやすい表示（この画面の幅で折り返す）" data-en-label="Readable view (wrap to this screen)">↩︎</button>
           <button id="pane-menu" class="icon-btn" aria-label="ペインのメニュー" data-en-label="Pane menu">⋯</button>
         </header>
-        <nav id="tabs" hidden></nav>
-        <nav id="panes" hidden></nav>
         <section id="term-wrap">
           <div id="term-box"></div>
           <div id="term-status" aria-live="polite" hidden></div>
           <div id="composition" hidden></div>
-          <div id="pane-switcher" hidden>
-            <div class="pane-pills glass-surface">
-              <span id="pane-pill-indicator" class="pane-pill-indicator" aria-hidden="true"></span>
-              <div id="pane-pill-buttons" class="pane-pill-buttons"></div>
-            </div>
-            <button id="pane-add-btn" class="glass-btn pane-add-btn" aria-label="ペインを分割" title="ペインを分割" data-en-label="Split pane">＋</button>
-          </div>
           <button id="scroll-bottom" class="icon-btn" hidden aria-label="一番下へ" title="一番下へ" data-en-label="Jump to bottom">↓</button>
         </section>
+        <nav id="bottom-dock" aria-label="ペインとタブ" data-en-label="Panes and tabs" hidden>
+          <button id="tab-trigger" type="button" class="dock-tab-trigger glass-surface" popovertarget="tab-popover" aria-haspopup="true" aria-expanded="false" aria-controls="tab-popover" aria-label="タブを切り替え" title="タブを切り替え" data-en-label="Switch tabs">
+            <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><rect x="4" y="7" width="12" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M8 7V5.5A2.5 2.5 0 0 1 10.5 3h7A2.5 2.5 0 0 1 20 5.5v7A2.5 2.5 0 0 1 17.5 15H16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+            <span id="tab-trigger-count" class="tab-trigger-count">1</span>
+            <span id="tab-trigger-dot" class="tab-trigger-dot dot" aria-hidden="true" hidden></span>
+          </button>
+          <div id="pane-controls" class="pane-controls" hidden>
+            <div id="pane-pill-wrap" class="dock-pill glass-surface">
+              <span id="pane-pill-indicator" class="pill-indicator" aria-hidden="true"></span>
+              <div id="pane-pill-buttons" class="pill-buttons"></div>
+            </div>
+            <button id="pane-add-btn" class="glass-btn dock-add-btn" aria-label="ペインを分割" title="ペインを分割" data-en-label="Split pane">＋</button>
+          </div>
+        </nav>
         <div id="sel-start" class="sel-handle" hidden></div>
         <div id="sel-end" class="sel-handle" hidden></div>
         <div id="sel-bar" role="toolbar" hidden>
@@ -70,6 +75,15 @@
       </main>
     </div>
     <div id="menu" role="menu" popover></div>
+    <div id="tab-popover" popover aria-label="タブを切り替え" data-en-label="Switch tabs">
+      <div class="tab-popover-row">
+        <div id="tab-pill-wrap" class="dock-pill glass-surface">
+          <span id="tab-pill-indicator" class="pill-indicator" aria-hidden="true"></span>
+          <div id="tab-pill-buttons" class="pill-buttons"></div>
+        </div>
+        <button id="tab-add-btn" class="glass-btn dock-add-btn" aria-label="新しいタブ" title="新しいタブ" data-en-label="New tab">＋</button>
+      </div>
+    </div>
     <dialog id="textview" closedby="closerequest" aria-label="テキスト" data-en-label="Text">
       <div class="textview-bar">
         <input id="textview-search" class="field" type="search" placeholder="検索" data-en-placeholder="Search" enterkeyhint="search" autocomplete="off" />
