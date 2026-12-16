@@ -1,3 +1,4 @@
+import { parseHexColor, parsePaletteEntry, type TerminalTheme } from "./core/theme";
 import { findUrls } from "./core/url";
 
 export const HEADER_WORDS = 16;
@@ -49,6 +50,8 @@ type Exports = {
   rv_format_vt(rv: number, lengthPointer: number): number;
   rv_scrollback_rows(rv: number): number;
   rv_take_clipboard?(rv: number, lengthPointer: number): number;
+  rv_set_theme?(rv: number, fg: number, bg: number, cursor: number, palette: number, paletteLen: number): number;
+  rv_has_default_colors?(rv: number): number;
 };
 
 let compiled: Promise<WebAssembly.Module> | null = null;
@@ -176,6 +179,39 @@ export class VtTerminal {
   isModeOn(mode: number, ansi = false): boolean {
     if (this.#disposed) return false;
     return this.#exports.rv_mode(this.#rv, mode, ansi) === 1;
+  }
+
+  hasDefaultColors(): boolean {
+    return !this.#disposed && this.#exports.rv_has_default_colors?.(this.#rv) === 1;
+  }
+
+  setTheme(theme: TerminalTheme) {
+    const set = this.#exports.rv_set_theme;
+    if (this.#disposed || !set) return;
+    const encodeColor = (hex?: string) => {
+      if (!hex) return 0;
+      const rgb = parseHexColor(hex);
+      return rgb === null ? 0 : HAS_COLOR | rgb;
+    };
+    const fg = encodeColor(theme.foreground);
+    const bg = encodeColor(theme.background);
+    const cursor = encodeColor(theme.cursor);
+    const entries = (theme.palette ?? [])
+      .map((entry) => parsePaletteEntry(entry))
+      .filter((entry): entry is { index: number; rgb: number } => entry !== null);
+    if (entries.length === 0) {
+      set(this.#rv, fg, bg, cursor, 0, 0);
+      return;
+    }
+    const words = new Uint32Array(entries.length * 2);
+    for (let i = 0; i < entries.length; i++) {
+      words[i * 2] = entries[i]!.index;
+      words[i * 2 + 1] = entries[i]!.rgb;
+    }
+    this.#withAllocation(words.byteLength, (pointer) => {
+      new Uint32Array(this.#exports.memory.buffer, pointer, words.length).set(words);
+      set(this.#rv, fg, bg, cursor, pointer, entries.length);
+    });
   }
 
   render(): Frame | null {

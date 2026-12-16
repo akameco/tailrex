@@ -85,3 +85,60 @@ test.skipIf(!enabled)("restores a live terminal from its snapshot", async () => 
   ts.close();
   vt.dispose();
 }, 15000);
+
+test.skipIf(!enabled)("set_theme updates a new block's default colors and emits a theme APC", async () => {
+  const mod = await loadVtModule(async () => (await Bun.file(wasmPath).arrayBuffer()) as ArrayBuffer);
+  const created = await rex.call("session.new_window", {
+    session_id: sessionId,
+    layout: { block: { flavor: "com.superlogical.terminal.shell" } },
+  });
+  const newBlockId: string = created.block_ids?.[0] ?? created.block_id;
+  expect(newBlockId).toStartWith("block:");
+
+  const vt = await VtTerminal.create(mod);
+  const { ticket } = await rex.call("data.connect", {
+    session_id: sessionId,
+    block_id: newBlockId,
+    data_ref_id: "terminal",
+    subprotocol: "rex.data.terminal.v1",
+  });
+
+  let ready = false;
+  const messages: unknown[] = [];
+  const ts = new TermStream(url("/api/data"), vt, {
+    onReady: () => (ready = true),
+    onChange: () => {},
+    onMessage: (message) => messages.push(message),
+    onEnd: () => {},
+  });
+  ts.open(ticket);
+  for (let i = 0; i < 50 && !ready; i++) await sleep(100);
+  expect(ready).toBe(true);
+  await sleep(150);
+
+  expect(vt.hasDefaultColors()).toBe(false);
+
+  await rex.call("block.method", {
+    session_id: sessionId,
+    block_id: newBlockId,
+    method: "set_theme",
+    args: {
+      background: "#1a1b26",
+      foreground: "#c0caf5",
+      cursor: "#7aa2f7",
+      palette: ["1=#f7768e"],
+      scheme: "dark",
+    },
+  });
+
+  for (let i = 0; i < 30 && !vt.hasDefaultColors(); i++) await sleep(50);
+  expect(vt.hasDefaultColors()).toBe(true);
+  const frame = vt.render()!;
+  expect(frame.bg).toBe(0x1a1b26);
+  expect(frame.fg).toBe(0xc0caf5);
+  expect(messages.some((m) => (m as { type?: string }).type === "theme")).toBe(true);
+
+  ts.close();
+  vt.dispose();
+  await rex.call("block.close", { session_id: sessionId, block_id: newBlockId }).catch(() => {});
+}, 15000);

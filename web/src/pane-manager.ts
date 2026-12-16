@@ -1,4 +1,5 @@
 import type { PaneTarget } from "./app";
+import type { TerminalTheme } from "./core/theme";
 import {
   MAX_CACHED_PANES,
   PANE_DIM_OPACITY,
@@ -37,6 +38,7 @@ export type PaneView = {
   resumeFit(): boolean;
   poke(resumed: boolean): void;
   onVisibility(hidden: boolean): void;
+  refreshTheme?(theme: TerminalTheme): void;
   dispose(): void;
 };
 
@@ -485,6 +487,10 @@ export class PaneManager {
 
   onVisibility(hidden: boolean): void {
     for (const entry of this.#cache.values()) entry.view.onVisibility(hidden);
+  }
+
+  refreshTheme(theme: TerminalTheme): void {
+    for (const entry of this.#cache.values()) entry.view.refreshTheme?.(theme);
   }
 
   disposeAll(): void {

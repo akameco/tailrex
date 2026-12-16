@@ -6,6 +6,7 @@ import { parseEndpoint, parsePromptAnswer, parseSubscription } from "./push-requ
 import { firstProtocol, relayTo, type RelayData, type RelayPath } from "./relay";
 import { rexSocketPath, rexSocketUrl } from "./rexsocket";
 import { parseFrameOrigins, serveDirectory } from "./static";
+import { readMacRexTheme } from "./theme";
 import { maxUploadBytes, upload } from "./upload";
 
 function parsePort(raw: string | undefined, fallback: number): number {
@@ -68,6 +69,7 @@ const server = Bun.serve<RelayData>({
     "/api/data": relayUpgrade("/api/data"),
     "/api/whoami": authorized((_req, who) => jsonResponse({ who })),
     "/api/frame-origins": authorized(() => jsonResponse({ origins: frameOrigins })),
+    "/api/theme": authorized(async () => jsonResponse({ theme: await readMacRexTheme() }, { headers: NO_STORE })),
     "/api/mac-idle": authorized(async () => jsonResponse({ idle: await macIdleSeconds() }, { headers: NO_STORE })),
     "/api/upload": ownOriginPost(upload),
     "/api/push/key": authorized(() => jsonResponse({ publicKey: notifier.publicKey })),

@@ -1,3 +1,4 @@
+import { normalizeTheme } from "./core/theme";
 import { ApcFilter, DataStream, type RexMessage, type SocketFactory, type StreamEnd } from "./rex";
 import type { VtTerminal } from "./vt";
 
@@ -71,24 +72,26 @@ export class TermStream {
       (output) => this.vt.write(output),
       (message) => this.#onRexMessage(message),
     );
+    this.#feed(buffered.subarray(snapshotLength), false);
     this.events.onReady();
-    this.#feed(buffered.subarray(snapshotLength));
   }
 
   #onRexMessage(message: RexMessage) {
     if (message.type === "resize") {
       const { cols, rows, cell_width_px = 0, cell_height_px = 0 } = message as Extract<RexMessage, { type: "resize" }>;
       this.vt.resize(cols, rows, cell_width_px, cell_height_px);
+    } else if (message.type === "theme") {
+      this.vt.setTheme?.(normalizeTheme(message) ?? {});
     }
     this.events.onMessage(message);
   }
 
-  #feed(bytes: Uint8Array) {
+  #feed(bytes: Uint8Array, notifyChange = true) {
     if (!bytes.length || !this.#filter) return;
     this.#filter.push(bytes);
-    const copied = this.vt.takeClipboard();
+    const copied = this.vt.takeClipboard?.();
     if (copied) this.events.onClipboard?.(copied);
-    this.events.onChange();
+    if (notifyChange) this.events.onChange();
   }
 }
 
