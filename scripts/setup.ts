@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { rexSocketPath } from "../server/rexsocket";
 import { LAUNCHD_LABEL, plistPath } from "./launchd";
@@ -10,7 +10,6 @@ const httpsPort = process.env.REX_WEB_HTTPS_PORT ?? "7443";
 const port = process.env.REX_WEB_PORT ?? "7298";
 const localUrl = `http://127.0.0.1:${port}`;
 const wasm = join(root, "vt/zig-out/bin/rexvt.wasm");
-const RELEASED_WASM_URL = "https://github.com/akameco/rex-web/releases/latest/download/rexvt.wasm";
 const TAILSCALE_APP_CLI = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
 const SERVER_START_ATTEMPTS = 20;
 const SERVER_START_INTERVAL_MS = 250;
@@ -54,24 +53,26 @@ function checkRequirements() {
   const sock = rexSocketPath();
   if (existsSync(sock)) ok("Rex is running");
   else warn(`Rex's socket isn't at ${sock}. Start Rex; the server will connect when it's up.`);
-  if (!tailscale && !skipsTailscaleServe) fail("Tailscale isn't installed. Install it from https://tailscale.com/download, or pass --no-serve.");
+  if (skipsTailscaleServe) return;
+  if (!tailscale) fail("Tailscale isn't installed. Install it from https://tailscale.com/download, or pass --no-serve.");
+  if (!tailscaleSelfDnsName(tailscale)) fail("Tailscale isn't logged in. Open Tailscale on this Mac, log in, and run again.");
+  ok("Tailscale is logged in");
+}
+
+function ensureZig() {
+  if (has("zig")) return;
+  if (!has("brew")) fail("zig isn't installed. Install zig 0.17 from https://ziglang.org/download/ and run again.");
+  console.log("zig isn't installed: installing it with Homebrew…");
+  if (!run(["brew", "install", "zig"]).ok) fail("brew install zig failed");
+  ok("installed zig");
 }
 
 async function ensureTerminalEngine() {
   if (existsSync(wasm)) return ok("libghostty-vt (wasm) is built");
-  if (has("zig")) {
-    console.log("Building libghostty-vt with zig (the first build downloads Ghostty's source)…");
-    if (!run(["bun", "run", "build:vt"]).ok) fail("zig build failed");
-    return ok("built libghostty-vt");
-  }
-  console.log("zig isn't installed: downloading the released rexvt.wasm…");
-  const res = await fetch(RELEASED_WASM_URL);
-  if (!res.ok) fail(`couldn't download ${RELEASED_WASM_URL} (${res.status}). Install zig 0.17 and run again.`);
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  if (!hasWasmMagic(bytes)) fail(`downloaded file from ${RELEASED_WASM_URL} is not a valid WebAssembly binary.`);
-  await mkdir(join(root, "vt/zig-out/bin"), { recursive: true });
-  await Bun.write(wasm, bytes);
-  ok("downloaded rexvt.wasm");
+  ensureZig();
+  console.log("Building libghostty-vt with zig (the first build downloads Ghostty's source)…");
+  if (!run(["bun", "run", "build:vt"]).ok) fail("zig build failed");
+  ok("built libghostty-vt");
 }
 
 function buildApp() {

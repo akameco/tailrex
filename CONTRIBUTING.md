@@ -6,9 +6,23 @@ Contributions are welcome. Keep changes focused, minimal, and backed by tests.
 
 ```sh
 bun install
-bun run build
-bun run check
+bun run build        # zig build of vt/ → wasm, then bundle web/ into dist/
+bun run start        # run the server in the foreground
+bun run check        # typecheck + unit/integration tests
+bun run doctor       # inspect local Rex, wasm, LaunchAgent, server, and Tailscale
 ```
+
+| Path | |
+| --- | --- |
+| `vt/src/rexvt.c` | Thin C wrapper over libghostty-vt: snapshot restore, cells for JS, reflow, formatter |
+| `web/src/rex.ts` | Rex API client (control and data WebSockets) |
+| `web/src/terminal-view.ts` | One pane: stream, rendering, selection, zoom, readable view |
+| `web/src/renderer.ts` | Canvas renderer |
+| `web/src/main.ts` | The app |
+| `server/server.ts` | Relay, auth, static files |
+| `server/notify.ts` | Watches for waiting panes, sends Web Push, takes answers |
+
+Rex documents its API at `/llms.txt` on its socket: `curl --unix-socket ~/Library/Application\ Support/rex/server.sock http://localhost/llms.txt`.
 
 ## Guidelines
 

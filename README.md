@@ -62,14 +62,19 @@ It is the same Rex session: the Mac keeps running everything, and the phone is o
 
 ## Quick start
 
-You need a Mac running Rex, [Tailscale](https://tailscale.com) on the Mac and on your phone, and [bun](https://bun.sh).
+First, start Rex on your Mac, and install [Tailscale](https://tailscale.com) on the Mac and on your phone, logged in to the same account.
+
+Then ask Claude Code or another agent to "set up https://github.com/akameco/rex-web on this Mac", and it will run these steps:
 
 ```sh
+brew install bun   # if bun is missing
 git clone https://github.com/akameco/rex-web && cd rex-web
 bun run setup
 ```
 
-`setup` builds the app (downloading a prebuilt `rexvt.wasm` if [zig](https://ziglang.org) 0.17 isn't installed), keeps the server running with a LaunchAgent, publishes it on your tailnet with `tailscale serve`, and prints the URL. Open it in Chrome on your phone and choose **Add to Home screen**.
+`bun run setup` installs zig with Homebrew if it's missing, builds the app, keeps the server running with a LaunchAgent, publishes it on your tailnet with `tailscale serve`, and prints the URL. The first build downloads Ghostty's source and takes a few minutes.
+
+Open the URL in Chrome on your phone and choose **Add to Home screen** from the menu. This step happens on the phone, so you do it yourself, not the agent.
 
 To check your installation at any time: `bun run doctor`. To remove it: `bun run uninstall`.
 
