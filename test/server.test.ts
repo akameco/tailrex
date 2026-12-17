@@ -14,6 +14,7 @@ import {
   startNotifier,
   type PromptNotice,
 } from "../server/notify";
+import { extractTerminalSnippet } from "../server/notify-content";
 import { parseEndpoint, parsePromptAnswer, parseSubscription } from "../server/push-requests";
 import { clientCloseCode, firstProtocol } from "../server/relay";
 import { rexSocketUrl } from "../server/rexsocket";
@@ -109,7 +110,7 @@ describe("notifications", () => {
   test("notifications are written in the subscriber's language", () => {
     expect(promptNotification("ja", notice)).toMatchObject({
       title: "work: 許可待ち",
-      body: "claude-code — Run ls?",
+      body: "Claude Code — Run ls?",
       tag: "block:1",
       token: "t",
       actions: [
@@ -126,9 +127,123 @@ describe("notifications", () => {
     expect(promptNotification("ja", { ...notice, reason: "blocked", status: { status: "blocked", kind: "other" } }).body).toBe("プログラム");
   });
 
+  test("includes meaningful window or block labels in the notification title", () => {
+    expect(promptNotification("ja", { ...notice, windowLabel: "hg-2820" }).title).toBe("work / hg-2820: 許可待ち");
+    expect(promptNotification("ja", { ...notice, windowLabel: "Window a1b2c3d4", blockLabel: "hg-2820-verify" }).title).toBe(
+      "work / hg-2820-verify: 許可待ち",
+    );
+    expect(promptNotification("ja", { ...notice, windowLabel: "Window a1b2c3d4", blockLabel: "shell" }).title).toBe("work: 許可待ち");
+  });
+
+  test("combines topic, program display name, and snippet without duplication", () => {
+    const withTitleAndSnippet = promptNotification("ja", {
+      ...notice,
+      reason: "done",
+      status: { status: "done", app: "claude-code" },
+      windowLabel: "hg-2820",
+      blockTitle: "✳ HG-2820 レビュー人気アイテム順位バッジの色",
+      snippet: "1〜3位の順位バッジを金・銀・銅に変更しました。",
+      answers: [],
+    });
+    expect(withTitleAndSnippet).toMatchObject({
+      title: "work / hg-2820: 完了",
+      body: "HG-2820 レビュー人気アイテム順位バッジの色 (Claude Code)\n1〜3位の順位バッジを金・銀・銅に変更しました。",
+    });
+
+    const statusTitleWins = promptNotification("ja", {
+      ...notice,
+      reason: "done",
+      status: { status: "done", app: "claude-code", title: "テスト修正", msg: "すべて通過しました" },
+      blockTitle: "別のタイトル",
+      snippet: "無視される抜粋",
+      answers: [],
+    });
+    expect(statusTitleWins.body).toBe("テスト修正 (Claude Code)\nすべて通過しました");
+  });
+
   test("the Mac's idle time is read from ioreg in seconds", () => {
     expect(parseHidIdleSeconds('    "HIDIdleTime" = 2500000000\n')).toBe(2.5);
     expect(parseHidIdleSeconds("")).toBeNull();
+  });
+});
+
+describe("extractTerminalSnippet", () => {
+  test("extracts Claude Code done response while dropping ghost text and status bar", () => {
+    const screen = [
+      "確認してほしいこと",
+      "- #6445 の中身を確認したうえ",
+      "  で、マージしてください。",
+      "",
+      "✻ Crunched for 1m 38s · done 7:11 PM",
+      "",
+      "───────────────────────────────────────────────────────────",
+      "❯ #6445 をマージして",
+      "───────────────────────────────────────────────────────────",
+      "  front_hairgora/feature_hg-2820 [worktree] - PR: feat: …",
+      "  ⏵⏵ auto mode on · PR #6444 · ⧉ HG-2820 レビュー人気ア…",
+    ].join("\n");
+
+    const snippet = extractTerminalSnippet(screen, "done");
+    expect(snippet).toBe("確認してほしいこと - #6445 の中身を確認したうえで、マージしてください。");
+  });
+
+  test("drops Claude Code footer lines after Brewed summary", () => {
+    const screen = [
+      "● PR #6387 のコンフリクトを解消して push しました。",
+      "",
+      "✻ Brewed for 11m 45s · done 5:23 PM",
+      "  ⎿  Referenced file ../../../tmp/files.json",
+      "  ⎿  Skills restored (backlog, linear-guide)",
+      "",
+      "∷ Compacted while idle, before the prompt cache",
+      "  expired · turn off with \"idleCompaction\": false",
+      "─────────────────────────────────────────────",
+      "❯ ",
+      "─────────────────────────────────────────────",
+      "  rex-web (main) | Opus 5.5 | ctx:40% | $7…",
+    ].join("\n");
+
+    expect(extractTerminalSnippet(screen, "done")).toBe("PR #6387 のコンフリクトを解消して push しました。");
+  });
+
+  test("extracts blocked permission prompt without numbered choices or key hints", () => {
+    const screen = [
+      "─────────────────────────────────────────────",
+      "Bash command",
+      "",
+      "  git push origin feat/rich-notification-content",
+      "",
+      "Do you want to proceed?",
+      "❯ 1. Yes",
+      "  2. Yes, and don't ask again for git push commands",
+      "  3. No",
+      "Esc to cancel · Tab to amend",
+    ].join("\n");
+
+    expect(extractTerminalSnippet(screen, "blocked")).toBe("Bash command git push origin feat/rich-notification-content Do you want to proceed?");
+  });
+
+  test("extracts Antigravity done response above the input box", () => {
+    const screen = [
+      "次のステップ（必要に応じて）",
+      "",
+      "• rex-web setup を実行すると既存の設定が移行されます。",
+      "",
+      "────────────────────────────────────────────────",
+      ">",
+      "────────────────────────────────────────────────",
+      "rex-web (main) | Orchestrator (Neon) [idle] | ct",
+    ].join("\n");
+
+    expect(extractTerminalSnippet(screen, "done")).toBe(
+      "次のステップ（必要に応じて） • rex-web setup を実行すると既存の設定が移行されます。",
+    );
+  });
+
+  test("handles plain CLI output and empty screen", () => {
+    expect(extractTerminalSnippet("Build succeeded\nAll 42 checks passed\n$ ", "done")).toBe("Build succeeded All 42 checks passed");
+    expect(extractTerminalSnippet("", "done")).toBeUndefined();
+    expect(extractTerminalSnippet("   \n❯ \n", "blocked")).toBeUndefined();
   });
 });
 
