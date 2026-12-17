@@ -1,5 +1,5 @@
 import { parseHexColor, parsePaletteEntry, type TerminalTheme } from "./core/theme";
-import { findUrls } from "./core/url";
+import { findLinks, findUrls, type ExtractedLink } from "./core/url";
 
 export const HEADER_WORDS = 16;
 export const CELL_WORDS = 4;
@@ -390,7 +390,11 @@ export function wholeScreenSelection(f: Frame): Selection | null {
   return null;
 }
 
-export function urlAt(f: Frame, col: number, row: number): { url: string; selection: Selection } | null {
+function logicalLineAt(f: Frame, col: number, row: number): {
+  line: string;
+  charCells: { start: Point; end: Point }[];
+  targetCharIndex: number;
+} | null {
   if (col < 0 || row < 0 || col >= f.cols || row >= f.rows) return null;
   let targetCol = col;
   const targetWidth = widthOf(cell(f, targetCol, row).attrs);
@@ -414,14 +418,40 @@ export function urlAt(f: Frame, col: number, row: number): { url: string; select
     }
   }
   if (targetCharIndex < 0) return null;
+  return { line, charCells, targetCharIndex };
+}
 
-  for (const match of findUrls(line)) {
+function matchRangeAt<T extends { index: number; length: number }>(
+  matches: readonly T[],
+  charCells: readonly { start: Point; end: Point }[],
+  targetCharIndex: number,
+): { match: T; selection: Selection } | null {
+  for (const match of matches) {
     if (targetCharIndex >= match.index && targetCharIndex < match.index + match.length) {
       const first = charCells[match.index];
       const last = charCells[match.index + match.length - 1];
       if (!first || !last) return null;
-      return { url: match.url, selection: orderSelection(first.start, last.end) };
+      return { match, selection: orderSelection(first.start, last.end) };
     }
   }
   return null;
+}
+
+export function urlAt(f: Frame, col: number, row: number): { url: string; selection: Selection } | null {
+  const ctx = logicalLineAt(f, col, row);
+  if (!ctx) return null;
+  const hit = matchRangeAt(findUrls(ctx.line), ctx.charCells, ctx.targetCharIndex);
+  return hit ? { url: hit.match.url, selection: hit.selection } : null;
+}
+
+export function linkAt(f: Frame, col: number, row: number): { link: ExtractedLink; selection: Selection } | null {
+  const ctx = logicalLineAt(f, col, row);
+  if (!ctx) return null;
+  const hit = matchRangeAt(findLinks(ctx.line), ctx.charCells, ctx.targetCharIndex);
+  if (!hit) return null;
+  const link: ExtractedLink =
+    hit.match.kind === "url"
+      ? { kind: "url", url: hit.match.url }
+      : { kind: "file", path: hit.match.path, line: hit.match.line, column: hit.match.column };
+  return { link, selection: hit.selection };
 }

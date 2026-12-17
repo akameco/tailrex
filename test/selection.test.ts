@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { VtTerminal, lineAt, loadVtModule, orderSelection, selectionText, urlAt, wholeScreenSelection, wordAt } from "../web/src/vt";
+import { VtTerminal, lineAt, linkAt, loadVtModule, orderSelection, selectionText, urlAt, wholeScreenSelection, wordAt } from "../web/src/vt";
 
 const wasmPath = join(import.meta.dir, "../vt/zig-out/bin/rexvt.wasm");
 
@@ -69,4 +69,14 @@ test.skipIf(!existsSync(wasmPath))("wholeScreenSelection omits trailing blank ro
 
   const empty = await term(10, 4, "");
   expect(wholeScreenSelection(empty)).toBeNull();
+});
+
+test.skipIf(!existsSync(wasmPath))("linkAt detects wrapped file paths with line numbers and prefers URLs", async () => {
+  const f = await term(16, 4, "err web/src/core/url.ts:12\r\nhttps://x.test/a.png");
+  const fileHit = linkAt(f, 2, 1);
+  expect(fileHit?.link).toEqual({ kind: "file", path: "web/src/core/url.ts", line: 12, column: null });
+  expect(fileHit ? selectionText(f, fileHit.selection) : "").toBe("web/src/core/url.ts:12");
+
+  const urlHit = linkAt(f, 4, 2);
+  expect(urlHit?.link).toEqual({ kind: "url", url: "https://x.test/a.png" });
 });

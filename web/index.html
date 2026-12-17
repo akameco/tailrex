@@ -111,6 +111,21 @@
       </div>
       <pre id="textview-body"></pre>
     </dialog>
+    <dialog id="fileview" closedby="closerequest" aria-label="ファイル" data-en-label="File">
+      <div class="fileview-bar">
+        <div class="fileview-meta">
+          <div id="fileview-name" class="fileview-name"></div>
+          <button id="fileview-path" type="button" class="fileview-path" title="パスをコピー" data-en-label="Copy path"></button>
+        </div>
+        <div class="fileview-actions">
+          <button id="fileview-copy" type="button" class="btn" hidden data-en="Copy">コピー</button>
+          <button id="fileview-share" type="button" class="btn" hidden data-en="Share">共有</button>
+          <button id="fileview-save" type="button" class="btn btn-primary" hidden data-en="Save">保存</button>
+          <button id="fileview-close" type="button" class="btn" commandfor="fileview" command="close" data-en="Close">閉じる</button>
+        </div>
+      </div>
+      <div id="fileview-body" class="fileview-body"></div>
+    </dialog>
     <dialog id="settings-dialog" closedby="any" aria-label="設定" data-en-label="Settings">
       <div class="dialog-card">
         <div class="dialog-head">

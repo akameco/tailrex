@@ -1,11 +1,12 @@
 import { app, blockMethod, errorText, type PaneTarget } from "../app";
 import { findMatches, wrapIndex } from "../core/search";
 import { readNewestText } from "../core/tail";
-import { buildTextSegments } from "../core/url";
+import { buildLinkSegments, type ExtractedLink } from "../core/url";
 import { $, h } from "../dom";
 import { t } from "../i18n";
 import { settings } from "../settings";
 import { imeField } from "../terminal-input";
+import { openFilePreview } from "./fileview";
 import { copyOrShow } from "./overlay";
 
 const SEARCH_DEBOUNCE_MS = 200;
@@ -47,21 +48,40 @@ export async function openTextView() {
   body().scrollTop = body().scrollHeight;
 }
 
+function linkKey(link: ExtractedLink | null): string {
+  if (!link) return "";
+  return link.kind === "url" ? `u:${link.url}` : `f:${link.path}:${link.line ?? ""}:${link.column ?? ""}`;
+}
+
+function createLinkElement(link: ExtractedLink): HTMLAnchorElement {
+  if (link.kind === "url") {
+    return h("a", { className: "term-link", href: link.url, target: "_blank", rel: "noopener noreferrer" });
+  }
+  return h("a", {
+    className: "term-link term-file-link",
+    href: "#",
+    role: "button",
+    onclick: (e: Event) => {
+      e.preventDefault();
+      void openFilePreview(link.path, { line: link.line });
+    },
+  });
+}
+
 function renderBody(query = "") {
   const matches = findMatches(fullText, query);
-  const segments = buildTextSegments(fullText, matches);
+  const segments = buildLinkSegments(fullText, matches);
   marks = [];
   currentMark = -1;
   const nodes: (Node | string)[] = [];
   let activeLink: HTMLAnchorElement | null = null;
-  let activeUrl: string | null = null;
+  let activeKey = "";
   for (const segment of segments) {
-    if (segment.url !== activeUrl) {
+    const key = linkKey(segment.link);
+    if (key !== activeKey) {
       if (activeLink) nodes.push(activeLink);
-      activeUrl = segment.url;
-      activeLink = activeUrl
-        ? h("a", { className: "term-link", href: activeUrl, target: "_blank", rel: "noopener noreferrer" })
-        : null;
+      activeKey = key;
+      activeLink = segment.link ? createLinkElement(segment.link) : null;
     }
     let node: Node | string = segment.text;
     if (segment.marked) {

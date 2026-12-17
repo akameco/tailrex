@@ -1,7 +1,14 @@
+import { extractFilePath, findFilePaths } from "./file-path";
 import type { Match } from "./search";
 
 export type UrlMatch = { index: number; length: number; url: string };
 export type TextSegment = { text: string; url: string | null; marked: boolean };
+
+export type ExtractedLink =
+  | { kind: "url"; url: string }
+  | { kind: "file"; path: string; line: number | null; column: number | null };
+export type LinkMatch = ExtractedLink & { index: number; length: number };
+export type LinkTextSegment = { text: string; link: ExtractedLink | null; marked: boolean };
 
 const URL_CANDIDATE = /https?:\/\/[^\s<>"'`|│\u3000]+/g;
 const TRAILING_PUNCTUATION = new Set([".", ",", ";", ":", "!", "?", "'", '"', "、", "。", "「", "」", "（", "）", "【", "】", "『", "』", "《", "》", "〈", "〉", "・"]);
@@ -58,13 +65,16 @@ export function extractUrl(text: string): string | null {
   return WRAP_PREFIX.test(prefix) && WRAP_SUFFIX.test(suffix) ? match.url : null;
 }
 
-export function buildTextSegments(text: string, matches: readonly Match[]): TextSegment[] {
+function splitSegmentBounds<T extends { index: number; length: number }>(
+  text: string,
+  items: readonly T[],
+  matches: readonly Match[],
+): Array<{ start: number; end: number; item: T | null; marked: boolean }> {
   if (!text) return [];
-  const urls = findUrls(text);
   const points = new Set<number>([0, text.length]);
-  for (const u of urls) {
-    points.add(u.index);
-    points.add(u.index + u.length);
+  for (const item of items) {
+    points.add(item.index);
+    points.add(item.index + item.length);
   }
   for (const m of matches) {
     const start = Math.max(0, Math.min(text.length, m.index));
@@ -73,14 +83,55 @@ export function buildTextSegments(text: string, matches: readonly Match[]): Text
     points.add(end);
   }
   const sorted = [...points].sort((a, b) => a - b);
-  const segments: TextSegment[] = [];
+  const segments: Array<{ start: number; end: number; item: T | null; marked: boolean }> = [];
   for (let i = 0; i + 1 < sorted.length; i++) {
     const start = sorted[i]!;
     const end = sorted[i + 1]!;
     if (start >= end) continue;
-    const url = urls.find((u) => start >= u.index && end <= u.index + u.length)?.url ?? null;
+    const item = items.find((u) => start >= u.index && end <= u.index + u.length) ?? null;
     const marked = matches.some((m) => start >= m.index && end <= m.index + m.length);
-    segments.push({ text: text.slice(start, end), url, marked });
+    segments.push({ start, end, item, marked });
   }
   return segments;
+}
+
+export function buildTextSegments(text: string, matches: readonly Match[]): TextSegment[] {
+  return splitSegmentBounds(text, findUrls(text), matches).map(({ start, end, item, marked }) => ({
+    text: text.slice(start, end),
+    url: item?.url ?? null,
+    marked,
+  }));
+}
+
+export function findLinks(text: string): LinkMatch[] {
+  const urls = findUrls(text);
+  const excluded = urls.map((u) => ({ start: u.index, end: u.index + u.length }));
+  const files = findFilePaths(text, excluded);
+  const links: LinkMatch[] = [
+    ...urls.map((u) => ({ kind: "url" as const, url: u.url, index: u.index, length: u.length })),
+    ...files.map((f) => ({ kind: "file" as const, path: f.path, line: f.line, column: f.column, index: f.index, length: f.length })),
+  ];
+  links.sort((a, b) => a.index - b.index);
+  return links;
+}
+
+export function extractLink(text: string): ExtractedLink | null {
+  const url = extractUrl(text);
+  if (url !== null) return { kind: "url", url };
+  const file = extractFilePath(text);
+  return file ? { kind: "file", ...file } : null;
+}
+
+function toExtractedLink(match: LinkMatch): ExtractedLink {
+  return match.kind === "url"
+    ? { kind: "url", url: match.url }
+    : { kind: "file", path: match.path, line: match.line, column: match.column };
+}
+
+export function buildLinkSegments(text: string, matches: readonly Match[]): LinkTextSegment[] {
+  return splitSegmentBounds(text, findLinks(text), matches).map(({ start, end, item, marked }) => ({
+    text: text.slice(start, end),
+    link: item ? toExtractedLink(item) : null,
+    marked,
+  }));
 }

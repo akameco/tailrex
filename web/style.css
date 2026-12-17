@@ -2282,6 +2282,158 @@ dialog {
   }
 }
 
+#fileview {
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: var(--vvh);
+  max-height: none;
+  margin: 0;
+  background: #0b0d12;
+
+  &[open] {
+    display: flex;
+    flex-direction: column;
+  }
+}
+
+.fileview-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: max(8px, env(safe-area-inset-top)) 10px 8px;
+  border-bottom: 0.5px solid var(--hairline);
+  background: var(--panel);
+}
+
+.fileview-meta {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.fileview-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fileview-path {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  text-align: left;
+  font: 11px/1.3 var(--mono);
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fileview-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.fileview-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.fileview-notice {
+  padding: 8px 12px;
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--panel-2);
+  border-bottom: 0.5px solid var(--hairline);
+}
+
+.fileview-text {
+  flex: 1;
+  margin: 0;
+  padding: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--mono);
+  line-height: 1.45;
+  color: #d6dbe5;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+.fileview-line-highlight {
+  display: inline-block;
+  min-width: 100%;
+  background: rgb(122 162 247 / 0.2);
+  box-shadow: inset 3px 0 0 var(--accent);
+  border-radius: 2px;
+}
+
+.fileview-image-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+}
+
+.fileview-image {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 4px;
+  cursor: zoom-in;
+
+  &.is-actual-size {
+    max-width: none;
+    max-height: none;
+    cursor: zoom-out;
+  }
+}
+
+.fileview-state {
+  margin: auto;
+  padding: 24px 20px;
+  max-width: 420px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.fileview-state-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.fileview-state-detail {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.fileview-state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

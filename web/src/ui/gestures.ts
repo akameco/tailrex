@@ -6,9 +6,9 @@ import { distanceAndMidpoint, type Point } from "../core/zoom";
 import { $ } from "../dom";
 import { paneManager } from "../navigation";
 import { input, pressKey, sink } from "../terminal-input";
-import { lineAt, orderSelection, urlAt, wordAt, type Point as Cell } from "../vt";
+import { lineAt, linkAt, orderSelection, wordAt, type Point as Cell } from "../vt";
 import { sendDrag } from "./app-drag";
-import { clearAppRange, clearSelection, finishSelection, openUrl, setSelection, showAppRange } from "./selection";
+import { clearAppRange, clearSelection, finishSelection, openLink, setSelection, showAppRange } from "./selection";
 import { openTextView } from "./textview";
 
 const LONG_PRESS_MS = 450;
@@ -114,7 +114,7 @@ function updateHoverLink(e: PointerEvent) {
   const { view } = app;
   if (!view?.mounted || !view.frame || !isLinkModifier(e)) return clearHoverLink();
   const cell = view.cellAt(e.clientX, e.clientY);
-  const hit = urlAt(view.frame, cell.col, cell.row);
+  const hit = linkAt(view.frame, cell.col, cell.row);
   view.setHoverLink(hit?.selection ?? null);
   box().classList.toggle("link-cursor", hit !== null);
 }
@@ -338,7 +338,7 @@ function nextTapCount(point: Point, now: number): number {
   return count;
 }
 
-function selectTargetAt(kind: "url" | "word" | "line", at: Point): boolean {
+function selectTargetAt(kind: "link" | "word" | "line", at: Point): boolean {
   const { view } = app;
   if (!view?.frame) return false;
   const cell = view.cellAt(at.x, at.y);
@@ -347,8 +347,8 @@ function selectTargetAt(kind: "url" | "word" | "line", at: Point): boolean {
     finishSelection();
     return true;
   }
-  const hit = urlAt(view.frame, cell.col, cell.row);
-  if (kind === "url") {
+  const hit = linkAt(view.frame, cell.col, cell.row);
+  if (kind === "link") {
     if (!hit) return false;
     setSelection(hit.selection);
     finishSelection();
@@ -399,11 +399,11 @@ function onPointerUp(e: PointerEvent) {
   const view = app.view;
   if (ended.isMouse && isLinkModifier(e) && view?.frame) {
     const cell = view.cellAt(ended.start.x, ended.start.y);
-    const hit = urlAt(view.frame, cell.col, cell.row);
+    const hit = linkAt(view.frame, cell.col, cell.row);
     if (hit) {
       tapChain = null;
       clearSelection();
-      openUrl(hit.url);
+      openLink(hit.link);
       return;
     }
   }
@@ -420,7 +420,7 @@ function onPointerUp(e: PointerEvent) {
   if (view && !view.modes().mouse) {
     if (count >= 3 && selectTargetAt("line", ended.start)) return;
     if (count === 2 && selectTargetAt("word", ended.start)) return;
-    if (count === 1 && selectTargetAt("url", ended.start)) return;
+    if (count === 1 && selectTargetAt("link", ended.start)) return;
   }
   sendClick(ended.start);
 }
