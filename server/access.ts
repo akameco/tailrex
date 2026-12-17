@@ -1,7 +1,10 @@
-import { $ } from "bun";
 import { forbidden } from "./http";
+import { tailscaleSelfLogin } from "./tailscale";
+
+export { tailscaleSelfLogin };
 
 const LOOPBACK_ADDRESSES = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+const DEFAULT_LOGIN_REFRESH_MS = 5_000;
 
 export type Access = { ok: true; who: string } | { ok: false; why: string };
 
@@ -42,13 +45,59 @@ export function isSameOrigin(req: Request): boolean {
   return parsed.host === host;
 }
 
-export async function tailscaleSelfLogin(): Promise<string | null> {
-  try {
-    const status = await $`tailscale status --self --json`.quiet().nothrow().json();
-    return status.User?.[status.Self?.UserID]?.LoginName ?? null;
-  } catch {
-    return null;
+export function createLoginRefresher(
+  allowedLogins: Set<string>,
+  options: {
+    fetchLogin?: () => Promise<string | null>;
+    intervalMs?: number;
+  } = {},
+): { stop(): void; refreshNow(): Promise<boolean> } {
+  const fetchLogin = options.fetchLogin ?? (() => tailscaleSelfLogin());
+  const intervalMs = options.intervalMs ?? DEFAULT_LOGIN_REFRESH_MS;
+  let stopped = false;
+  let inflight: Promise<boolean> | null = null;
+  let timer: ReturnType<typeof setInterval> | null = null;
+
+  function stop() {
+    stopped = true;
+    if (timer !== null) {
+      clearInterval(timer);
+      timer = null;
+    }
   }
+
+  async function refreshNow(): Promise<boolean> {
+    if (allowedLogins.size > 0) {
+      stop();
+      return true;
+    }
+    if (stopped) return false;
+    if (inflight) return inflight;
+    inflight = (async () => {
+      try {
+        const login = await fetchLogin();
+        if (!login) return false;
+        for (const parsed of parseLogins(login)) allowedLogins.add(parsed);
+        if (allowedLogins.size > 0) {
+          stop();
+          return true;
+        }
+        return false;
+      } catch {
+        return false;
+      } finally {
+        inflight = null;
+      }
+    })();
+    return inflight;
+  }
+
+  if (allowedLogins.size === 0 && intervalMs > 0) {
+    timer = setInterval(() => void refreshNow(), intervalMs);
+    timer.unref?.();
+  }
+
+  return { stop, refreshNow };
 }
 
 type AddressLookup = { requestIP(req: Request): { address: string } | null };

@@ -2,15 +2,27 @@
 
 Contributions are welcome. Keep changes focused, minimal, and backed by tests.
 
-## Development
+## Building and installing from source
 
 ```sh
 bun install
-bun run build        # zig build of vt/ → wasm, then bundle web/ into dist/
-bun run start        # run the server in the foreground
+bun run build        # builds vt/ → wasm (when vt/ changed) and bundles web/ → dist/
+bun run start        # run the server in the foreground against dist/
+bun run dev          # build and run the server in the foreground
 bun run check        # typecheck + unit/integration tests
-bun run doctor       # inspect local Rex, wasm, LaunchAgent, server, and Tailscale
 ```
+
+To install your local checkout into `~/.rex-web/app/` and register the LaunchAgent (independent of where the repo is cloned; the clone can be moved or deleted afterwards):
+
+```sh
+bun run setup        # builds wasm if vt/ changed, installs to ~/.rex-web/app/ & ~/.rex-web/bin/rex-web
+bun run doctor       # inspect Rex, installed bundle, LaunchAgent, server, and Tailscale
+bun run uninstall    # stop LaunchAgent, turn off tailscale serve, remove ~/.rex-web/app/
+```
+
+Note: while developing locally, `bun run setup` updates the background LaunchAgent server in `~/.rex-web/app/`. For quick foreground iteration, use `bun run dev` (or `bun run start`) with a custom `REX_WEB_PORT` so it does not collide with the LaunchAgent.
+
+## Source map
 
 | Path | |
 | --- | --- |
@@ -19,10 +31,38 @@ bun run doctor       # inspect local Rex, wasm, LaunchAgent, server, and Tailsca
 | `web/src/terminal-view.ts` | One pane: stream, rendering, selection, zoom, readable view |
 | `web/src/renderer.ts` | Canvas renderer |
 | `web/src/main.ts` | The app |
-| `server/server.ts` | Relay, auth, static files |
+| `server/server.ts` | Relay, auth, static files, upgrade watch |
+| `server/config.ts` | `~/.rex-web/env` persistence and state dir resolution |
 | `server/notify.ts` | Watches for waiting panes, sends Web Push, takes answers |
+| `scripts/cli.ts` | `rex-web` CLI (`setup`, `update`, `doctor`, `restart`, `logs`, `uninstall`) |
+| `scripts/setup.ts` | Source-checkout setup wrapper (`bun run setup`) |
 
 Rex documents its API at `/llms.txt` on its socket: `curl --unix-socket ~/Library/Application\ Support/rex/server.sock http://localhost/llms.txt`.
+
+## Releasing
+
+Build the release tarball (`release/rex-web-v<version>.tar.gz`), `SHA256SUMS.txt`, and `release/rex-web.rb` locally with:
+
+```sh
+bun run build:release -- --version 0.1.0
+```
+
+To test the Formula locally against a `file://` archive before publishing:
+
+```sh
+bun run build:release -- --version 0.1.0 --local-formula
+brew install --build-from-source ./release/rex-web-local.rb
+brew test rex-web
+```
+
+To publish a release directly from your Mac (runs `bun run check`, builds the tarball, pushes the git tag, creates/updates the GitHub Release via `gh`, and updates `Formula/rex-web.rb` in `akameco/homebrew-tap`):
+
+```sh
+bun run release:publish -- --version 0.1.0 --dry-run
+bun run release:publish -- --version 0.1.0
+```
+
+`.github/workflows/release.yml` is configured with `workflow_dispatch` so local tag pushes do not automatically trigger GitHub Actions.
 
 ## Guidelines
 

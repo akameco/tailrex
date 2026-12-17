@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startNotifier, type Notifier } from "../server/notify";
@@ -8,7 +8,8 @@ import { RexControl } from "../web/src/rex";
 
 const sock = rexSocketPath();
 const rexIsRunning = existsSync(sock);
-const url = rexIsRunning ? rexSocketUrl(sock, join(import.meta.dir, "../.rex-web")) : (p: string) => p;
+const sockLinkDir = rexIsRunning ? mkdtempSync(join(tmpdir(), "rex-web-notify-sock-")) : "";
+const url = rexIsRunning ? rexSocketUrl(sock, sockLinkDir) : (p: string) => p;
 const sleep = (ms: number) => Bun.sleep(ms);
 
 const NOTIFIER_BASELINE_MS = 5_500;
@@ -73,6 +74,7 @@ beforeAll(async () => {
 }, 20000);
 
 afterAll(async () => {
+  if (sockLinkDir) rmSync(sockLinkDir, { recursive: true, force: true });
   if (!rexIsRunning) return;
   if (sessionId) await rex.call("session.destroy", { session_id: sessionId }).catch(() => {});
   rex.close();

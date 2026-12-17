@@ -1,5 +1,7 @@
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { createGuards, parseLogins, tailscaleSelfLogin } from "./access";
+import { createGuards, createLoginRefresher, parseLogins, tailscaleSelfLogin } from "./access";
+import { applyStateEnv, resolveStateDir } from "./config";
 import { NO_STORE, badRequest, jsonResponse, readJson } from "./http";
 import { macIdleSeconds, startNotifier } from "./notify";
 import { parseEndpoint, parsePromptAnswer, parseSubscription } from "./push-requests";
@@ -7,7 +9,42 @@ import { firstProtocol, relayTo, type RelayData, type RelayPath } from "./relay"
 import { rexSocketPath, rexSocketUrl } from "./rexsocket";
 import { parseFrameOrigins, serveDirectory } from "./static";
 import { readMacRexTheme } from "./theme";
+import { watchInstallLink } from "./upgrade-watch";
 import { maxUploadBytes, upload } from "./upload";
+
+type BuildInfo = { version: string; commit: string };
+
+function readBuildInfo(baseDir = import.meta.dir): BuildInfo {
+  const buildInfoPath = join(baseDir, "build-info.json");
+  if (existsSync(buildInfoPath)) {
+    try {
+      const parsed = JSON.parse(readFileSync(buildInfoPath, "utf8")) as Partial<BuildInfo>;
+      return {
+        version: typeof parsed.version === "string" && parsed.version ? parsed.version : "0.1.0",
+        commit: typeof parsed.commit === "string" && parsed.commit ? parsed.commit : "unknown",
+      };
+    } catch {
+      // Fall back to package.json below.
+    }
+  }
+  const pkgPath = join(baseDir, "..", "package.json");
+  if (existsSync(pkgPath)) {
+    try {
+      const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as { version?: string };
+      return { version: typeof pkg.version === "string" && pkg.version ? pkg.version : "0.1.0", commit: "dev" };
+    } catch {
+      // Fall back to default below.
+    }
+  }
+  return { version: "0.1.0", commit: "dev" };
+}
+
+export function resolveDistDir(baseDir = import.meta.dir, env: Record<string, string | undefined> = process.env): string {
+  const configured = env.REX_WEB_DIST_DIR?.trim();
+  if (configured) return configured;
+  const localDist = join(baseDir, "dist");
+  return existsSync(localDist) ? localDist : join(baseDir, "..", "dist");
+}
 
 function parsePort(raw: string | undefined, fallback: number): number {
   if (raw === undefined || raw === "") return fallback;
@@ -19,14 +56,20 @@ function parsePort(raw: string | undefined, fallback: number): number {
   return parsed;
 }
 
-const root = join(import.meta.dir, "..");
-const stateDir = join(root, ".rex-web");
+const stateDir = resolveStateDir();
+applyStateEnv(stateDir);
+
+const buildInfo = readBuildInfo();
+const distDir = resolveDistDir();
 const port = parsePort(process.env.REX_WEB_PORT, 7298);
 const hostname = process.env.REX_WEB_HOST ?? "127.0.0.1";
 
 const upstream = rexSocketUrl(rexSocketPath(), stateDir);
 const notifier = await startNotifier({ stateDir, controlUrl: upstream("/api/control") });
-const allowedLogins = parseLogins(process.env.REX_WEB_ALLOWED_LOGINS ?? (await tailscaleSelfLogin()) ?? "");
+const explicitLogins = process.env.REX_WEB_ALLOWED_LOGINS;
+const allowedLogins = parseLogins(explicitLogins ?? (await tailscaleSelfLogin()) ?? "");
+const loginRefresher =
+  explicitLogins === undefined && allowedLogins.size === 0 ? createLoginRefresher(allowedLogins) : null;
 const { authorized, sameOriginOnly } = createGuards(allowedLogins);
 // Pages allowed to frame the app and to send it input with postMessage,
 // such as chrome-extension://<id> for a side panel.
@@ -57,14 +100,25 @@ const withEndpoint = (handle: (endpoint: string) => Promise<void>) =>
     return done();
   });
 
-const serveDist = serveDirectory(join(root, "dist"), frameOrigins);
+const serveDist = serveDirectory(distDir, frameOrigins);
 
 const server = Bun.serve<RelayData>({
   hostname,
   port,
   maxRequestBodySize: maxUploadBytes() + 1024 * 1024,
   routes: {
-    "/api/health": authorized(() => jsonResponse({ ok: true, rex: notifier.connected }, { headers: NO_STORE })),
+    "/api/health": authorized(() =>
+      jsonResponse(
+        {
+          ok: true,
+          rex: notifier.connected,
+          authReady: allowedLogins.size > 0,
+          version: buildInfo.version,
+          commit: buildInfo.commit,
+        },
+        { headers: NO_STORE },
+      ),
+    ),
     "/api/control": relayUpgrade("/api/control"),
     "/api/data": relayUpgrade("/api/data"),
     "/api/whoami": authorized((_req, who) => jsonResponse({ who })),
@@ -91,10 +145,24 @@ const server = Bun.serve<RelayData>({
   websocket: relayTo(upstream),
 });
 
+const installWatcher =
+  process.env.REX_WEB_AUTO_RESTART === "1" && process.env.REX_WEB_APP_DIR
+    ? watchInstallLink(
+        process.env.REX_WEB_APP_DIR,
+        () => {
+          console.log("rex-web updated on disk; restarting...");
+          shutdown();
+        },
+        { intervalMs: Number(process.env.REX_WEB_RESTART_CHECK_MS) || 60_000 },
+      )
+    : null;
+
 let shuttingDown = false;
 function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
+  installWatcher?.stop();
+  loginRefresher?.stop();
   notifier.close();
   void server.stop(true);
   process.exit(0);
@@ -102,6 +170,7 @@ function shutdown() {
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
 
-console.log(`rex-web on http://${server.hostname}:${server.port}`);
-console.log(`allowed tailnet logins: ${[...allowedLogins].join(", ") || "(none)"}`);
+console.log(`rex-web ${buildInfo.version} (${buildInfo.commit}) on http://${server.hostname}:${server.port}`);
+console.log(`state dir: ${stateDir}`);
+console.log(`allowed tailnet logins: ${[...allowedLogins].join(", ") || "(pending)"}`);
 if (frameOrigins.length) console.log(`may be framed by: ${frameOrigins.join(", ")}`);

@@ -1,0 +1,389 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { checkZigVersion, computeVtHash, isVtUpToDate } from "../scripts/build-vt";
+import { detectInstallMode, migrateLegacyState } from "../scripts/cli";
+import { renderFormula } from "../scripts/formula";
+import { agentPlist, parsePlistEnv, parsePlistWorkDir, resolveStableBunPath } from "../scripts/launchd";
+import { parseReleaseArgs, planPublishSteps } from "../scripts/release";
+import { createLoginRefresher } from "../server/access";
+import {
+  applyStateEnv,
+  envFilePath,
+  formatEnvFile,
+  mergeEnvFile,
+  parseEnvFile,
+  readEnvFile,
+  resolveStateDir,
+} from "../server/config";
+import { TAILSCALE_APP_CLI, dnsNameFromStatus, findTailscaleCli, loginFromStatus } from "../server/tailscale";
+import { watchInstallLink } from "../server/upgrade-watch";
+
+const tempDirs: string[] = [];
+function makeTempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    rmSync(tempDirs.pop()!, { recursive: true, force: true });
+  }
+});
+
+describe("server/config", () => {
+  test("resolves stateDir from REX_WEB_STATE_DIR or defaults to ~/.rex-web", () => {
+    expect(resolveStateDir({}, "/Users/tester")).toBe("/Users/tester/.rex-web");
+    expect(resolveStateDir({ REX_WEB_STATE_DIR: "  /tmp/custom-state  " }, "/Users/tester")).toBe("/tmp/custom-state");
+  });
+
+  test("parses and formats env files including quotes and comments", () => {
+    const parsed = parseEnvFile(`
+# comment
+REX_WEB_PORT=7298
+export REX_WEB_ALLOWED_LOGINS="alice@example.com, bob@example.com"
+REX_WEB_FRAME_ORIGINS='chrome-extension://abc'
+INVALID LINE
+`);
+    expect(parsed).toEqual({
+      REX_WEB_PORT: "7298",
+      REX_WEB_ALLOWED_LOGINS: "alice@example.com, bob@example.com",
+      REX_WEB_FRAME_ORIGINS: "chrome-extension://abc",
+    });
+
+    const formatted = formatEnvFile(parsed);
+    expect(parseEnvFile(formatted)).toEqual(parsed);
+    expect(() => formatEnvFile({ REX_WEB_PORT: "123\n456" })).toThrow();
+  });
+
+  test("mergeEnvFile persists 0600 env file, excludes internal vars, and respects process env precedence", () => {
+    const stateDir = join(makeTempDir("rex-web-cfg-"), "state");
+    mergeEnvFile(stateDir, {
+      REX_WEB_PORT: "7300",
+      REX_WEB_ALLOWED_LOGINS: "alice@example.com",
+      REX_WEB_STATE_DIR: "/ignored",
+      REX_WEB_AUTO_RESTART: "1",
+      OTHER_VAR: "ignored",
+    });
+
+    const envPath = envFilePath(stateDir);
+    expect(statSync(envPath).mode & 0o777).toBe(0o600);
+    expect(readEnvFile(stateDir)).toEqual({
+      REX_WEB_ALLOWED_LOGINS: "alice@example.com",
+      REX_WEB_PORT: "7300",
+    });
+
+    mergeEnvFile(stateDir, { REX_WEB_PORT: "", REX_WEB_PUSH_MAC_IDLE_SECS: "30" });
+    expect(readEnvFile(stateDir)).toEqual({
+      REX_WEB_ALLOWED_LOGINS: "alice@example.com",
+      REX_WEB_PUSH_MAC_IDLE_SECS: "30",
+    });
+
+    const targetEnv: Record<string, string | undefined> = {
+      REX_WEB_ALLOWED_LOGINS: "override@example.com",
+    };
+    applyStateEnv(stateDir, targetEnv);
+    expect(targetEnv).toEqual({
+      REX_WEB_ALLOWED_LOGINS: "override@example.com",
+      REX_WEB_PUSH_MAC_IDLE_SECS: "30",
+    });
+  });
+});
+
+describe("server/tailscale", () => {
+  test("finds tailscale on PATH first, then falls back to Tailscale.app", () => {
+    expect(findTailscaleCli({ which: () => "/opt/homebrew/bin/tailscale", exists: () => false })).toBe(
+      "/opt/homebrew/bin/tailscale",
+    );
+    expect(
+      findTailscaleCli({
+        which: () => null,
+        exists: (path) => path === TAILSCALE_APP_CLI,
+      }),
+    ).toBe(TAILSCALE_APP_CLI);
+    expect(findTailscaleCli({ which: () => null, exists: () => false })).toBeNull();
+  });
+
+  test("extracts login and DNSName from Tailscale status", () => {
+    const status = {
+      Self: { UserID: 42, DNSName: "macbook.tailnet.ts.net." },
+      User: { "42": { LoginName: "alice@example.com" } },
+    };
+    expect(loginFromStatus(status)).toBe("alice@example.com");
+    expect(dnsNameFromStatus(status)).toBe("macbook.tailnet.ts.net");
+    expect(loginFromStatus(null)).toBeNull();
+  });
+});
+
+describe("server/access createLoginRefresher", () => {
+  test("recovers allowed logins when Tailscale becomes ready later and coalesces concurrent refreshes", async () => {
+    const allowed = new Set<string>();
+    let calls = 0;
+    const refresher = createLoginRefresher(allowed, {
+      intervalMs: 0,
+      fetchLogin: async () => {
+        calls++;
+        await Bun.sleep(10);
+        return calls === 1 ? null : "Alice@Example.com";
+      },
+    });
+
+    expect(await refresher.refreshNow()).toBe(false);
+    expect(allowed.size).toBe(0);
+
+    const [first, second] = await Promise.all([refresher.refreshNow(), refresher.refreshNow()]);
+    expect(first).toBe(true);
+    expect(second).toBe(true);
+    expect(calls).toBe(2);
+    expect([...allowed]).toEqual(["alice@example.com"]);
+    refresher.stop();
+  });
+});
+
+describe("server/upgrade-watch", () => {
+  test("fires once when app symlink switches to a new version with server.js", () => {
+    const base = makeTempDir("rex-web-watch-");
+    const v1 = join(base, "Cellar/0.1.0");
+    const v2 = join(base, "Cellar/0.1.1");
+    const link = join(base, "opt/rex-web");
+    mkdirSync(v1, { recursive: true });
+    mkdirSync(v2, { recursive: true });
+    mkdirSync(join(base, "opt"), { recursive: true });
+    writeFileSync(join(v1, "server.js"), "// v1");
+    writeFileSync(join(v2, "server.js"), "// v2");
+    symlinkSync(v1, link);
+
+    const changes: string[] = [];
+    const watcher = watchInstallLink(link, (next) => changes.push(next), { intervalMs: 0 });
+    expect(watcher.check()).toBe(false);
+
+    unlinkSync(link);
+    symlinkSync(v2, link);
+    expect(watcher.check()).toBe(true);
+    expect(changes).toHaveLength(1);
+    expect(changes[0]!.endsWith("/Cellar/0.1.1")).toBe(true);
+
+    expect(watcher.check()).toBe(false);
+    expect(changes).toHaveLength(1);
+    watcher.stop();
+  });
+});
+
+describe("scripts/launchd", () => {
+  test("resolveStableBunPath prefers REX_WEB_BUN_BIN, then brew opt_bin, then PATH", () => {
+    expect(
+      resolveStableBunPath({
+        env: { REX_WEB_BUN_BIN: "/custom/bun" },
+        exists: (p) => p === "/custom/bun",
+        which: () => "/which/bun",
+      }),
+    ).toBe("/custom/bun");
+
+    expect(
+      resolveStableBunPath({
+        env: {},
+        appDir: "/opt/homebrew/opt/rex-web/libexec",
+        exists: (p) => p === "/opt/homebrew/opt/bun/bin/bun",
+        which: () => "/Users/x/.local/share/mise/installs/bun/latest/bin/bun",
+      }),
+    ).toBe("/opt/homebrew/opt/bun/bin/bun");
+
+    expect(
+      resolveStableBunPath({
+        env: {},
+        appDir: "/Users/x/.rex-web/app",
+        exists: () => false,
+        which: () => "/Users/x/.local/share/mise/installs/bun/latest/bin/bun",
+        execPath: "/Users/x/.local/share/mise/installs/bun/1.4.5/bin/bun",
+      }),
+    ).toBe("/Users/x/.local/share/mise/installs/bun/latest/bin/bun");
+  });
+
+  test("agentPlist writes auto-restart metadata and parses back env and workDir", () => {
+    const plist = agentPlist({
+      execPath: "/opt/homebrew/opt/bun/bin/bun",
+      serverEntry: "/opt/homebrew/opt/rex-web/libexec/server.js",
+      appDir: "/opt/homebrew/opt/rex-web/libexec",
+      stateDir: "/Users/tester/.rex-web",
+      env: { REX_WEB_PORT: "7298", REX_WEB_ALLOWED_LOGINS: "a&b@example.com" },
+    });
+    expect(plist).toContain("<string>/opt/homebrew/opt/rex-web/libexec/server.js</string>");
+    expect(plist).toContain("<key>REX_WEB_AUTO_RESTART</key><string>1</string>");
+    expect(plist).toContain("<key>REX_WEB_APP_DIR</key><string>/opt/homebrew/opt/rex-web/libexec</string>");
+    expect(plist).toContain("<key>ThrottleInterval</key><integer>5</integer>");
+
+    expect(parsePlistWorkDir(plist)).toBe("/Users/tester/.rex-web");
+    expect(parsePlistEnv(plist)).toMatchObject({
+      REX_WEB_PORT: "7298",
+      REX_WEB_ALLOWED_LOGINS: "a&b@example.com",
+      REX_WEB_AUTO_RESTART: "1",
+      REX_WEB_STATE_DIR: "/Users/tester/.rex-web",
+    });
+  });
+});
+
+describe("scripts/build-vt", () => {
+  test("checkZigVersion enforces minimum 0.17.0", () => {
+    expect(checkZigVersion("0.17.0")).toBe(true);
+    expect(checkZigVersion("0.17.1")).toBe(true);
+    expect(checkZigVersion("0.18.0-dev.12+abc")).toBe(true);
+    expect(checkZigVersion("0.16.9")).toBe(false);
+    expect(checkZigVersion("0.14.1")).toBe(false);
+    expect(checkZigVersion("unknown")).toBe(false);
+  });
+
+  test("computeVtHash and isVtUpToDate detect source edits", async () => {
+    const vtDir = makeTempDir("rex-web-vt-");
+    mkdirSync(join(vtDir, "src"), { recursive: true });
+    mkdirSync(join(vtDir, "zig-out/bin"), { recursive: true });
+    writeFileSync(join(vtDir, "build.zig"), "// build");
+    writeFileSync(join(vtDir, "build.zig.zon"), "// zon");
+    writeFileSync(join(vtDir, "src/rexvt.c"), "int x = 1;");
+    writeFileSync(join(vtDir, "zig-out/bin/rexvt.wasm"), new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]));
+
+    const hash1 = await computeVtHash(vtDir);
+    writeFileSync(join(vtDir, "zig-out/bin/rexvt.wasm.sha256"), `${hash1}\n`);
+    expect(await isVtUpToDate(vtDir)).toBe(true);
+
+    writeFileSync(join(vtDir, "src/rexvt.c"), "int x = 2;");
+    expect(await isVtUpToDate(vtDir)).toBe(false);
+  });
+});
+
+describe("scripts/cli & scripts/formula", () => {
+  test("migrateLegacyState copies keys/subscriptions without overwriting and saves plist env", () => {
+    const base = makeTempDir("rex-web-migrate-");
+    const legacyRepo = join(base, "repo");
+    const legacyState = join(legacyRepo, ".rex-web");
+    const newState = join(base, "home/.rex-web");
+    mkdirSync(legacyState, { recursive: true });
+    mkdirSync(newState, { recursive: true });
+
+    writeFileSync(join(legacyState, "vapid.json"), '{"publicKey":"old","privateKey":"old"}');
+    writeFileSync(join(legacyState, "push-subscriptions.json"), '[{"endpoint":"https://x"}]');
+    writeFileSync(join(newState, "vapid.json"), '{"publicKey":"keep","privateKey":"keep"}');
+
+    const plistXml = agentPlist({
+      workDir: legacyRepo,
+      env: { REX_WEB_PORT: "7400", REX_WEB_FRAME_ORIGINS: "https://ext.example" },
+    });
+
+    const res = migrateLegacyState({
+      stateDir: newState,
+      existingPlistXml: plistXml,
+      currentEnv: { REX_WEB_PORT: "7500" },
+    });
+
+    expect(res.copiedFiles).toEqual(["push-subscriptions.json"]);
+    expect(readFileSync(join(newState, "vapid.json"), "utf8")).toContain('"keep"');
+    expect(readFileSync(join(newState, "push-subscriptions.json"), "utf8")).toContain("https://x");
+    expect(statSync(join(newState, "push-subscriptions.json")).mode & 0o777).toBe(0o600);
+    expect(readEnvFile(newState)).toEqual({
+      REX_WEB_FRAME_ORIGINS: "https://ext.example",
+      REX_WEB_PORT: "7500",
+    });
+  });
+
+  test("detectInstallMode distinguishes homebrew cellar/opt from source installs", () => {
+    expect(detectInstallMode("/opt/homebrew/opt/rex-web/libexec")).toBe("homebrew");
+    expect(detectInstallMode("/usr/local/Cellar/rex-web/0.1.0/libexec")).toBe("homebrew");
+    expect(detectInstallMode("/Users/tester/.rex-web/app")).toBe("source");
+  });
+
+  test("renderFormula outputs a valid Homebrew formula with wrapper and test", () => {
+    const rb = renderFormula({
+      version: "0.2.0",
+      url: "https://github.com/akameco/rex-web/releases/download/v0.2.0/rex-web-v0.2.0.tar.gz",
+      sha256: "deadbeef",
+    });
+    expect(rb).toContain("class RexWeb < Formula");
+    expect(rb).toContain('depends_on "bun"');
+    expect(rb).toContain('export REX_WEB_INSTALL_DIR="#{opt_libexec}"');
+    expect(rb).toContain('export REX_WEB_BUN_BIN="#{Formula["bun"].opt_bin}/bun"');
+    expect(rb).toContain('assert_match version.to_s, shell_output("#{bin}/rex-web --version")');
+
+    const localRb = renderFormula({
+      version: "0.2.0",
+      url: "file:///tmp/rex-web-v0.2.0.tar.gz",
+      sha256: "deadbeef",
+    });
+    expect(localRb).toContain('url "file:///tmp/rex-web-v0.2.0.tar.gz"');
+  });
+});
+
+describe("scripts/release", () => {
+  test("parseReleaseArgs parses publish, dry-run, and override flags", () => {
+    expect(parseReleaseArgs([])).toEqual({
+      version: undefined,
+      outDir: undefined,
+      repoSlug: "akameco/rex-web",
+      tapRepo: "akameco/homebrew-tap",
+      localFormula: false,
+      publish: false,
+      dryRun: false,
+      skipCheck: false,
+      skipTap: false,
+      allowDirty: false,
+    });
+
+    expect(
+      parseReleaseArgs([
+        "--publish",
+        "--dry-run",
+        "--local-formula",
+        "--skip-check",
+        "--skip-tap",
+        "--allow-dirty",
+        "--version",
+        "1.2.3",
+        "--out",
+        "dist-rel",
+        "--repo",
+        "me/rex-web",
+        "--tap",
+        "me/homebrew-tap",
+      ]),
+    ).toEqual({
+      version: "1.2.3",
+      outDir: "dist-rel",
+      repoSlug: "me/rex-web",
+      tapRepo: "me/homebrew-tap",
+      localFormula: true,
+      publish: true,
+      dryRun: true,
+      skipCheck: true,
+      skipTap: true,
+      allowDirty: true,
+    });
+  });
+
+  test("planPublishSteps includes git tag, gh release, and optional tap update", () => {
+    const withTap = planPublishSteps({
+      tag: "v0.1.0",
+      version: "0.1.0",
+      tarballPath: "/tmp/rex-web-v0.1.0.tar.gz",
+      checksumsPath: "/tmp/SHA256SUMS.txt",
+      formulaPath: "/tmp/rex-web.rb",
+      repoSlug: "akameco/rex-web",
+      tapRepo: "akameco/homebrew-tap",
+      skipTap: false,
+    });
+    expect(withTap.map((s) => s.id)).toEqual(["git-tag", "git-push-tag", "gh-release", "tap-clone", "tap-push"]);
+    expect(withTap[2]!.cmd).toContain("akameco/rex-web");
+    expect(withTap[3]!.cmd).toContain("akameco/homebrew-tap");
+
+    const withoutTap = planPublishSteps({
+      tag: "v0.1.0",
+      version: "0.1.0",
+      tarballPath: "/tmp/rex-web-v0.1.0.tar.gz",
+      checksumsPath: "/tmp/SHA256SUMS.txt",
+      formulaPath: "/tmp/rex-web.rb",
+      repoSlug: "akameco/rex-web",
+      tapRepo: "akameco/homebrew-tap",
+      skipTap: true,
+    });
+    expect(withoutTap.map((s) => s.id)).toEqual(["git-tag", "git-push-tag", "gh-release"]);
+  });
+});

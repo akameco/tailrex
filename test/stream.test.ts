@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { rexSocketPath, rexSocketUrl } from "../server/rexsocket";
 import { RexControl } from "../web/src/rex";
@@ -9,7 +10,8 @@ import { frameToText, loadVtModule, VtTerminal } from "../web/src/vt";
 const sock = rexSocketPath();
 const wasmPath = join(import.meta.dir, "../vt/zig-out/bin/rexvt.wasm");
 const enabled = existsSync(sock) && existsSync(wasmPath);
-const url = enabled ? rexSocketUrl(sock, join(import.meta.dir, "../.rex-web")) : (p: string) => p;
+const sockLinkDir = enabled ? mkdtempSync(join(tmpdir(), "rex-web-stream-sock-")) : "";
+const url = enabled ? rexSocketUrl(sock, sockLinkDir) : (p: string) => p;
 
 let rex: RexControl;
 let sessionId = "";
@@ -43,6 +45,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  if (sockLinkDir) rmSync(sockLinkDir, { recursive: true, force: true });
   if (!enabled) return;
   if (sessionId) await rex.call("session.destroy", { session_id: sessionId }).catch(() => {});
   rex.close();

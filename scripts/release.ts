@@ -1,0 +1,325 @@
+import { existsSync } from "node:fs";
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { buildAppBundle, resolvePackageVersion } from "./build-app";
+import { buildVtIfNeeded } from "./build-vt";
+import { buildWeb } from "./build";
+import { renderFormula } from "./formula";
+
+export type ReleaseCliOptions = {
+  version?: string;
+  outDir?: string;
+  repoSlug: string;
+  tapRepo: string;
+  localFormula: boolean;
+  publish: boolean;
+  dryRun: boolean;
+  skipCheck: boolean;
+  skipTap: boolean;
+  allowDirty: boolean;
+};
+
+export type PublishStep = {
+  id: string;
+  description: string;
+  cmd: string[];
+};
+
+function flagValue(args: readonly string[], name: string): string | undefined {
+  const idx = args.indexOf(name);
+  if (idx < 0) return undefined;
+  const value = args[idx + 1];
+  return value && !value.startsWith("--") ? value : undefined;
+}
+
+export function parseReleaseArgs(args: readonly string[]): ReleaseCliOptions {
+  return {
+    version: flagValue(args, "--version"),
+    outDir: flagValue(args, "--out"),
+    repoSlug: flagValue(args, "--repo") ?? "akameco/rex-web",
+    tapRepo: flagValue(args, "--tap") ?? "akameco/homebrew-tap",
+    localFormula: args.includes("--local-formula"),
+    publish: args.includes("--publish"),
+    dryRun: args.includes("--dry-run"),
+    skipCheck: args.includes("--skip-check"),
+    skipTap: args.includes("--skip-tap"),
+    allowDirty: args.includes("--allow-dirty"),
+  };
+}
+
+async function sha256Hex(filePath: string): Promise<string> {
+  const hash = new Bun.CryptoHasher("sha256");
+  hash.update(await readFile(filePath));
+  return hash.digest("hex");
+}
+
+function runChecked(cmd: string[], cwd: string): void {
+  const proc = Bun.spawnSync(cmd, { cwd, stdout: "inherit", stderr: "inherit" });
+  if (proc.exitCode !== 0) throw new Error(`command failed (${proc.exitCode}): ${cmd.join(" ")}`);
+}
+
+function runCaptured(cmd: string[], cwd: string) {
+  const proc = Bun.spawnSync(cmd, { cwd, stdout: "pipe", stderr: "pipe" });
+  return {
+    ok: proc.exitCode === 0,
+    out: proc.stdout.toString(),
+    err: proc.stderr.toString(),
+  };
+}
+
+export async function createReleaseArtifacts(
+  options: {
+    root?: string;
+    outDir?: string;
+    version?: string;
+    repoSlug?: string;
+    localFormula?: boolean;
+  } = {},
+) {
+  const root = options.root ?? join(import.meta.dir, "..");
+  const outDir = resolve(root, options.outDir ?? "release");
+  const version = resolvePackageVersion(root, options.version);
+  const repoSlug = options.repoSlug ?? "akameco/rex-web";
+  const tarballName = `rex-web-v${version}.tar.gz`;
+  const tarballPath = join(outDir, tarballName);
+  const checksumsPath = join(outDir, "SHA256SUMS.txt");
+  const formulaPath = join(outDir, "rex-web.rb");
+  const localFormulaPath = options.localFormula ? join(outDir, "rex-web-local.rb") : undefined;
+
+  await buildVtIfNeeded(join(root, "vt"));
+  await buildWeb(root);
+
+  const stageDir = join(tmpdir(), `rex-web-release-${crypto.randomUUID()}`);
+  try {
+    const info = await buildAppBundle({ root, outDir: stageDir, version });
+    await rm(outDir, { recursive: true, force: true });
+    await mkdir(outDir, { recursive: true });
+
+    const tarProc = Bun.spawnSync(["tar", "-czf", tarballPath, "-C", stageDir, "."], {
+      stdout: "inherit",
+      stderr: "inherit",
+    });
+    if (tarProc.exitCode !== 0) throw new Error("tar failed while creating release archive");
+
+    const sha256 = await sha256Hex(tarballPath);
+    await writeFile(checksumsPath, `${sha256}  ${tarballName}\n`, "utf8");
+
+    const homepage = `https://github.com/${repoSlug}`;
+    const url = `https://github.com/${repoSlug}/releases/download/v${version}/${tarballName}`;
+    await writeFile(formulaPath, renderFormula({ version, url, sha256, homepage }), "utf8");
+
+    if (localFormulaPath) {
+      await writeFile(
+        localFormulaPath,
+        renderFormula({ version, url: `file://${tarballPath}`, sha256, homepage }),
+        "utf8",
+      );
+    }
+
+    return {
+      info,
+      outDir,
+      tarballPath,
+      checksumsPath,
+      formulaPath,
+      localFormulaPath,
+      sha256,
+    };
+  } finally {
+    await rm(stageDir, { recursive: true, force: true });
+  }
+}
+
+export function planPublishSteps(options: {
+  tag: string;
+  version: string;
+  tarballPath: string;
+  checksumsPath: string;
+  formulaPath: string;
+  repoSlug: string;
+  tapRepo: string;
+  skipTap?: boolean;
+}): PublishStep[] {
+  const steps: PublishStep[] = [
+    {
+      id: "git-tag",
+      description: `Ensure git tag ${options.tag} exists`,
+      cmd: ["git", "tag", options.tag],
+    },
+    {
+      id: "git-push-tag",
+      description: `Push git tag ${options.tag} to origin`,
+      cmd: ["git", "push", "origin", options.tag],
+    },
+    {
+      id: "gh-release",
+      description: `Create or update GitHub Release ${options.tag} on ${options.repoSlug}`,
+      cmd: [
+        "gh",
+        "release",
+        "create",
+        options.tag,
+        options.tarballPath,
+        options.checksumsPath,
+        "-R",
+        options.repoSlug,
+        "--title",
+        options.tag,
+        "--generate-notes",
+      ],
+    },
+  ];
+
+  if (!options.skipTap) {
+    steps.push(
+      {
+        id: "tap-clone",
+        description: `Clone ${options.tapRepo} into a temporary directory`,
+        cmd: ["gh", "repo", "clone", options.tapRepo, "<tmp-tap>"],
+      },
+      {
+        id: "tap-push",
+        description: `Update Formula/rex-web.rb from ${options.formulaPath} and push v${options.version}`,
+        cmd: ["git", "push"],
+      },
+    );
+  }
+
+  return steps;
+}
+
+export async function publishRelease(
+  options: Partial<ReleaseCliOptions> & { root?: string } = {},
+) {
+  const root = options.root ?? join(import.meta.dir, "..");
+  const repoSlug = options.repoSlug ?? "akameco/rex-web";
+  const tapRepo = options.tapRepo ?? "akameco/homebrew-tap";
+  const dryRun = Boolean(options.dryRun);
+  const skipCheck = Boolean(options.skipCheck);
+  const skipTap = Boolean(options.skipTap);
+  const allowDirty = Boolean(options.allowDirty);
+
+  if (!allowDirty) {
+    const status = runCaptured(["git", "status", "--porcelain"], root);
+    if (!status.ok) throw new Error(`git status failed: ${status.err}`);
+    if (status.out.trim().length > 0) {
+      throw new Error("working tree has uncommitted changes (commit first or pass --allow-dirty)");
+    }
+  }
+
+  if (!skipCheck) {
+    console.log("Running bun run check…");
+    runChecked(["bun", "run", "check"], root);
+  }
+
+  const artifacts = await createReleaseArtifacts({
+    root,
+    outDir: options.outDir,
+    version: options.version,
+    repoSlug,
+    localFormula: options.localFormula,
+  });
+
+  const tag = `v${artifacts.info.version}`;
+  const steps = planPublishSteps({
+    tag,
+    version: artifacts.info.version,
+    tarballPath: artifacts.tarballPath,
+    checksumsPath: artifacts.checksumsPath,
+    formulaPath: artifacts.formulaPath,
+    repoSlug,
+    tapRepo,
+    skipTap,
+  });
+
+  if (dryRun) {
+    console.log(`\n[dry-run] release ${artifacts.info.version} (${artifacts.info.commit})`);
+    console.log(`  tarball: ${artifacts.tarballPath}`);
+    console.log(`  formula: ${artifacts.formulaPath}`);
+    if (artifacts.localFormulaPath) console.log(`  local:   ${artifacts.localFormulaPath}`);
+    console.log("Planned steps:");
+    for (const step of steps) {
+      console.log(`  - ${step.description}: ${step.cmd.join(" ")}`);
+    }
+    return { artifacts, tag, steps, dryRun: true as const };
+  }
+
+  if (Bun.which("gh") === null) throw new Error("gh CLI is required for --publish");
+  const auth = runCaptured(["gh", "auth", "status"], root);
+  if (!auth.ok) throw new Error("gh is not authenticated. Run: gh auth login");
+
+  const hasTag = runCaptured(["git", "rev-parse", "--verify", "--quiet", `refs/tags/${tag}`], root);
+  if (!hasTag.ok) runChecked(["git", "tag", tag], root);
+  runChecked(["git", "push", "origin", tag], root);
+
+  const existingRelease = runCaptured(["gh", "release", "view", tag, "-R", repoSlug], root);
+  if (existingRelease.ok) {
+    runChecked(
+      ["gh", "release", "upload", tag, artifacts.tarballPath, artifacts.checksumsPath, "-R", repoSlug, "--clobber"],
+      root,
+    );
+  } else {
+    runChecked(
+      [
+        "gh",
+        "release",
+        "create",
+        tag,
+        artifacts.tarballPath,
+        artifacts.checksumsPath,
+        "-R",
+        repoSlug,
+        "--title",
+        tag,
+        "--generate-notes",
+      ],
+      root,
+    );
+  }
+
+  if (!skipTap) {
+    const tapDir = join(tmpdir(), `rex-web-tap-${crypto.randomUUID()}`);
+    try {
+      runChecked(["gh", "repo", "clone", tapRepo, tapDir], root);
+      const formulaDir = join(tapDir, "Formula");
+      await mkdir(formulaDir, { recursive: true });
+      const destFormula = join(formulaDir, "rex-web.rb");
+      await cp(artifacts.formulaPath, destFormula);
+
+      const dirtyTap = runCaptured(["git", "status", "--porcelain", "Formula/rex-web.rb"], tapDir);
+      if (dirtyTap.out.trim().length > 0 || !existsSync(destFormula)) {
+        runChecked(["git", "add", "Formula/rex-web.rb"], tapDir);
+        runChecked(["git", "commit", "-m", `rex-web ${artifacts.info.version}`], tapDir);
+        runChecked(["git", "push"], tapDir);
+      } else {
+        console.log(`${tapRepo} Formula/rex-web.rb is already up to date.`);
+      }
+    } finally {
+      await rm(tapDir, { recursive: true, force: true });
+    }
+  }
+
+  return { artifacts, tag, steps, dryRun: false as const };
+}
+
+if (import.meta.main) {
+  const opts = parseReleaseArgs(process.argv.slice(2));
+  if (opts.publish) {
+    const res = await publishRelease(opts);
+    if (!res.dryRun) {
+      console.log(`published ${res.tag} to ${opts.repoSlug}`);
+    }
+  } else {
+    const result = await createReleaseArtifacts({
+      version: opts.version,
+      outDir: opts.outDir,
+      repoSlug: opts.repoSlug,
+      localFormula: opts.localFormula,
+    });
+    console.log(`release ${result.info.version} (${result.info.commit}):`);
+    console.log(`  tarball: ${result.tarballPath}`);
+    console.log(`  sha256:  ${result.sha256}`);
+    if (result.localFormulaPath) console.log(`  local:   ${result.localFormulaPath}`);
+  }
+}

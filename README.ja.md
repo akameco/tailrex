@@ -29,19 +29,34 @@ Rex の公式なアプリではありません。画面の言語はブラウザ�
 
 先に、Mac で Rex を起動し、Mac とスマホに [Tailscale](https://tailscale.com) を入れて同じアカウントでログインしておいてください。
 
-Claude Code などのエージェントに「https://github.com/akameco/rex-web をこの Mac にセットアップして」と頼めば、次の手順を進めてくれます。
+あとは Claude Code や Codex、Antigravity などのエージェントに、次の文を貼ってください。
 
-```sh
-brew install bun   # bun が無い場合
-git clone https://github.com/akameco/rex-web && cd rex-web
-bun run setup
+```
+https://github.com/akameco/rex-web をこの Mac にセットアップして
 ```
 
-`bun run setup` は、zig が無ければ Homebrew で入れてから、アプリをビルドし、LaunchAgent でサーバーを常駐させ、`tailscale serve` で tailnet に公開します。初回のビルドでは Ghostty のソースをダウンロードするので、数分かかります。
+エージェントは次の手順を進めます。
+
+```sh
+brew install akameco/tap/rex-web
+rex-web setup
+```
+
+`rex-web setup` は LaunchAgent でサーバーを常駐させ、`tailscale serve` で tailnet に公開して URL を表示します。ビルド済みのパッケージを Homebrew から入れるため、数秒で終わります。
 
 最後に表示される URL をスマホの Chrome で開き、メニューの「ホーム画面に追加」を選んでください。ここはスマホでの操作なので、エージェントではなく自分で行います。
 
-うまく動かないときは `bun run doctor` で状態を確認できます。使うのをやめるときは `bun run uninstall` を実行してください。
+### 更新と管理
+
+```sh
+brew upgrade rex-web   # または rex-web update
+rex-web doctor         # 状態を確認
+rex-web restart        # サーバーを再起動
+rex-web logs -f        # ログを見る
+rex-web uninstall      # 常駐と公開を止める（~/.rex-web/ の設定・鍵は残ります）
+```
+
+`brew upgrade rex-web`（や Homebrew の自動更新）で新しい版が入ると、常駐しているサーバーが 1 分以内に自動で切り替わります。すぐに反映したいときは `rex-web restart` を実行してください。
 
 ## 機能
 
@@ -60,7 +75,7 @@ bun run setup
 スマホ（PWA）
    │  https://<mac>.<tailnet>.ts.net:7443     tailscale serve（tailnet の中だけ、TLS）
    ▼
-server/server.ts（127.0.0.1:7298、bun）
+rex-web server（127.0.0.1:7298、bun）
    ├─ アプリ（dist/）
    ├─ /api/control, /api/data  →  Rex の Unix ソケットへ WebSocket を中継
    ├─ /api/push/*               →  入力待ちの Web Push
@@ -78,9 +93,11 @@ rex-web を開ける人は Mac のシェルを使えてしまうので、既定�
 - WebSocket と状態を変えるリクエストは、アプリ自身の Origin から来たものだけを受け付けます。ほかのサイトからターミナルを操作することはできません
 - 静的ファイルには Content-Security-Policy や `X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`、`frame-ancestors 'self'` を付けています。iframe に埋め込めるのは `REX_WEB_FRAME_ORIGINS` に書いた Origin だけで、それらは今のペインに入力もできます。自分で作った拡張など、信頼できるものだけを書いてください
 - 通知から返す答えには使い捨てのトークンを使います。トークンは 30 分で切れ、確認の内容が変わっていた場合は送りません
-- 通知の本文はスマホの鍵で暗号化されるので、プッシュサービスからは読めません。VAPID の鍵と購読情報は `.rex-web/` にパーミッション `0600` で保存します。`REX_WEB_VAPID_PUBLIC_KEY` と `REX_WEB_VAPID_PRIVATE_KEY` を設定すればそちらを使います
+- 通知の本文はスマホの鍵で暗号化されるので、プッシュサービスからは読めません。VAPID の鍵と購読情報は `~/.rex-web/` にパーミッション `0600` で保存します。`REX_WEB_VAPID_PUBLIC_KEY` と `REX_WEB_VAPID_PRIVATE_KEY` を設定すればそちらを使います
 
 ## 設定
+
+`REX_WEB_*` の環境変数を付けて `rex-web setup` を実行すると `~/.rex-web/env`（パーミッション `0600`）に保存され、更新や再起動をしても引き継がれます。直接 `~/.rex-web/env` を編集したあとは `rex-web restart` で反映されます。
 
 | 環境変数 | 既定値 | 説明 |
 | --- | --- | --- |
@@ -95,11 +112,11 @@ rex-web を開ける人は Mac のシェルを使えてしまうので、既定�
 ## 注意
 
 - 設定の「選んだタブを Mac でも表示する」がオンのときは、スマホでタブやペインを選ぶと Mac の Rex でもそのタブに切り替わります
-- Ghostty のスナップショットの形式は、まだバージョン間の互換性が保証されていません。Rex を更新して表示が崩れたら、`vt/build.zig.zon` の ghostty を Rex と同じ版に上げてから `bun run build` してください
+- Ghostty のスナップショットの形式は、まだバージョン間の互換性が保証されていません。Rex を更新して表示が崩れたら、`vt/build.zig.zon` の ghostty を Rex と同じ版に上げた新バージョンの rex-web に更新してください
 
 ## 開発
 
-ビルドやテストの手順、ソースの構成は [CONTRIBUTING.md](CONTRIBUTING.md) に書いています。
+ソースからのセットアップ、ビルドやテストの手順、ソースの構成は [CONTRIBUTING.md](CONTRIBUTING.md) に書いています。
 
 ## クレジット
 
