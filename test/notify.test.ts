@@ -108,3 +108,17 @@ test.skipIf(!rexIsRunning)("an answer is not sent once the prompt is gone", asyn
   await sleep(800);
   expect(await notifier.answerPrompt(push.token, "allow")).toEqual({ ok: false, reason: "changed" });
 }, 30000);
+
+test.skipIf(!rexIsRunning)("a done notification without msg includes window label and terminal snippet", async () => {
+  sent.length = 0;
+  await write(CTRL_C);
+  await write("export PS1=''\n");
+  await write(`${reportStatusCommand("state=working:app=claude-code")}\n`);
+  await sleep(1200);
+  await write(`clear; printf 'デプロイが完了しました\\n'; ${reportStatusCommand("state=done:app=claude-code")}\n`);
+
+  const push = await until(() => sent.find((p) => p.blockId === blockId && String(p.title).includes("完了")));
+  expect(push.title).toBe("rex-web-notify-test / t: 完了");
+  expect(push.body).toContain("Claude Code");
+  expect(push.body).toContain("デプロイが完了しました");
+}, 30000);

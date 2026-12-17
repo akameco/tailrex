@@ -34,6 +34,7 @@ Note: while developing locally, `bun run setup` updates the background LaunchAge
 | `server/server.ts` | Relay, auth, static files, upgrade watch |
 | `server/config.ts` | `~/.rex-web/env` persistence and state dir resolution |
 | `server/notify.ts` | Watches for waiting panes, sends Web Push, takes answers |
+| `server/notify-content.ts` | Formats notification titles, bodies, and terminal output snippets |
 | `scripts/cli.ts` | `rex-web` CLI (`setup`, `update`, `doctor`, `restart`, `logs`, `uninstall`) |
 | `scripts/setup.ts` | Source-checkout setup wrapper (`bun run setup`) |
 

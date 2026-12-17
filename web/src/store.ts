@@ -26,7 +26,7 @@ export type ProcessEntry = { pid: number; name: string; argv0?: string; invoked_
 
 export type BlockProcess = { foreground?: ProcessEntry | null; child?: ProcessEntry | null; ancestors?: ProcessEntry[] | null };
 
-export type ProgramStatus = { status: string; msg?: string; kind?: string; app?: string; progress?: number | null; updatedAt?: string };
+export type ProgramStatus = { status: string; title?: string; msg?: string; kind?: string; app?: string; progress?: number | null; updatedAt?: string };
 
 export type SessionEntry = { session_id: string; label: string; view: SessionView | null };
 
@@ -49,13 +49,14 @@ const STATUS_RANK: Partial<Record<string, number>> = { blocked: 4, error: 3, wor
 const rank = (status: ProgramStatus) => STATUS_RANK[status.status] ?? 0;
 const QUIET_STATES = new Set(["", "idle", "none"]);
 
-type StatusRecord = { state?: string; msg?: string; kind?: string; app?: string; effective_app?: string; progress?: number | null; updated_at?: string };
+type StatusRecord = { state?: string; title?: string; msg?: string; kind?: string; app?: string; effective_app?: string; progress?: number | null; updated_at?: string };
 
 export function pickStatus(records: StatusRecord[]): ProgramStatus | null {
   const statuses = records
     .filter((record) => !QUIET_STATES.has(String(record.state ?? "")))
     .map((record) => ({
       status: String(record.state),
+      title: record.title,
       msg: record.msg,
       kind: record.kind,
       app: record.effective_app ?? record.app,

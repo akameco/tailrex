@@ -1,8 +1,16 @@
 import { $ } from "bun";
 import { chmod, mkdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { readNewestText } from "../web/src/core/tail";
 import { RexControl } from "../web/src/rex";
 import { Store, pickStatus, type ProgramStatus } from "../web/src/store";
+import {
+  cleanNotificationTitle,
+  displayProgramName,
+  extractTerminalSnippet,
+  formatNotificationPlace,
+  normalizeSnippet,
+} from "./notify-content";
 import { generateVapidKeys, sendPush, type PushSubscription, type VapidKeys } from "./webpush";
 
 export type Lang = "ja" | "en";
@@ -94,26 +102,63 @@ export async function macIdleSeconds(): Promise<number | null> {
   }
 }
 
+const SNIPPET_READ_BYTES = 16_384;
+const GENERIC_BLOCK_LABELS = /^(shell|zsh|bash|fish|sh)$/i;
+
 export type PromptNotice = {
   reason: NotifyReason;
   status: ProgramStatus;
   sessionLabel: string;
   sessionId: string;
   windowId: string;
+  windowLabel?: string;
   blockId: string;
+  blockLabel?: string;
   blockTitle?: string;
+  snippet?: string;
   token?: string;
   answers: readonly PromptAnswer[];
 };
 
+function pickTopic(notice: PromptNotice, program: string, usedBlockLabel: boolean): string | undefined {
+  const blockLabelCandidate =
+    !usedBlockLabel && notice.blockLabel && !GENERIC_BLOCK_LABELS.test(notice.blockLabel.trim())
+      ? notice.blockLabel
+      : undefined;
+  const candidates = [
+    cleanNotificationTitle(notice.status.title),
+    cleanNotificationTitle(notice.blockTitle),
+    cleanNotificationTitle(blockLabelCandidate),
+  ];
+  const duplicates = new Set(
+    [program, notice.status.app, notice.sessionLabel, notice.windowLabel]
+      .map((value) => value?.trim().toLowerCase())
+      .filter((value): value is string => Boolean(value)),
+  );
+  return candidates.find((candidate) => candidate && !duplicates.has(candidate.toLowerCase()));
+}
+
+function formatNotificationBody(program: string, topic: string | undefined, detail: string | undefined): string {
+  if (topic && detail) return `${topic} (${program})\n${detail}`;
+  if (!topic && detail) return `${program} — ${detail}`;
+  if (topic) return `${topic} (${program})`;
+  return program;
+}
+
 export function promptNotification(lang: Lang, notice: PromptNotice) {
   const text = MESSAGES[lang];
   const { status } = notice;
-  const program = status.app || notice.blockTitle || text.program;
+  const { place, usedBlockLabel } = formatNotificationPlace(notice.sessionLabel, notice.windowLabel, notice.blockLabel);
   const state = notice.reason === "blocked" ? (text.kind[status.kind ?? ""] ?? text.waiting) : text.done;
+  const program = displayProgramName(status.app) || cleanNotificationTitle(notice.blockTitle) || text.program;
+  const topic = pickTopic(notice, program, usedBlockLabel);
+  const rawDetail = normalizeSnippet(status.msg) ?? normalizeSnippet(notice.snippet);
+  const detail =
+    rawDetail && rawDetail !== topic && rawDetail.toLowerCase() !== program.toLowerCase() ? rawDetail : undefined;
+
   return {
-    title: `${notice.sessionLabel}: ${state}`,
-    body: status.msg ? `${program} — ${status.msg}` : program,
+    title: `${place}: ${state}`,
+    body: formatNotificationBody(program, topic, detail),
     tag: notice.blockId,
     sessionId: notice.sessionId,
     windowId: notice.windowId,
@@ -322,11 +367,26 @@ export async function startNotifier(options: {
     if (status?.status !== reason || subscriptions.size === 0) return;
     const location = store.findBlock(blockId);
     if (!location) return;
-    const { session, window } = location;
+    const { session, window, block } = location;
     if (await isMacInUse()) {
       console.log(`push skipped (Mac in use): ${session.label} ${reason}`);
       return;
     }
+    const callBlockMethod = (method: string, args: Record<string, unknown>) =>
+      rex.call("block.method", { session_id: session.session_id, block_id: blockId, method, args });
+    const cachedTitle = store.titles.get(blockId);
+    const [blockTitle, snippet] = await Promise.all([
+      cachedTitle
+        ? Promise.resolve(cachedTitle)
+        : callBlockMethod("title", {})
+            .then((result) => (typeof result.title === "string" ? result.title : undefined))
+            .catch(() => undefined),
+      status.msg?.trim()
+        ? Promise.resolve(undefined)
+        : readNewestText(callBlockMethod, SNIPPET_READ_BYTES)
+            .then(({ text }) => extractTerminalSnippet(text, reason))
+            .catch(() => undefined),
+    ]);
     if (store.status.get(blockId)?.status !== reason) return;
     console.log(`push: ${session.label} ${reason}`);
     const answers = answersFor(status);
@@ -340,8 +400,11 @@ export async function startNotifier(options: {
       sessionLabel: session.label,
       sessionId: session.session_id,
       windowId: window.window_id,
+      windowLabel: window.label,
       blockId,
-      blockTitle: store.titles.get(blockId),
+      blockLabel: block.label,
+      blockTitle,
+      snippet,
       token,
       answers,
     };
