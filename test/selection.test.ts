@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { VtTerminal, lineAt, loadVtModule, orderSelection, selectionText, urlAt, wholeScreenSelection, wordAt } from "../web/src/vt";
+import { extractLink } from "../web/src/core/url";
+import { VtTerminal, lineAt, linkAt, loadVtModule, orderSelection, selectionText, urlAt, wholeScreenSelection, wordAt } from "../web/src/vt";
 
 const wasmPath = join(import.meta.dir, "../vt/zig-out/bin/rexvt.wasm");
 
@@ -69,4 +70,41 @@ test.skipIf(!existsSync(wasmPath))("wholeScreenSelection omits trailing blank ro
 
   const empty = await term(10, 4, "");
   expect(wholeScreenSelection(empty)).toBeNull();
+});
+
+test.skipIf(!existsSync(wasmPath))("linkAt detects wrapped file paths with line numbers and prefers URLs", async () => {
+  const f = await term(16, 4, "err web/src/core/url.ts:12\r\nhttps://x.test/a.png");
+  const fileHit = linkAt(f, 2, 1);
+  expect(fileHit?.link).toEqual({ kind: "file", path: "web/src/core/url.ts", line: 12, column: null });
+  expect(fileHit ? selectionText(f, fileHit.selection) : "").toBe("web/src/core/url.ts:12");
+
+  const urlHit = linkAt(f, 4, 2);
+  expect(urlHit?.link).toEqual({ kind: "url", url: "https://x.test/a.png" });
+});
+
+test.skipIf(!existsSync(wasmPath))("linkAt joins TUI hard-wrapped underlined or indented paths across lines", async () => {
+  const f = await term(
+    36,
+    5,
+    "  \x1b[4mdev/github.com/akameco/rex-\x1b[24m\r\n  \x1b[4mweb/web/icon-512.\x1b[24m\r\n  \x1b[4mpng\x1b[24m\r\n/tmp/a.png\r\n/tmp/b.png",
+  );
+  for (const pos of [
+    { col: 4, row: 0 },
+    { col: 8, row: 1 },
+    { col: 3, row: 2 },
+  ]) {
+    const hit = linkAt(f, pos.col, pos.row);
+    expect(hit?.link).toEqual({ kind: "file", path: "dev/github.com/akameco/rex-web/web/icon-512.png", line: null, column: null });
+    expect(hit ? extractLink(selectionText(f, hit.selection)) : null).toEqual({
+      kind: "file",
+      path: "dev/github.com/akameco/rex-web/web/icon-512.png",
+      line: null,
+      column: null,
+    });
+  }
+
+  const standaloneTop = linkAt(f, 2, 3);
+  const standaloneBottom = linkAt(f, 2, 4);
+  expect(standaloneTop?.link).toEqual({ kind: "file", path: "/tmp/a.png", line: null, column: null });
+  expect(standaloneBottom?.link).toEqual({ kind: "file", path: "/tmp/b.png", line: null, column: null });
 });

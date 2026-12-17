@@ -1,9 +1,10 @@
 import { app } from "../app";
-import { extractUrl } from "../core/url";
+import { extractLink, type ExtractedLink } from "../core/url";
 import { $ } from "../dom";
 import { t } from "../i18n";
 import { orderSelection, wholeScreenSelection, type Point, type Selection } from "../vt";
 import { sendDrag } from "./app-drag";
+import { openFilePreview } from "./fileview";
 import { copyOrShow, toast } from "./overlay";
 
 const BAR_GAP_PX = 10;
@@ -16,6 +17,7 @@ const ENDS = ["start", "end"] as const;
 
 // A range selected inside a program by a forwarded drag; the handles re-drag it.
 let appRange: { anchor: Point; head: Point } | null = null;
+let selectedLink: ExtractedLink | null = null;
 
 const appSelection = () => (appRange ? orderSelection(appRange.anchor, appRange.head) : null);
 
@@ -25,7 +27,10 @@ export function setSelection(selection: Selection | null) {
   appRange = null;
   view.setSelection(selection);
   placeHandles();
-  if (!selection) selectionBar().hidden = true;
+  if (!selection) {
+    selectedLink = null;
+    selectionBar().hidden = true;
+  }
 }
 
 export function clearSelection() {
@@ -61,6 +66,11 @@ function placeHandles() {
 
 export function openUrl(url: string) {
   window.open(url, "_blank", "noopener,noreferrer");
+}
+
+export function openLink(link: ExtractedLink) {
+  if (link.kind === "url") openUrl(link.url);
+  else void openFilePreview(link.path, { line: link.line });
 }
 
 export function finishSelection() {
@@ -114,9 +124,9 @@ function showSelectionBar() {
   bar.hidden = !selection;
   if (!view || !selection) return;
   const openButton = $("#sel-open");
-  const url = extractUrl(view.selectedText());
-  openButton.hidden = url === null;
-  openButton.dataset.url = url ?? "";
+  selectedLink = extractLink(view.selectedText());
+  openButton.hidden = selectedLink === null;
+  openButton.dataset.url = selectedLink?.kind === "url" ? selectedLink.url : "";
 
   const viewportW = visualViewport?.width ?? innerWidth;
   const viewportH = visualViewport?.height ?? innerHeight;
@@ -203,10 +213,10 @@ export function setUpSelection() {
   document.documentElement.dataset.platform = isIOS() ? "ios" : "android";
   for (const end of ENDS) dragHandle(end);
   $("#sel-open").addEventListener("click", () => {
-    const url = $("#sel-open").dataset.url;
-    if (!url) return;
+    const link = selectedLink;
+    if (!link) return;
     clearSelection();
-    openUrl(url);
+    openLink(link);
   });
   $("#sel-copy").addEventListener("click", () => void copySelection());
   $("#sel-all").addEventListener("click", selectWholeScreen);
