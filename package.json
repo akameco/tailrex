@@ -6,8 +6,11 @@
   "scripts": {
     "setup": "bun scripts/setup.ts",
     "uninstall": "bun scripts/setup.ts uninstall",
-    "build:vt": "cd vt && zig build --release=small",
+    "build:vt": "bun scripts/build-vt.ts",
     "build:web": "bun scripts/build.ts",
+    "build:app": "bun scripts/build-app.ts",
+    "build:release": "bun scripts/release.ts",
+    "release:publish": "bun scripts/release.ts --publish",
     "build": "bun run build:vt && bun run build:web",
     "start": "bun server/server.ts",
     "dev": "bun run build && bun server/server.ts",
