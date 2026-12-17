@@ -205,12 +205,25 @@ function checkRequirements(skipsTailscaleServe: boolean): string | null {
   return tailscale;
 }
 
-function publishOnTailnet(tailscale: string, localUrl: string, httpsPort: string): void {
+function publishOnTailnet(
+  tailscale: string,
+  localUrl: string,
+  httpsPort: string,
+  previewLocalUrl: string,
+  previewHttpsPort: string,
+): void {
   if (!runSync([tailscale, "serve", "--bg", `--https=${httpsPort}`, localUrl], true).ok) {
     fail(`tailscale serve failed. Is Tailscale logged in? Try: ${tailscale} serve --bg --https=${httpsPort} ${localUrl}`);
   }
   const url = tailnetUrl(tailscale, httpsPort);
   ok("published on your tailnet (not the internet)");
+  if (runSync([tailscale, "serve", "--bg", `--https=${previewHttpsPort}`, previewLocalUrl], true).ok) {
+    ok(`published dev-server preview on ${tailnetUrl(tailscale, previewHttpsPort)}`);
+  } else {
+    warn(
+      `couldn't publish preview proxy on https:${previewHttpsPort} (another service may use it; set REX_WEB_PREVIEW_HTTPS_PORT to customize)`,
+    );
+  }
   console.log(`
 ${bold("Done.")} On your phone:
   1. Install Tailscale and log in to the same tailnet
@@ -244,7 +257,10 @@ async function cmdSetup(ctx: InstallContext, args: readonly string[]): Promise<n
 
   const port = process.env.REX_WEB_PORT ?? "7298";
   const httpsPort = process.env.REX_WEB_HTTPS_PORT ?? "7443";
+  const previewPort = process.env.REX_WEB_PREVIEW_PORT ?? "7299";
+  const previewHttpsPort = process.env.REX_WEB_PREVIEW_HTTPS_PORT ?? "7444";
   const localUrl = `http://127.0.0.1:${port}`;
+  const previewLocalUrl = `http://127.0.0.1:${previewPort}`;
 
   try {
     installLaunchAgent({
@@ -263,7 +279,7 @@ async function cmdSetup(ctx: InstallContext, args: readonly string[]): Promise<n
   ok(`server running on ${localUrl} (LaunchAgent ${LAUNCHD_LABEL})`);
 
   if (skipsTailscaleServe || !tailscale) console.log(`\nOpen ${localUrl}/ on this Mac.`);
-  else publishOnTailnet(tailscale, localUrl, httpsPort);
+  else publishOnTailnet(tailscale, localUrl, httpsPort, previewLocalUrl, previewHttpsPort);
   process.exit(0);
 }
 
@@ -301,7 +317,10 @@ async function cmdDoctor(ctx: InstallContext): Promise<never> {
   applyStateEnv(ctx.stateDir);
   const port = process.env.REX_WEB_PORT ?? "7298";
   const httpsPort = process.env.REX_WEB_HTTPS_PORT ?? "7443";
+  const previewPort = process.env.REX_WEB_PREVIEW_PORT ?? "7299";
+  const previewHttpsPort = process.env.REX_WEB_PREVIEW_HTTPS_PORT ?? "7444";
   const localUrl = `http://127.0.0.1:${port}`;
+  const previewLocalUrl = `http://127.0.0.1:${previewPort}`;
 
   console.log(bold("rex-web doctor\n"));
   let problems = 0;
@@ -341,11 +360,12 @@ async function cmdDoctor(ctx: InstallContext): Promise<never> {
         ok?: boolean;
         rex?: boolean;
         authReady?: boolean;
+        preview?: boolean;
         version?: string;
         commit?: string;
       };
       ok(
-        `server responding at ${localUrl} (rex: ${Boolean(health.rex)}, authReady: ${Boolean(health.authReady)}, version: ${health.version ?? "unknown"})`,
+        `server responding at ${localUrl} (rex: ${Boolean(health.rex)}, authReady: ${Boolean(health.authReady)}, preview: ${Boolean(health.preview)}, version: ${health.version ?? "unknown"})`,
       );
       if (!health.rex) problems++;
       if (health.authReady === false) {
@@ -389,9 +409,13 @@ function cmdLogs(ctx: InstallContext, args: readonly string[]): never {
 function cmdUninstall(ctx: InstallContext): never {
   applyStateEnv(ctx.stateDir);
   const httpsPort = process.env.REX_WEB_HTTPS_PORT ?? "7443";
+  const previewHttpsPort = process.env.REX_WEB_PREVIEW_HTTPS_PORT ?? "7444";
   uninstallLaunchAgent();
   const tailscale = findTailscaleCli();
-  if (tailscale) runSync([tailscale, "serve", `--https=${httpsPort}`, "off"], true);
+  if (tailscale) {
+    runSync([tailscale, "serve", `--https=${httpsPort}`, "off"], true);
+    runSync([tailscale, "serve", `--https=${previewHttpsPort}`, "off"], true);
+  }
 
   if (ctx.installMode === "source") {
     const managedAppDir = join(ctx.stateDir, "app");

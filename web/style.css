@@ -1472,6 +1472,65 @@ button {
   }
 }
 
+.dock-preview-btn {
+  position: relative;
+  width: auto;
+  padding: 0 7px;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+
+.dock-preview-label {
+  white-space: nowrap;
+}
+
+.dock-preview-count {
+  display: none;
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 0 1.2px rgb(28 31 41 / 0.9);
+  pointer-events: none;
+}
+
+@media (max-width: 560px) {
+  #bottom-dock {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .dock-preview-btn {
+    width: 28px;
+    padding: 0;
+    gap: 0;
+  }
+
+  .dock-preview-label {
+    display: none;
+  }
+
+  .dock-preview-count:not([hidden]) {
+    display: inline-flex;
+  }
+}
+
+.dock-preview-btn[hidden] {
+  display: none;
+}
+
 #scroll-bottom {
   position: absolute;
   right: 12px;

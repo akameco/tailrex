@@ -68,18 +68,24 @@ When `brew upgrade rex-web` (or Homebrew auto-update) installs a new version, th
 - Send photos and files to your Mac
 - Send frequent commands with one tap
 - Get Web Push notifications when a pane starts waiting for input
+- Open local dev servers running inside your session on your phone via a dedicated Tailscale HTTPS preview port
 
 ## How it works
 
 ```
-Phone (PWA)
+Phone (PWA / Browser)
    │  https://<mac>.<tailnet>.ts.net:7443     tailscale serve (tailnet only, TLS)
    ▼
 rex-web server (127.0.0.1:7298, bun)
    ├─ the app (dist/)
    ├─ /api/control, /api/data  →  WebSocket relay to Rex's Unix socket
    ├─ /api/push/*               →  Web Push for waiting panes
+   ├─ /api/preview/select       →  allowlisted dev-server preview target selection
    └─ /api/upload               →  /tmp/rex-web
+
+   │  https://<mac>.<tailnet>.ts.net:7444     tailscale serve (separate origin)
+   ▼
+rex-web preview proxy (127.0.0.1:7299, bun)  →  listening dev server in Rex
 ```
 
 The browser restores each pane from Rex's Ghostty snapshot, then feeds the live byte stream into libghostty-vt to draw on a canvas.
@@ -103,6 +109,8 @@ Passing `REX_WEB_*` environment variables when running `rex-web setup` saves the
 | --- | --- | --- |
 | `REX_WEB_PORT` | `7298` | Local listening port |
 | `REX_WEB_HTTPS_PORT` | `7443` | Port for `tailscale serve` (used during setup) |
+| `REX_WEB_PREVIEW_PORT` | `7299` | Local listening port for the dev-server preview proxy |
+| `REX_WEB_PREVIEW_HTTPS_PORT` | `7444` | `tailscale serve` HTTPS port for the dev-server preview proxy (used during setup and URL generation) |
 | `REX_WEB_ALLOWED_LOGINS` | Mac's Tailscale login | Comma-separated allowed Tailscale logins |
 | `REX_WEB_PUSH_MAC_IDLE_SECS` | `60` | Suppress push notifications if the Mac was active within this many seconds |
 | `REX_WEB_UPLOAD_DIR` | `/tmp/rex-web` | Directory where uploaded files are saved |

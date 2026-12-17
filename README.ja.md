@@ -68,18 +68,24 @@ rex-web uninstall      # 常駐と公開を止める（~/.rex-web/ の設定・�
 - 写真やファイルを Mac に送れます
 - よく使うコマンドをワンタップで送れます
 - 入力待ちになったペインを通知で知らせます
+- セッション内で動いている開発サーバーを専用のプレビューポート経由でスマホのブラウザから開けます
 
 ## 仕組み
 
 ```
-スマホ（PWA）
+スマホ（PWA / ブラウザ）
    │  https://<mac>.<tailnet>.ts.net:7443     tailscale serve（tailnet の中だけ、TLS）
    ▼
 rex-web server（127.0.0.1:7298、bun）
    ├─ アプリ（dist/）
    ├─ /api/control, /api/data  →  Rex の Unix ソケットへ WebSocket を中継
    ├─ /api/push/*               →  入力待ちの Web Push
+   ├─ /api/preview/select       →  開発サーバープレビューの接続先選択
    └─ /api/upload               →  /tmp/rex-web
+
+   │  https://<mac>.<tailnet>.ts.net:7444     tailscale serve（別 Origin、TLS）
+   ▼
+rex-web preview proxy（127.0.0.1:7299、bun） →  Rex が検知した開発サーバー
 ```
 
 ブラウザは各ペインを Rex の Ghostty スナップショットから復元し、そのあとに届くバイト列を libghostty-vt に渡して canvas に描いています。
@@ -103,6 +109,8 @@ rex-web を開ける人は Mac のシェルを使えてしまうので、既定�
 | --- | --- | --- |
 | `REX_WEB_PORT` | `7298` | ローカルで待ち受けるポート |
 | `REX_WEB_HTTPS_PORT` | `7443` | `tailscale serve` で使うポート（setup だけが使います） |
+| `REX_WEB_PREVIEW_PORT` | `7299` | 開発サーバープレビュープロキシのローカル待ち受けポート |
+| `REX_WEB_PREVIEW_HTTPS_PORT` | `7444` | 開発サーバープレビュー用の `tailscale serve` HTTPS ポート |
 | `REX_WEB_ALLOWED_LOGINS` | Mac の Tailscale ログイン | 接続を許可するログイン |
 | `REX_WEB_PUSH_MAC_IDLE_SECS` | `60` | Mac がこの秒数以内に使われていたら通知しません |
 | `REX_WEB_UPLOAD_DIR` | `/tmp/rex-web` | 送ったファイルの保存先 |
