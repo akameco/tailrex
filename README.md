@@ -15,7 +15,6 @@
 
 <p align="center">
   <img src="docs/terminal.png" width="260" alt="A Rex session on a phone, with the key bar">
-  <img src="docs/search.png" width="260" alt="Searching the scrollback">
   <img src="docs/snippets.png" width="260" alt="Snippets sent with one tap">
 </p>
 
@@ -64,8 +63,8 @@ When `brew upgrade rex-web` (or Homebrew auto-update) installs a new version, th
 - Tap Esc, Ctrl, arrow keys, and snippets from the key bar at the bottom
 - Pinch to zoom, or re-wrap output to fit your phone's width
 - Switch, create, reorder, and close sessions, tabs, and panes
-- Select, copy, and search scrollback text, with clickable URLs
-- Tap file paths in terminal output or text view to view images/text and save files from your Mac
+- Select and copy text directly on the terminal, and open clickable URLs
+- Tap file paths in terminal output to view images/text and save files from your Mac
 - Send photos and files to your Mac
 - Send frequent commands with one tap
 - Get Web Push notifications when a pane starts waiting for input

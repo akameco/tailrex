@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { extractLink } from "../web/src/core/url";
-import { VtTerminal, lineAt, linkAt, loadVtModule, orderSelection, selectionText, urlAt, wholeScreenSelection, wordAt } from "../web/src/vt";
+import { VtTerminal, expandSelection, lineAt, linkAt, loadVtModule, orderSelection, selectionText, urlAt, wholeScreenSelection, wordAt } from "../web/src/vt";
 
 const wasmPath = join(import.meta.dir, "../vt/zig-out/bin/rexvt.wasm");
 
@@ -107,4 +107,18 @@ test.skipIf(!existsSync(wasmPath))("linkAt joins TUI hard-wrapped underlined or 
   const standaloneBottom = linkAt(f, 2, 4);
   expect(standaloneTop?.link).toEqual({ kind: "file", path: "/tmp/a.png", line: null, column: null });
   expect(standaloneBottom?.link).toEqual({ kind: "file", path: "/tmp/b.png", line: null, column: null });
+});
+
+test("expandSelection keeps the initial anchor range and extends in either direction", () => {
+  const anchor = { startCol: 4, startRow: 1, endCol: 8, endRow: 1 };
+  expect(expandSelection(anchor, { col: 6, row: 1 })).toEqual(anchor);
+  expect(expandSelection(anchor, { col: 12, row: 1 })).toEqual({ startCol: 4, startRow: 1, endCol: 12, endRow: 1 });
+  expect(expandSelection(anchor, { col: 2, row: 2 })).toEqual({ startCol: 4, startRow: 1, endCol: 2, endRow: 2 });
+  expect(expandSelection(anchor, { col: 1, row: 1 })).toEqual({ startCol: 1, startRow: 1, endCol: 8, endRow: 1 });
+  expect(expandSelection(anchor, { col: 9, row: 0 })).toEqual({ startCol: 9, startRow: 0, endCol: 8, endRow: 1 });
+
+  const single = { startCol: 5, startRow: 1, endCol: 5, endRow: 1 };
+  expect(expandSelection(single, { col: 5, row: 1 })).toEqual(single);
+  expect(expandSelection(single, { col: 2, row: 1 })).toEqual({ startCol: 2, startRow: 1, endCol: 5, endRow: 1 });
+  expect(expandSelection(single, { col: 9, row: 1 })).toEqual({ startCol: 5, startRow: 1, endCol: 9, endRow: 1 });
 });

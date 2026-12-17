@@ -17,7 +17,6 @@ import { setUpSelection } from "./ui/selection";
 import { renderSettings, setUpSettings } from "./ui/settings-panel";
 import { renderSidebar, setUpSidebarView } from "./ui/sidebar";
 import { setUpFileView } from "./ui/fileview";
-import { setUpTextView } from "./ui/textview";
 import { renderStatus, renderTopbar, setUpPaneMenu } from "./ui/topbar";
 import { $ } from "./dom";
 
@@ -69,7 +68,6 @@ $("#scroll-bottom").addEventListener("click", () => app.view?.scrollToBottom());
 setUpPaneMenu();
 setUpSettings();
 setUpSelection();
-setUpTextView();
 setUpFileView();
 setUpGestures();
 followVisualViewport();

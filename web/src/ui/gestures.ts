@@ -6,10 +6,9 @@ import { distanceAndMidpoint, type Point } from "../core/zoom";
 import { $ } from "../dom";
 import { paneManager } from "../navigation";
 import { input, pressKey, sink } from "../terminal-input";
-import { lineAt, linkAt, orderSelection, wordAt, type Point as Cell } from "../vt";
+import { expandSelection, lineAt, linkAt, wordAt, type Point as Cell, type Selection } from "../vt";
 import { sendDrag } from "./app-drag";
 import { clearAppRange, clearSelection, finishSelection, openLink, setSelection, showAppRange } from "./selection";
-import { openTextView } from "./textview";
 
 const LONG_PRESS_MS = 450;
 const LONG_PRESS_VIBRATION_MS = 12;
@@ -31,7 +30,7 @@ type Gesture = {
   pendingScrollPx: number;
   moved: boolean;
   mode: "pending" | "scroll" | "select" | "app-drag" | "pane-swipe";
-  selectionAnchor: Cell | null;
+  selectionAnchor: Selection | null;
   appStart: Cell | null;
   appCell: Cell | null;
   isMouse: boolean;
@@ -223,8 +222,11 @@ function onLongPress(pressed: Gesture) {
     sendDrag("press", cell);
     return;
   }
-  pressed.mode = "scroll";
-  void openTextView();
+  if (!cell || !view.frame) return;
+  pressed.mode = "select";
+  const initial = linkAt(view.frame, cell.col, cell.row)?.selection ?? wordAt(view.frame, cell.col, cell.row);
+  pressed.selectionAnchor = initial;
+  setSelection(initial);
 }
 
 function dragInApp(dragging: Gesture, e: PointerEvent) {
@@ -289,15 +291,16 @@ function extendSelection(dragging: Gesture, e: PointerEvent) {
   if (!view || !dragging.selectionAnchor) return;
   dragging.moved = true;
   const aimAbove = dragging.isMouse ? 0 : view.cellHeight * TOUCH_AIM_ABOVE_CELLS;
-  setSelection(orderSelection(dragging.selectionAnchor, view.cellAt(e.clientX, e.clientY - aimAbove)));
+  setSelection(expandSelection(dragging.selectionAnchor, view.cellAt(e.clientX, e.clientY - aimAbove)));
 }
 
 function startMouseSelection(dragging: Gesture, e: PointerEvent) {
   const { view } = app;
   if (!view || (e.buttons & PRIMARY_BUTTON_HELD) === 0) return;
   dragging.mode = "select";
-  dragging.selectionAnchor = view.cellAt(dragging.start.x, dragging.start.y);
-  setSelection(orderSelection(dragging.selectionAnchor, view.cellAt(e.clientX, e.clientY)));
+  const start = view.cellAt(dragging.start.x, dragging.start.y);
+  dragging.selectionAnchor = { startCol: start.col, startRow: start.row, endCol: start.col, endRow: start.row };
+  setSelection(expandSelection(dragging.selectionAnchor, view.cellAt(e.clientX, e.clientY)));
 }
 
 function swipe(swiping: Gesture, e: PointerEvent) {
