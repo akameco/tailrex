@@ -25,12 +25,10 @@ export function setSelection(selection: Selection | null) {
   const view = app.view;
   if (!view) return;
   appRange = null;
+  selectedLink = null;
   view.setSelection(selection);
   placeHandles();
-  if (!selection) {
-    selectedLink = null;
-    selectionBar().hidden = true;
-  }
+  selectionBar().hidden = true;
 }
 
 export function clearSelection() {

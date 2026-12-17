@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { extractFilePath, findFilePaths, stripGitDiffPrefix } from "../web/src/core/file-path";
-import { findMatches } from "../web/src/core/search";
-import { buildLinkSegments, extractLink, extractUrl, findLinks } from "../web/src/core/url";
+import { extractLink, extractUrl, findLinks } from "../web/src/core/url";
 
 describe("findFilePaths", () => {
   test("extracts relative, absolute, home, and file:// paths", () => {
@@ -93,15 +92,6 @@ describe("link integration (url + file path)", () => {
 
     expect(extractLink("https://example.com/a.png")).toEqual({ kind: "url", url: "https://example.com/a.png" });
     expect(extractLink("out/report.pdf:10")).toEqual({ kind: "file", path: "out/report.pdf", line: 10, column: null });
-
-    expect(buildLinkSegments(text, findMatches(text, "report"))).toEqual([
-      { text: "See ", link: null, marked: false },
-      { text: "https://example.com/a.png", link: { kind: "url", url: "https://example.com/a.png" }, marked: false },
-      { text: " and ", link: null, marked: false },
-      { text: "out/", link: { kind: "file", path: "out/report.pdf", line: null, column: null }, marked: false },
-      { text: "report", link: { kind: "file", path: "out/report.pdf", line: null, column: null }, marked: true },
-      { text: ".pdf", link: { kind: "file", path: "out/report.pdf", line: null, column: null }, marked: false },
-    ]);
   });
 
   test("splits paths separated by Japanese punctuation without merging them", () => {
@@ -120,14 +110,6 @@ describe("link integration (url + file path)", () => {
     expect(findLinks(wrappedPaths).map((m) => (m.kind === "file" ? m.path : m.url))).toEqual([
       "dev/github.com/akameco/rex-web/web/icon-512.png",
       "dev/github.com/akameco/rex-web/web/icon.svg",
-    ]);
-
-    const segments = buildLinkSegments("open dev/githu\n  b.com/akameco/rex-web/web/icon.svg!", []);
-    expect(segments.filter((s) => s.link !== null).map((s) => ({ text: s.text, link: s.link }))).toEqual([
-      {
-        text: "dev/githu\n  b.com/akameco/rex-web/web/icon.svg",
-        link: { kind: "file", path: "dev/github.com/akameco/rex-web/web/icon.svg", line: null, column: null },
-      },
     ]);
 
     expect(extractFilePath("dev/\n  github.com/akameco/rex-web/web/icon-512.png")).toEqual({

@@ -15,7 +15,6 @@ import { menu } from "./overlay";
 import { openSnippets } from "./snippets";
 import { syncPaneMinimapIfVisible } from "./pane-minimap";
 import { blockName, blockTool, statusOf, windowName, windowStatus, windowTool } from "./status";
-import { copyScreen, openTextView } from "./textview";
 import { toolBadge, toolIcon } from "./tool-icons";
 
 function renderTitle(session: SessionEntry | undefined, window: WindowView | undefined, windowIndex: number) {
@@ -467,8 +466,6 @@ export function setUpPaneMenu() {
       { label: t("右に分割", "Split right"), run: () => splitPane("horizontal") },
       { label: t("下に分割", "Split down"), run: () => splitPane("vertical") },
       { label: t("開発サーバーを開く…", "Open dev server…"), run: () => openAllPortsMenu(anchor) },
-      { label: t("テキストを選択…", "Select text…"), run: openTextView },
-      { label: t("画面のテキストをコピー", "Copy screen text"), run: copyScreen },
       { label: t("画面をクリア", "Clear screen"), run: clearScreen },
       { label: t("再読み込み", "Reload"), run: reloadApp },
       null,

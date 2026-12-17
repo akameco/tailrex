@@ -7,7 +7,6 @@ import { blockName, windowName } from "../web/src/core/names";
 import { MAC_USE_MARGIN_MS, macUsedSincePhone } from "../web/src/core/presence";
 import { isSharedText } from "../web/src/core/share";
 import { pastedPaths, shellQuote } from "../web/src/core/shell";
-import { findMatches, splitByMatches, wrapIndex } from "../web/src/core/search";
 import { bytesRead, readNewestText, type BlockMethod } from "../web/src/core/tail";
 import { panWithin, pinchFrame, settledZoom, startPinch } from "../web/src/core/zoom";
 import type { WindowView } from "../web/src/store";
@@ -16,28 +15,6 @@ describe("shellQuote", () => {
   test("leaves plain paths alone", () => expect(shellQuote("/Users/me/Downloads/a-b_c.png")).toBe("/Users/me/Downloads/a-b_c.png"));
   test("quotes spaces and single quotes", () => expect(shellQuote("it's a file.txt")).toBe(`'it'\\''s a file.txt'`));
   test("pastes paths separated by spaces with a trailing space", () => expect(pastedPaths(["a", "b c"])).toBe(`a 'b c' `));
-});
-
-describe("search", () => {
-  test("escapes the query and ignores case", () => {
-    expect(findMatches("a(.*b A(.*B", "(.*b")).toEqual([
-      { index: 1, length: 4 },
-      { index: 7, length: 4 },
-    ]);
-  });
-  test("matches on the original text even when lowercasing changes its length", () => {
-    const text = "İstanbul istanbul";
-    const [first] = findMatches(text, "stanbul");
-    expect(text.slice(first!.index, first!.index + first!.length)).toBe("stanbul");
-  });
-  test("stops at the limit", () => expect(findMatches("aaaa", "a", 2)).toHaveLength(2));
-  test("splits text around matches", () => {
-    expect(splitByMatches("one two one", findMatches("one two one", "one"))).toEqual({ plain: ["", " two ", ""], marked: ["one", "one"] });
-  });
-  test("wraps the current match both ways", () => {
-    expect(wrapIndex(-1, 3)).toBe(2);
-    expect(wrapIndex(3, 3)).toBe(0);
-  });
 });
 
 describe("readNewestText", () => {

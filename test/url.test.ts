@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { findMatches } from "../web/src/core/search";
-import { buildTextSegments, extractUrl, findUrls } from "../web/src/core/url";
+import { extractUrl, findUrls } from "../web/src/core/url";
 
 describe("findUrls", () => {
   test("extracts multiple http and https URLs while stripping trailing punctuation", () => {
@@ -36,25 +35,5 @@ describe("extractUrl", () => {
     expect(extractUrl("https://a.example\nhttps://b.example")).toBeNull();
     expect(extractUrl("https://a.example https://b.example")).toBeNull();
     expect(extractUrl("just text")).toBeNull();
-  });
-});
-
-describe("buildTextSegments", () => {
-  test("splits text cleanly when search matches overlap or cross URLs", () => {
-    const text = "visit https://example.com/test now";
-    expect(buildTextSegments(text, findMatches(text, "example"))).toEqual([
-      { text: "visit ", url: null, marked: false },
-      { text: "https://", url: "https://example.com/test", marked: false },
-      { text: "example", url: "https://example.com/test", marked: true },
-      { text: ".com/test", url: "https://example.com/test", marked: false },
-      { text: " now", url: null, marked: false },
-    ]);
-
-    expect(buildTextSegments(text, findMatches(text, "https://exa"))).toEqual([
-      { text: "visit ", url: null, marked: false },
-      { text: "https://exa", url: "https://example.com/test", marked: true },
-      { text: "mple.com/test", url: "https://example.com/test", marked: false },
-      { text: " now", url: null, marked: false },
-    ]);
   });
 });

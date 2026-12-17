@@ -274,6 +274,18 @@ export function orderSelection(a: Point, b: Point): Selection {
   return { startCol: start.col, startRow: start.row, endCol: end.col, endRow: end.row };
 }
 
+function comparePoints(a: Point, b: Point): number {
+  return a.row !== b.row ? a.row - b.row : a.col - b.col;
+}
+
+export function expandSelection(anchor: Selection, cell: Point): Selection {
+  const start = { col: anchor.startCol, row: anchor.startRow };
+  const end = { col: anchor.endCol, row: anchor.endRow };
+  if (comparePoints(cell, start) < 0) return { startCol: cell.col, startRow: cell.row, endCol: end.col, endRow: end.row };
+  if (comparePoints(cell, end) > 0) return { startCol: start.col, startRow: start.row, endCol: cell.col, endRow: cell.row };
+  return anchor;
+}
+
 export const isSelected = (sel: Selection, col: number, row: number) =>
   row >= sel.startRow && row <= sel.endRow && !(row === sel.startRow && col < sel.startCol) && !(row === sel.endRow && col > sel.endCol);
 
