@@ -10,6 +10,7 @@ import { getPreferredTheme, rememberLiveTheme, whenThemeLoaded } from "./theme";
 import { stopScrollMomentum } from "./ui/gestures";
 import { closeSidebarOnMobile, isMobileSidebarOpen } from "./ui/layout";
 import { clearSelection, copyFromApp } from "./ui/selection";
+import { flashPaneMinimap, hidePaneMinimap, updatePaneMinimapSwipe } from "./ui/pane-minimap";
 import { renderStatus, setPanePillSwipeProgress, setScrollBottomVisible } from "./ui/topbar";
 
 const isPaneTarget = (value: unknown): value is PaneTarget =>
@@ -102,7 +103,12 @@ export const paneManager = new PaneManager({
     stopScrollMomentum();
     select(target.sessionId, target.windowId, target.blockId, { focusOnMac: true, animate: false, fromSwipe: true });
   },
-  onSwipeProgress: setPanePillSwipeProgress,
+  onSwipeProgress: (state) => {
+    setPanePillSwipeProgress(state);
+    const current = app.current;
+    const window = current ? store.session(current.sessionId)?.view?.windows.find((w) => w.window_id === current.windowId) : undefined;
+    updatePaneMinimapSwipe(window, state);
+  },
   isImeFocused: () => document.activeElement === $("#ime"),
   prefersReducedMotion: () => matchMedia("(prefers-reduced-motion: reduce)").matches,
 });
@@ -118,6 +124,7 @@ export function select(
   const window = pickWindow(view, windowId);
   if (!window) {
     app.current = null;
+    hidePaneMinimap();
     void showTerminal(null, { animate: false, direction: "none" });
     return render();
   }
@@ -128,6 +135,10 @@ export function select(
   const changed = prev?.blockId !== block.block_id || prev?.sessionId !== sessionId;
   app.current = { sessionId, windowId: window.window_id, blockId: block.block_id };
   saveNavigation();
+  if (changed) {
+    if (orderedBlocks(window).length < 2) hidePaneMinimap();
+    else if (prev !== null) flashPaneMinimap(window, block.block_id);
+  }
   if (changed && !fromSwipe) {
     const direction = computeTransitionDirection(prev, app.current, store.sessions);
     void showTerminal(app.current, { animate: animate && !wasSidebarOpen, direction });

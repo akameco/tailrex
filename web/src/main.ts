@@ -10,7 +10,8 @@ import { watchForUpdates } from "./updates";
 import { newSession } from "./actions";
 import { setUpGestures } from "./ui/gestures";
 import { renderKeybar, setUpKeybar } from "./ui/keybar";
-import { followVisualViewport, setUpSidebar } from "./ui/layout";
+import { followVisualViewport, onSidebarOpen, setUpSidebar } from "./ui/layout";
+import { hidePaneMinimap } from "./ui/pane-minimap";
 import { toast } from "./ui/overlay";
 import { setUpSelection } from "./ui/selection";
 import { renderSettings, setUpSettings } from "./ui/settings-panel";
@@ -61,6 +62,7 @@ void loadTheme();
 
 setUpSidebar();
 setUpSidebarView();
+onSidebarOpen(() => hidePaneMinimap());
 $("#new-session").addEventListener("click", () => void newSession());
 $("#scroll-bottom").addEventListener("click", () => app.view?.scrollToBottom());
 setUpPaneMenu();
