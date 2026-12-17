@@ -1,9 +1,17 @@
 import type { RexControl, RexEvent } from "./rex";
 
+export type LayoutSplit = {
+  split_id?: string;
+  direction: string;
+  ratio?: number;
+  before?: LayoutNode;
+  after?: LayoutNode;
+};
+
 export type LayoutNode = {
   rect?: number[];
   block_id?: string;
-  split?: { direction: string; ratio?: number };
+  split?: LayoutSplit;
   children?: LayoutNode[];
   before?: LayoutNode;
   after?: LayoutNode;
@@ -17,7 +25,7 @@ export type WindowView = {
   window_id: string;
   label?: string;
   focused_block_id?: string;
-  layers?: { layer_id: string; kind: string; layout?: LayoutNode; blocks?: BlockInfo[] }[];
+  layers?: { layer_id: string; kind: string; bounds?: number[]; state?: string; layout?: LayoutNode; blocks?: BlockInfo[] }[];
 };
 
 export type SessionView = { revision: number; session_id: string; label: string; active_window_id?: string; windows: WindowView[] };
@@ -35,7 +43,17 @@ export const windowBlocks = (window: WindowView): BlockInfo[] => (window.layers 
 function* layoutOrder(node: LayoutNode | undefined): Generator<string> {
   if (!node) return;
   if (node.block_id) yield node.block_id;
-  for (const child of [...(node.children ?? []), node.before, node.after, node.first, node.second]) yield* layoutOrder(child);
+  for (const child of [
+    ...(node.children ?? []),
+    node.split?.before,
+    node.split?.after,
+    node.before,
+    node.after,
+    node.first,
+    node.second,
+  ]) {
+    yield* layoutOrder(child);
+  }
 }
 
 export function orderedBlocks(window: WindowView): BlockInfo[] {

@@ -1137,6 +1137,51 @@ button {
   }
 }
 
+#pane-minimap {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 10;
+  padding: 5px;
+  border-radius: 10px;
+  background: var(--glass-bg);
+  backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  box-shadow: var(--glass-shadow);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-4px) scale(0.94);
+  visibility: hidden;
+  transition:
+    opacity 0.22s ease,
+    transform 0.22s cubic-bezier(0.32, 0.72, 0, 1),
+    visibility 0s linear 0.22s;
+
+  &.is-visible {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    visibility: visible;
+    transition:
+      opacity 0.14s ease,
+      transform 0.18s cubic-bezier(0.32, 0.72, 0, 1),
+      visibility 0s;
+  }
+}
+
+.pane-minimap-svg {
+  display: block;
+  width: 56px;
+  height: 38px;
+}
+
+.pane-minimap-cell {
+  fill: rgb(255 255 255 / 0.24);
+}
+
+.pane-minimap-cell-active {
+  fill: var(--accent);
+}
+
 #bottom-dock {
   display: grid;
   grid-template-columns: minmax(auto, 1fr) minmax(0, auto) minmax(auto, 1fr);

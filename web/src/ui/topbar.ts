@@ -12,6 +12,7 @@ import { openAttachMenu } from "../uploads";
 import { onViewportChange } from "./layout";
 import { menu } from "./overlay";
 import { openSnippets } from "./snippets";
+import { syncPaneMinimapIfVisible } from "./pane-minimap";
 import { blockName, blockTool, statusOf, windowName, windowStatus, windowTool } from "./status";
 import { copyScreen, openTextView } from "./textview";
 import { toolBadge, toolIcon } from "./tool-icons";
@@ -279,6 +280,7 @@ export function renderTopbar() {
     renderTabPill(session);
   }
   renderBottomDock(session, window);
+  syncPaneMinimapIfVisible(window, app.current?.blockId);
   renderAttentionIndicator();
 }
 
