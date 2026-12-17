@@ -112,19 +112,41 @@
       <pre id="textview-body"></pre>
     </dialog>
     <dialog id="fileview" closedby="closerequest" aria-label="ファイル" data-en-label="File">
-      <div class="fileview-bar">
-        <div class="fileview-meta">
-          <div id="fileview-name" class="fileview-name"></div>
-          <button id="fileview-path" type="button" class="fileview-path" title="パスをコピー" data-en-label="Copy path"></button>
+      <header class="fileview-bar">
+        <button id="fileview-close" type="button" class="icon-btn fileview-icon-btn" commandfor="fileview" command="close" aria-label="閉じる" title="閉じる" data-en-label="Close">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+        <button id="fileview-meta" type="button" class="fileview-meta" title="パスをコピー" data-en-label="Copy path">
+          <span id="fileview-name" class="fileview-name"></span>
+          <span id="fileview-sub" class="fileview-sub"></span>
+        </button>
+        <div class="fileview-bar-end">
+          <button id="fileview-wrap" type="button" class="icon-btn fileview-icon-btn" hidden aria-pressed="true" aria-label="折り返し" title="折り返し" data-en-label="Wrap lines">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 6h16M4 12h12a3 3 0 0 1 0 6h-3m0 0 2.5-2.5M13 18l2.5 2.5M4 18h5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button id="fileview-zoom" type="button" class="icon-btn fileview-icon-btn" hidden aria-pressed="false" aria-label="拡大・縮小" title="拡大・縮小" data-en-label="Toggle zoom">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M16 16l4.5 4.5M11 8.5v5M8.5 11h5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+          </button>
         </div>
-        <div class="fileview-actions">
-          <button id="fileview-copy" type="button" class="btn" hidden data-en="Copy">コピー</button>
-          <button id="fileview-share" type="button" class="btn" hidden data-en="Share">共有</button>
-          <button id="fileview-save" type="button" class="btn btn-primary" hidden data-en="Save">保存</button>
-          <button id="fileview-close" type="button" class="btn" commandfor="fileview" command="close" data-en="Close">閉じる</button>
-        </div>
-      </div>
+      </header>
       <div id="fileview-body" class="fileview-body"></div>
+      <div id="fileview-dock" class="fileview-dock glass-pill" hidden>
+        <button id="fileview-copy-path" type="button" class="fileview-dock-btn" aria-label="パスをコピー" title="パスをコピー" data-en-label="Copy path">
+          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l2.12-2.12a5 5 0 0 0-7.07-7.07L10.9 5M14 11a5 5 0 0 0-7.07 0L4.8 13.12a5 5 0 1 0 7.07 7.07L13.1 19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <button id="fileview-copy" type="button" class="fileview-dock-btn" hidden aria-label="コピー" title="コピー" data-en-label="Copy">
+          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+          <span class="fileview-dock-label" data-en="Copy">コピー</span>
+        </button>
+        <button id="fileview-share" type="button" class="fileview-dock-btn" hidden aria-label="共有" title="共有" data-en-label="Share">
+          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M12 3v12m0-12L8 7m4-4 4 4M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="fileview-dock-label" data-en="Share">共有</span>
+        </button>
+        <button id="fileview-save" type="button" class="fileview-dock-btn fileview-dock-primary" aria-label="保存" title="保存" data-en-label="Save">
+          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="fileview-dock-label" data-en="Save">保存</span>
+        </button>
+      </div>
     </dialog>
     <dialog id="settings-dialog" closedby="any" aria-label="設定" data-en-label="Settings">
       <div class="dialog-card">

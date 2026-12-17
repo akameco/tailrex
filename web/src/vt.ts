@@ -1,5 +1,5 @@
 import { parseHexColor, parsePaletteEntry, type TerminalTheme } from "./core/theme";
-import { findLinks, findUrls, type ExtractedLink } from "./core/url";
+import { canJoinWrappedTokenBoundary, findLinks, findUrls, type ExtractedLink } from "./core/url";
 
 export const HEADER_WORDS = 16;
 export const CELL_WORDS = 4;
@@ -355,6 +355,15 @@ function logicalRowSpan(f: Frame, row: number): { startRow: number; endRow: numb
   return { startRow, endRow };
 }
 
+function firstNonBlankCol(f: Frame, row: number): number {
+  for (let col = 0; col < f.cols; col++) {
+    const { text, attrs } = cell(f, col, row);
+    if (isSpacer(attrs)) continue;
+    if (text !== 0 && cellText(f.words, text) !== " ") return col;
+  }
+  return -1;
+}
+
 function lastNonBlankCol(f: Frame, row: number): number {
   for (let col = f.cols - 1; col >= 0; col--) {
     const { text, attrs } = cell(f, col, row);
@@ -390,35 +399,97 @@ export function wholeScreenSelection(f: Frame): Selection | null {
   return null;
 }
 
-function logicalLineAt(f: Frame, col: number, row: number): {
+function canJoinHardWrap(f: Frame, upperRow: number, lowerRow: number): boolean {
+  if (upperRow < 0 || lowerRow >= f.rows || rowSoftWraps(f, upperRow)) return false;
+  const upperEnd = lastNonBlankCol(f, upperRow);
+  const lowerStart = firstNonBlankCol(f, lowerRow);
+  if (upperEnd < 0 || lowerStart < 0) return false;
+  const upperStart = firstNonBlankCol(f, upperRow);
+
+  const bothUnderlined =
+    underlineOf(cell(f, upperEnd, upperRow).attrs) !== 0 &&
+    underlineOf(cell(f, lowerStart, lowerRow).attrs) !== 0;
+  const marginCols = Math.min(12, Math.max(8, Math.floor(f.cols * 0.25)));
+  const rightEdgeWrap = upperEnd >= f.cols - marginCols && lowerStart <= Math.max(upperStart + 4, 8);
+  if (!bothUnderlined && !rightEdgeWrap) return false;
+
+  const lowerEnd = lastNonBlankCol(f, lowerRow);
+  if (lowerEnd < lowerStart) return false;
+  const upperText = rowText(f, upperRow, 0, upperEnd);
+  const lowerText = rowText(f, lowerRow, lowerStart, lowerEnd);
+  return canJoinWrappedTokenBoundary(upperText, lowerText);
+}
+
+type LineContext = {
   line: string;
   charCells: { start: Point; end: Point }[];
   targetCharIndex: number;
-} | null {
-  if (col < 0 || row < 0 || col >= f.cols || row >= f.rows) return null;
-  let targetCol = col;
-  const targetWidth = widthOf(cell(f, targetCol, row).attrs);
-  if (targetWidth === WIDE.spacerTail && targetCol > 0) targetCol -= 1;
-  else if (targetWidth === WIDE.spacerHead) return null;
+};
 
-  const { startRow, endRow } = logicalRowSpan(f, row);
+function buildLineContext(
+  f: Frame,
+  targetCol: number,
+  targetRow: number,
+  startRow: number,
+  endRow: number,
+  rowBounds: (r: number) => { from: number; to: number },
+): LineContext | null {
   let line = "";
   const charCells: { start: Point; end: Point }[] = [];
   let targetCharIndex = -1;
 
   for (let r = startRow; r <= endRow; r++) {
-    for (let c = 0; c < f.cols; c++) {
+    const { from, to } = rowBounds(r);
+    for (let c = from; c <= to; c++) {
       const { text, attrs } = cell(f, c, r);
       if (isSpacer(attrs)) continue;
       const ch = cellText(f.words, text) || " ";
       const endCol = widthOf(attrs) === WIDE.wide && c + 1 < f.cols ? c + 1 : c;
-      if (r === row && c === targetCol) targetCharIndex = line.length;
+      if (r === targetRow && c === targetCol) targetCharIndex = line.length;
       line += ch;
       for (let k = 0; k < ch.length; k++) charCells.push({ start: { col: c, row: r }, end: { col: endCol, row: r } });
     }
   }
   if (targetCharIndex < 0) return null;
   return { line, charCells, targetCharIndex };
+}
+
+function normalizeHitTarget(f: Frame, col: number, row: number): number | null {
+  if (col < 0 || row < 0 || col >= f.cols || row >= f.rows) return null;
+  let targetCol = col;
+  const targetWidth = widthOf(cell(f, targetCol, row).attrs);
+  if (targetWidth === WIDE.spacerTail && targetCol > 0) targetCol -= 1;
+  else if (targetWidth === WIDE.spacerHead) return null;
+  return targetCol;
+}
+
+function logicalLineAt(f: Frame, col: number, row: number): LineContext | null {
+  const targetCol = normalizeHitTarget(f, col, row);
+  if (targetCol === null) return null;
+  const { startRow, endRow } = logicalRowSpan(f, row);
+  return buildLineContext(f, targetCol, row, startRow, endRow, () => ({ from: 0, to: f.cols - 1 }));
+}
+
+function wrappedLogicalLineAt(f: Frame, col: number, row: number): LineContext | null {
+  const targetCol = normalizeHitTarget(f, col, row);
+  if (targetCol === null) return null;
+
+  let startRow = row;
+  while (startRow > 0 && (rowSoftWraps(f, startRow - 1) || canJoinHardWrap(f, startRow - 1, startRow))) {
+    startRow -= 1;
+  }
+  let endRow = row;
+  while (endRow + 1 < f.rows && (rowSoftWraps(f, endRow) || canJoinHardWrap(f, endRow, endRow + 1))) {
+    endRow += 1;
+  }
+
+  return buildLineContext(f, targetCol, row, startRow, endRow, (r) => {
+    const joinedFromPrev = r > startRow && !rowSoftWraps(f, r - 1);
+    const joinedToNext = r < endRow && !rowSoftWraps(f, r);
+    const from = joinedFromPrev ? Math.max(0, firstNonBlankCol(f, r)) : 0;
+    const to = joinedToNext ? Math.max(from - 1, lastNonBlankCol(f, r)) : f.cols - 1;
+    return { from, to };
+  });
 }
 
 function matchRangeAt<T extends { index: number; length: number }>(
@@ -438,16 +509,24 @@ function matchRangeAt<T extends { index: number; length: number }>(
 }
 
 export function urlAt(f: Frame, col: number, row: number): { url: string; selection: Selection } | null {
-  const ctx = logicalLineAt(f, col, row);
-  if (!ctx) return null;
-  const hit = matchRangeAt(findUrls(ctx.line), ctx.charCells, ctx.targetCharIndex);
+  const wrapped = wrappedLogicalLineAt(f, col, row);
+  if (wrapped) {
+    const hit = matchRangeAt(findUrls(wrapped.line), wrapped.charCells, wrapped.targetCharIndex);
+    if (hit) return { url: hit.match.url, selection: hit.selection };
+  }
+  const plain = logicalLineAt(f, col, row);
+  if (!plain) return null;
+  const hit = matchRangeAt(findUrls(plain.line), plain.charCells, plain.targetCharIndex);
   return hit ? { url: hit.match.url, selection: hit.selection } : null;
 }
 
 export function linkAt(f: Frame, col: number, row: number): { link: ExtractedLink; selection: Selection } | null {
-  const ctx = logicalLineAt(f, col, row);
-  if (!ctx) return null;
-  const hit = matchRangeAt(findLinks(ctx.line), ctx.charCells, ctx.targetCharIndex);
+  const wrapped = wrappedLogicalLineAt(f, col, row);
+  let hit = wrapped ? matchRangeAt(findLinks(wrapped.line), wrapped.charCells, wrapped.targetCharIndex) : null;
+  if (!hit) {
+    const plain = logicalLineAt(f, col, row);
+    if (plain) hit = matchRangeAt(findLinks(plain.line), plain.charCells, plain.targetCharIndex);
+  }
   if (!hit) return null;
   const link: ExtractedLink =
     hit.match.kind === "url"

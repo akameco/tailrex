@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { extractFilePath, findFilePaths, stripGitDiffPrefix } from "../web/src/core/file-path";
 import { findMatches } from "../web/src/core/search";
-import { buildLinkSegments, extractLink, findLinks } from "../web/src/core/url";
+import { buildLinkSegments, extractLink, extractUrl, findLinks } from "../web/src/core/url";
 
 describe("findFilePaths", () => {
   test("extracts relative, absolute, home, and file:// paths", () => {
@@ -101,6 +101,57 @@ describe("link integration (url + file path)", () => {
       { text: "out/", link: { kind: "file", path: "out/report.pdf", line: null, column: null }, marked: false },
       { text: "report", link: { kind: "file", path: "out/report.pdf", line: null, column: null }, marked: true },
       { text: ".pdf", link: { kind: "file", path: "out/report.pdf", line: null, column: null }, marked: false },
+    ]);
+  });
+
+  test("splits paths separated by Japanese punctuation without merging them", () => {
+    const text =
+      "dev/github.com/akameco/rex-web/docs/terminal.png、dev/github.com/akameco/rex-web/web/icon-512.png、dev/github.com/akameco/rex-web/web/icon.svg）。";
+    expect(findFilePaths(text).map((m) => m.path)).toEqual([
+      "dev/github.com/akameco/rex-web/docs/terminal.png",
+      "dev/github.com/akameco/rex-web/web/icon-512.png",
+      "dev/github.com/akameco/rex-web/web/icon.svg",
+    ]);
+  });
+
+  test("joins hard-wrapped file paths and URLs across newlines and indentation without merging separate lines", () => {
+    const wrappedPaths =
+      "  dev/\n  github.com/akameco/rex-web/web/icon-512.png、dev/githu\n  b.com/akameco/rex-web/web/icon.svg";
+    expect(findLinks(wrappedPaths).map((m) => (m.kind === "file" ? m.path : m.url))).toEqual([
+      "dev/github.com/akameco/rex-web/web/icon-512.png",
+      "dev/github.com/akameco/rex-web/web/icon.svg",
+    ]);
+
+    const segments = buildLinkSegments("open dev/githu\n  b.com/akameco/rex-web/web/icon.svg!", []);
+    expect(segments.filter((s) => s.link !== null).map((s) => ({ text: s.text, link: s.link }))).toEqual([
+      {
+        text: "dev/githu\n  b.com/akameco/rex-web/web/icon.svg",
+        link: { kind: "file", path: "dev/github.com/akameco/rex-web/web/icon.svg", line: null, column: null },
+      },
+    ]);
+
+    expect(extractFilePath("dev/\n  github.com/akameco/rex-web/web/icon-512.png")).toEqual({
+      path: "dev/github.com/akameco/rex-web/web/icon-512.png",
+      line: null,
+      column: null,
+    });
+    expect(extractFilePath("dev/githu\n  b.com/akameco/rex-web/web/icon.svg")).toEqual({
+      path: "dev/github.com/akameco/rex-web/web/icon.svg",
+      line: null,
+      column: null,
+    });
+    expect(extractFilePath("Please open\nreadme.md")).toBeNull();
+    expect(extractFilePath("/tmp/a.png\n/tmp/b.png")).toBeNull();
+
+    expect(extractUrl("https://example.com/very/long/\n  path?x=1")).toBe("https://example.com/very/long/path?x=1");
+    expect(extractUrl("https://a.example\nhttps://b.example")).toBeNull();
+
+    const mixed = "https://example.com/very/long/\n  path?x=1\nhttps://a.example\nhttps://b.example\nPlease open\nreadme.md";
+    expect(findLinks(mixed).map((m) => (m.kind === "url" ? m.url : m.path))).toEqual([
+      "https://example.com/very/long/path?x=1",
+      "https://a.example",
+      "https://b.example",
+      "readme.md",
     ]);
   });
 });
