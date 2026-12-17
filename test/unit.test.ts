@@ -83,9 +83,78 @@ test("Store removes status and title when a block closes", async () => {
   const store = new Store(fakeRex as never);
   store.status.set("b1", { status: "blocked" });
   store.titles.set("b1", "claude");
+  store.ports.set("b1", { status: "ok", ports: [{ port: 5173, address: "127.0.0.1", protocol: "tcp" }], processes: [] });
   for (const listener of listeners) {
     listener({ type: "session_event", payload: { session_id: "s1", event: { type: "block_closed", payload: { block_id: "b1" } } } });
   }
   expect(store.status.has("b1")).toBe(false);
   expect(store.titles.has("b1")).toBe(false);
+  expect(store.ports.has("b1")).toBe(false);
+});
+
+test("Store loads initial ports, updates on ports_changed, and refreshes ports on demand", async () => {
+  const listeners = new Set<(event: RexEvent) => void>();
+  let portCalls = 0;
+  const fakeRex = {
+    onEvent(listener: (event: RexEvent) => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    async call(method: string, params?: { method?: string }) {
+      if (method === "session.attach_all") return { sessions: [{ session_id: "s1", label: "work" }] };
+      if (method === "session.view") {
+        return {
+          revision: 1,
+          session_id: "s1",
+          label: "work",
+          windows: [{ window_id: "w1", layers: [{ layer_id: "l1", kind: "tile", blocks: [{ block_id: "b1" }] }] }],
+        };
+      }
+      if (method === "block.method") {
+        if (params?.method === "program_status") return { records: [] };
+        if (params?.method === "process") return { foreground: null, child: null, ancestors: null };
+        if (params?.method === "title") return { title: "dev" };
+        if (params?.method === "ports") {
+          portCalls += 1;
+          return {
+            status: "ok",
+            ports: [{ port: portCalls === 1 ? 5173 : 3000, address: "127.0.0.1", protocol: "tcp", pid: 42 }],
+            processes: [{ pid: 42, name: "node" }],
+          };
+        }
+      }
+      return {};
+    },
+  };
+
+  const store = new Store(fakeRex as never);
+  await store.load();
+  await Bun.sleep(120);
+
+  expect(store.ports.get("b1")?.ports.map((p) => p.port)).toEqual([5173]);
+
+  for (const listener of listeners) {
+    listener({
+      type: "session_event",
+      payload: {
+        session_id: "s1",
+        event: {
+          type: "block_event",
+          payload: {
+            name: "ports_changed",
+            block_id: "b1",
+            payload: {
+              status: "ok",
+              ports: [{ port: 4173, address: "::1", protocol: "tcp", pid: 43 }],
+              processes: [{ pid: 43, name: "vite" }],
+            },
+          },
+        },
+      },
+    });
+  }
+  expect(store.ports.get("b1")?.ports.map((p) => p.port)).toEqual([4173]);
+
+  await store.refreshPortsForSession("s1");
+  expect(store.ports.get("b1")?.ports.map((p) => p.port)).toEqual([3000]);
 });

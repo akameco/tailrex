@@ -1,4 +1,7 @@
+import { parseBlockPortsSnapshot, type BlockPortsSnapshot } from "./core/ports";
 import type { RexControl, RexEvent } from "./rex";
+
+export type { BlockPortsSnapshot, ListeningPort, PortProcess, ResolvedPort, SessionPortsResult } from "./core/ports";
 
 export type LayoutSplit = {
   split_id?: string;
@@ -131,6 +134,7 @@ export class Store {
   titles = new Map<string, string>();
   processes = new Map<string, BlockProcess>();
   apps = new Map<string, string>();
+  ports = new Map<string, BlockPortsSnapshot>();
   #listeners = new Set<() => void>();
   #listReload = new Debouncer<"list">(COALESCE_MS.list);
   #sessionRefresh = new Debouncer<string>(COALESCE_MS.session);
@@ -185,6 +189,7 @@ export class Store {
     for (const blockId of this.titles.keys()) if (!alive.has(blockId)) this.titles.delete(blockId);
     for (const blockId of this.processes.keys()) if (!alive.has(blockId)) this.processes.delete(blockId);
     for (const blockId of this.apps.keys()) if (!alive.has(blockId)) this.apps.delete(blockId);
+    for (const blockId of this.ports.keys()) if (!alive.has(blockId)) this.ports.delete(blockId);
   }
 
   async #reloadList() {
@@ -218,9 +223,10 @@ export class Store {
 
   async #loadStatus(sessionId: string, blockId: string) {
     const blockMethod = (method: string) => this.rex.call("block.method", { session_id: sessionId, block_id: blockId, method, args: {} });
-    const [statusResult, processResult] = await Promise.all([
+    const [statusResult, processResult, portsResult] = await Promise.all([
       blockMethod("program_status"),
       blockMethod("process").catch(() => null),
+      blockMethod("ports").catch(() => null),
     ]);
     const records: StatusRecord[] = statusResult?.records ?? [];
     const status = pickStatus(records);
@@ -236,11 +242,42 @@ export class Store {
         ancestors: processResult.ancestors ?? null,
       });
     }
+    const portsSnapshot = parseBlockPortsSnapshot(portsResult);
+    if (portsSnapshot) this.ports.set(blockId, portsSnapshot);
     if (!this.titles.has(blockId)) {
       const { title } = await blockMethod("title");
       if (typeof title === "string") this.titles.set(blockId, title);
     }
     this.#emit();
+  }
+
+  async refreshPortsForSession(sessionId?: string): Promise<void> {
+    const targetSessions = sessionId ? this.sessions.filter((s) => s.session_id === sessionId) : this.sessions;
+    const targets: { sessionId: string; blockId: string }[] = [];
+    for (const session of targetSessions) {
+      for (const window of session.view?.windows ?? []) {
+        for (const block of windowBlocks(window)) {
+          targets.push({ sessionId: session.session_id, blockId: block.block_id });
+        }
+      }
+    }
+    if (targets.length === 0) return;
+    let changed = false;
+    await Promise.all(
+      targets.map(async ({ sessionId: sId, blockId }) => {
+        const result = await this.rex
+          .call("block.method", { session_id: sId, block_id: blockId, method: "ports", args: {} })
+          .catch(() => null);
+        const snapshot = parseBlockPortsSnapshot(result);
+        if (!snapshot) return;
+        const prev = this.ports.get(blockId);
+        if (JSON.stringify(prev) !== JSON.stringify(snapshot)) {
+          this.ports.set(blockId, snapshot);
+          changed = true;
+        }
+      }),
+    );
+    if (changed) this.#emit();
   }
 
   #onEvent({ type, payload }: RexEvent) {
@@ -262,6 +299,7 @@ export class Store {
         this.titles.delete(closedId);
         this.processes.delete(closedId);
         this.apps.delete(closedId);
+        this.ports.delete(closedId);
       }
     }
     this.#sessionRefresh.run(sessionId, () => this.refreshSession(sessionId));
@@ -291,6 +329,13 @@ export class Store {
     if (name === "title_changed" && typeof payload?.title === "string") {
       this.titles.set(blockId, payload.title);
       this.#emit();
+    }
+    if (name === "ports_changed") {
+      const snapshot = parseBlockPortsSnapshot(payload);
+      if (snapshot) {
+        this.ports.set(blockId, snapshot);
+        this.#emit();
+      }
     }
   }
 

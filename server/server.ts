@@ -4,6 +4,7 @@ import { createGuards, createLoginRefresher, parseLogins, tailscaleSelfLogin } f
 import { applyStateEnv, resolveStateDir } from "./config";
 import { NO_STORE, badRequest, jsonResponse, readJson } from "./http";
 import { macIdleSeconds, startNotifier } from "./notify";
+import { DEFAULT_PREVIEW_HTTPS_PORT, DEFAULT_PREVIEW_PORT, startPreviewServer } from "./preview";
 import { parseEndpoint, parsePromptAnswer, parseSubscription } from "./push-requests";
 import { firstProtocol, relayTo, type RelayData, type RelayPath } from "./relay";
 import { rexSocketPath, rexSocketUrl } from "./rexsocket";
@@ -62,6 +63,8 @@ applyStateEnv(stateDir);
 const buildInfo = readBuildInfo();
 const distDir = resolveDistDir();
 const port = parsePort(process.env.REX_WEB_PORT, 7298);
+const previewPort = parsePort(process.env.REX_WEB_PREVIEW_PORT, DEFAULT_PREVIEW_PORT);
+const previewHttpsPort = parsePort(process.env.REX_WEB_PREVIEW_HTTPS_PORT, DEFAULT_PREVIEW_HTTPS_PORT);
 const hostname = process.env.REX_WEB_HOST ?? "127.0.0.1";
 
 const upstream = rexSocketUrl(rexSocketPath(), stateDir);
@@ -74,6 +77,17 @@ const { authorized, sameOriginOnly } = createGuards(allowedLogins);
 // Pages allowed to frame the app and to send it input with postMessage,
 // such as chrome-extension://<id> for a side panel.
 const frameOrigins = parseFrameOrigins(process.env.REX_WEB_FRAME_ORIGINS ?? "");
+const excludedPorts = new Set([port, previewPort].filter((p) => p > 0));
+const preview = startPreviewServer({
+  hostname,
+  previewPort,
+  previewHttpsPort,
+  excludedPorts,
+  allowedLogins,
+  findListeningPort: (targetPort, preferredBlockId) =>
+    notifier.findListeningPort(targetPort, preferredBlockId, excludedPorts),
+  refreshPorts: (sessionId) => notifier.refreshPorts(sessionId),
+});
 
 const done = () => jsonResponse({ ok: true });
 const badSubscription = () => badRequest("bad subscription");
@@ -113,6 +127,7 @@ const server = Bun.serve<RelayData>({
           ok: true,
           rex: notifier.connected,
           authReady: allowedLogins.size > 0,
+          preview: Boolean(preview),
           version: buildInfo.version,
           commit: buildInfo.commit,
         },
@@ -140,6 +155,31 @@ const server = Bun.serve<RelayData>({
       if (!answer) return badRequest("bad request");
       return jsonResponse(await notifier.answerPrompt(answer.token, answer.action));
     }),
+    "/api/preview/config": authorized(() =>
+      jsonResponse(
+        {
+          enabled: Boolean(preview),
+          previewPort: preview?.port ?? previewPort,
+          previewHttpsPort,
+          current: preview?.current ?? null,
+        },
+        { headers: NO_STORE },
+      ),
+    ),
+    "/api/preview/select": ownOriginPost(async (req) => {
+      if (!preview) {
+        return jsonResponse({ ok: false, message: "preview server unavailable" }, { status: 503, headers: NO_STORE });
+      }
+      const body = await readJson(req);
+      if (!body || typeof body !== "object") return badRequest("bad request");
+      const { port: targetPort, blockId, sessionId } = body as {
+        port?: unknown;
+        blockId?: unknown;
+        sessionId?: unknown;
+      };
+      const result = await preview.selectPort({ port: targetPort, blockId, sessionId }, req);
+      return jsonResponse(result, { status: result.ok ? 200 : result.status, headers: NO_STORE });
+    }),
   },
   fetch: authorized((req) => serveDist(req)),
   websocket: relayTo(upstream),
@@ -163,6 +203,7 @@ function shutdown() {
   shuttingDown = true;
   installWatcher?.stop();
   loginRefresher?.stop();
+  preview?.stop();
   notifier.close();
   void server.stop(true);
   process.exit(0);
@@ -171,6 +212,9 @@ process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
 
 console.log(`rex-web ${buildInfo.version} (${buildInfo.commit}) on http://${server.hostname}:${server.port}`);
+if (preview) {
+  console.log(`preview proxy on http://${hostname}:${preview.port} (tailscale https:${previewHttpsPort})`);
+}
 console.log(`state dir: ${stateDir}`);
 console.log(`allowed tailnet logins: ${[...allowedLogins].join(", ") || "(pending)"}`);
 if (frameOrigins.length) console.log(`may be framed by: ${frameOrigins.join(", ")}`);

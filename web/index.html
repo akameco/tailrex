@@ -64,6 +64,11 @@
             <button id="pane-add-btn" class="glass-btn dock-add-btn" aria-label="ペインを分割" title="ペインを分割" data-en-label="Split pane">＋</button>
           </div>
           <div id="dock-actions" class="dock-actions dock-pill glass-surface">
+            <button id="dock-preview" type="button" class="dock-action-btn dock-preview-btn" hidden aria-label="開発サーバーを開く" title="開発サーバーを開く" data-en-label="Open dev server">
+              <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M14 4h6v6M10 14 20 4M19 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span id="dock-preview-label" class="dock-preview-label"></span>
+              <span id="dock-preview-count" class="dock-preview-count" aria-hidden="true" hidden></span>
+            </button>
             <button id="dock-attach" type="button" class="dock-action-btn" aria-label="貼付・送る" title="貼付・送る" data-en-label="Attach or paste">
               <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M20.5 11.5 12 20a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4L15 7.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>

@@ -7,6 +7,7 @@ import { $, h } from "../dom";
 import { t } from "../i18n";
 import { select } from "../navigation";
 import type { SwipeProgress } from "../pane-manager";
+import { openAllPortsMenu, openPreviewMenu, getSessionPorts } from "../preview";
 import { orderedBlocks, worstStatus, type ProgramStatus, type SessionEntry, type WindowView } from "../store";
 import { openAttachMenu } from "../uploads";
 import { onViewportChange } from "./layout";
@@ -183,6 +184,8 @@ function renderBottomDock(session: SessionEntry | undefined, window: WindowView 
   triggerDot.hidden = !otherStatus;
   if (otherStatus) triggerDot.className = `tab-trigger-dot dot dot-${otherStatus.status}`;
 
+  renderPreviewButton();
+
   const paneControls = $("#pane-controls");
   const blocks = window ? orderedBlocks(window) : [];
   const hasMultiplePanes = Boolean(window && blocks.length >= 2);
@@ -239,6 +242,31 @@ function renderBottomDock(session: SessionEntry | undefined, window: WindowView 
     else btn.removeAttribute("aria-current");
   }
   syncPillIndicator(buttonsHost, $("#pane-pill-indicator"), activeIndex);
+}
+
+function renderPreviewButton() {
+  const btn = $<HTMLButtonElement>("#dock-preview");
+  const countBadge = $("#dock-preview-count");
+  const { visible } = getSessionPorts();
+  btn.hidden = visible.length === 0;
+  if (visible.length === 0) {
+    countBadge.hidden = true;
+    return;
+  }
+  const first = visible[0]!;
+  const extra = visible.length > 1 ? ` +${visible.length - 1}` : "";
+  $("#dock-preview-label").textContent = `:${first.port}${extra}`;
+  countBadge.hidden = visible.length <= 1;
+  if (visible.length > 1) countBadge.textContent = String(visible.length);
+  const title =
+    visible.length === 1
+      ? t(
+          `開発サーバーを開く (:${first.port}${first.processName ? ` · ${first.processName}` : ""})`,
+          `Open dev server (:${first.port}${first.processName ? ` · ${first.processName}` : ""})`,
+        )
+      : t(`開発サーバーを開く (${visible.length}件)`, `Open dev server (${visible.length})`);
+  btn.title = title;
+  btn.ariaLabel = title;
 }
 
 function renderAttentionIndicator() {
@@ -348,10 +376,13 @@ export function setUpPaneMenu() {
     closeTabPopover();
   });
   $("#pane-add-btn").addEventListener("click", () => void splitPane("horizontal"));
+  const dockPreview = $("#dock-preview");
   const dockAttach = $("#dock-attach");
   const dockSnippets = $("#dock-snippets");
+  dockPreview.addEventListener("pointerdown", (e) => e.preventDefault());
   dockAttach.addEventListener("pointerdown", (e) => e.preventDefault());
   dockSnippets.addEventListener("pointerdown", (e) => e.preventDefault());
+  dockPreview.addEventListener("click", (e) => openPreviewMenu(e.currentTarget as HTMLElement));
   dockAttach.addEventListener("click", (e) => openAttachMenu(e.currentTarget as HTMLElement));
   dockSnippets.addEventListener("click", (e) => openSnippets(e.currentTarget as HTMLElement));
   $("#attention-jump").addEventListener("click", () => {
@@ -430,16 +461,18 @@ export function setUpPaneMenu() {
     { capture: true },
   );
 
-  $("#pane-menu").addEventListener("click", (e) =>
-    menu(e.currentTarget as HTMLElement, [
+  $("#pane-menu").addEventListener("click", (e) => {
+    const anchor = e.currentTarget as HTMLElement;
+    menu(anchor, [
       { label: t("右に分割", "Split right"), run: () => splitPane("horizontal") },
       { label: t("下に分割", "Split down"), run: () => splitPane("vertical") },
+      { label: t("開発サーバーを開く…", "Open dev server…"), run: () => openAllPortsMenu(anchor) },
       { label: t("テキストを選択…", "Select text…"), run: openTextView },
       { label: t("画面のテキストをコピー", "Copy screen text"), run: copyScreen },
       { label: t("画面をクリア", "Clear screen"), run: clearScreen },
       { label: t("再読み込み", "Reload"), run: reloadApp },
       null,
       { label: t("ペインを閉じる", "Close pane"), run: closePane, danger: true },
-    ]),
-  );
+    ]);
+  });
 }

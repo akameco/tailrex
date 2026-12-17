@@ -1,6 +1,7 @@
 import { $ } from "bun";
 import { chmod, mkdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { findActivePortTarget, type ActivePortTarget } from "../web/src/core/ports";
 import { readNewestText } from "../web/src/core/tail";
 import { RexControl } from "../web/src/rex";
 import { Store, pickStatus, type ProgramStatus } from "../web/src/store";
@@ -26,6 +27,8 @@ export type Notifier = {
   unsubscribe(endpoint: string): Promise<void>;
   test(endpoint: string): Promise<void>;
   answerPrompt(token: string, action: string): Promise<AnswerResult>;
+  findListeningPort(port: number, preferredBlockId?: string, excludedPorts?: ReadonlySet<number>): ActivePortTarget | null;
+  refreshPorts(sessionId?: string): Promise<void>;
   close(): void;
 };
 
@@ -470,6 +473,9 @@ export async function startNotifier(options: {
     unsubscribe: (endpoint) => subscriptions.remove(endpoint),
     test: (endpoint) => send((lang) => ({ title: "rex-web", body: MESSAGES[lang].test, tag: "rex-web-test" }), endpoint),
     answerPrompt,
+    findListeningPort: (port, preferredBlockId, excludedPorts) =>
+      findActivePortTarget(store.ports, port, { preferredBlockId, excludedPorts }),
+    refreshPorts: (sessionId) => store.refreshPortsForSession(sessionId),
     close() {
       delayedReports.cancelAll();
       rex.close();
