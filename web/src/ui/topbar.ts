@@ -1,20 +1,21 @@
 import { clearScreen, closePane, newWindow, reloadApp, splitPane } from "../actions";
 import { app, rex, store } from "../app";
 import { summarizeOtherAttention, type AttentionPane } from "../core/attention";
+import { computeSheetPosition, computeVerticalScrollTop, pickPaneStackTools, pickTabStackTools } from "../core/dock";
 import { computeContainerScrollLeft } from "../core/pill-scroll";
-import { TOOL_META } from "../core/tool-icon";
+import { TOOL_META, type ToolId } from "../core/tool-icon";
 import { $, h } from "../dom";
 import { t } from "../i18n";
-import { select } from "../navigation";
+import { lastBlockForWindow, select } from "../navigation";
 import type { SwipeProgress } from "../pane-manager";
 import { openAllPortsMenu, openPreviewMenu, getSessionPorts } from "../preview";
 import { orderedBlocks, worstStatus, type ProgramStatus, type SessionEntry, type WindowView } from "../store";
-import { openAttachMenu } from "../uploads";
+import { renderAttachSheet, setUpAttachSheet } from "../uploads";
 import { onViewportChange } from "./layout";
 import { menu } from "./overlay";
-import { openSnippets } from "./snippets";
+import { renderSnippetsSheet, setUpSnippetsSheet } from "./snippets";
 import { syncPaneMinimapIfVisible } from "./pane-minimap";
-import { blockName, blockTool, statusOf, windowName, windowStatus, windowTool } from "./status";
+import { blockName, blockTool, statusOf, windowHeadline, windowName, windowStatus, windowTool } from "./status";
 import { toolBadge, toolIcon } from "./tool-icons";
 
 function renderTitle(session: SessionEntry | undefined, window: WindowView | undefined, windowIndex: number) {
@@ -41,18 +42,58 @@ let renderedPaneKey = "";
 let nextAttentionTarget: AttentionPane | null = null;
 const badgeKey = (tool: string, status: ProgramStatus | null | undefined) => `${tool}:${status?.status ?? ""}`;
 
-function closeTabPopover() {
-  const popover = $("#tab-popover");
-  if (popover.matches(":popover-open")) popover.hidePopover();
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function checkSvg(): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", "15");
+  svg.setAttribute("height", "15");
+  svg.setAttribute("class", "tab-sheet-check");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(SVG_NS, "path");
+  path.setAttribute("d", "M5.5 12.5 10 17l8.5-9.5");
+  path.setAttribute("fill", "none");
+  path.setAttribute("stroke", "currentColor");
+  path.setAttribute("stroke-width", "2.2");
+  path.setAttribute("stroke-linecap", "round");
+  path.setAttribute("stroke-linejoin", "round");
+  svg.append(path);
+  return svg;
 }
 
-function positionTabPopover() {
-  const popover = $("#tab-popover");
-  const mainRect = $("#main").getBoundingClientRect();
-  const dockRect = $("#bottom-dock").getBoundingClientRect();
-  popover.style.top = `${Math.round(dockRect.top - 8)}px`;
-  popover.style.left = `${Math.round(mainRect.left + mainRect.width / 2)}px`;
-  popover.style.maxWidth = `${Math.max(200, Math.round(mainRect.width - 20))}px`;
+export function closeDockPopovers() {
+  for (const id of ["#tab-popover", "#attach-popover", "#snippets-popover", "#menu"]) {
+    const el = document.querySelector<HTMLElement>(id);
+    if (el?.matches(":popover-open")) el.hidePopover();
+  }
+}
+
+function positionDockPopover(popover: HTMLElement, anchor: HTMLElement, align: "left" | "right", preferredMaxWidth: number) {
+  const pos = computeSheetPosition({
+    anchorRect: anchor.getBoundingClientRect(),
+    boundsRect: $("#main").getBoundingClientRect(),
+    align,
+    preferredMaxWidth,
+  });
+  popover.style.left = `${pos.left}px`;
+  popover.style.top = `${pos.top}px`;
+  popover.style.maxWidth = `${pos.maxWidth}px`;
+  popover.style.setProperty("--sheet-max-h", `${pos.maxHeight}px`);
+}
+
+function scrollActiveTabIntoView(list: HTMLElement, activeIndex: number) {
+  const activeBtn = list.children[activeIndex] as HTMLElement | undefined;
+  if (!activeBtn || list.scrollHeight <= list.clientHeight) return;
+  const nextTop = computeVerticalScrollTop({
+    itemTop: activeBtn.offsetTop,
+    itemHeight: activeBtn.offsetHeight,
+    containerScrollTop: list.scrollTop,
+    containerClientHeight: list.clientHeight,
+    containerScrollHeight: list.scrollHeight,
+    padding: 6,
+  });
+  if (nextTop !== list.scrollTop) list.scrollTop = nextTop;
 }
 
 function syncPillIndicator(buttonsHost: HTMLElement, indicator: HTMLElement, activeIndex: number) {
@@ -107,62 +148,142 @@ export function setPanePillSwipeProgress(state: SwipeProgress | null) {
   indicator.style.transform = `translateX(${fromLeft + (toLeft - fromLeft) * state.progress}px)`;
 }
 
-function renderTabPill(session: SessionEntry) {
+function windowStackTools(win: WindowView): ToolId[] {
+  const blocks = orderedBlocks(win);
+  if (blocks.length === 0) return [windowTool(win)];
+  const frontBlockId =
+    win.window_id === app.current?.windowId
+      ? app.current.blockId
+      : (lastBlockForWindow(win.window_id) ?? win.focused_block_id);
+  return pickPaneStackTools(
+    blocks.map((b) => ({ blockId: b.block_id, tool: blockTool(b.block_id) })),
+    frontBlockId,
+    3,
+  );
+}
+
+function tabRowBadge(tools: readonly ToolId[], status: ProgramStatus | null | undefined): HTMLElement {
+  return h(
+    "span",
+    { className: "tab-row-stack", "aria-hidden": "true" },
+    ...tools.map((tool, i) =>
+      h(
+        "span",
+        { className: "tab-stack-item" },
+        toolIcon(tool),
+        i === 0 && status && h("span", { className: `tool-status dot dot-${status.status}`, "aria-hidden": "true" }),
+      ),
+    ),
+  );
+}
+
+function renderTabSheet(session: SessionEntry) {
   const windows = session.view?.windows ?? [];
-  const buttonsHost = $("#tab-pill-buttons");
+  const listHost = $("#tab-pill-buttons");
+  const maxStack = Math.min(3, Math.max(1, ...windows.map((w) => Math.max(1, orderedBlocks(w).length))));
+  listHost.dataset.maxStack = String(maxStack);
   const key = `${session.session_id}:${windows.map((w) => w.window_id).join(",")}`;
   if (key !== renderedTabKey) {
     renderedTabKey = key;
-    buttonsHost.replaceChildren(
+    listHost.replaceChildren(
       ...windows.map((win, i) => {
         const label = windowName(win, i);
         const tool = windowTool(win);
         const status = windowStatus(win);
+        const stackTools = windowStackTools(win);
+        const paneCount = orderedBlocks(win).length;
+        const news = windowHeadline(win);
         return h(
           "button",
           {
-            className: "dock-tab-btn",
+            type: "button",
+            role: "option",
+            className: "tab-sheet-item",
             title: `${label} · ${TOOL_META[tool].label}`,
             "aria-label": label,
-            "data-badge-key": badgeKey(tool, status),
+            "data-badge-key": badgeKey(stackTools.join(","), status),
+            onpointerdown: (e: Event) => e.preventDefault(),
             onclick: () => {
               select(session.session_id, win.window_id, undefined, { focusOnMac: true });
-              closeTabPopover();
+              closeDockPopovers();
             },
           },
-          toolBadge(tool, status),
-          h("span", { className: "dock-tab-label" }, label),
+          tabRowBadge(stackTools, status),
+          h(
+            "span",
+            { className: "tab-sheet-meta" },
+            h(
+              "span",
+              { className: "tab-sheet-title-row" },
+              h("span", { className: "tab-sheet-title" }, label),
+              paneCount > 1 && h("span", { className: "tab-sheet-panes" }, String(paneCount)),
+            ),
+            news && h("span", { className: `tab-sheet-sub status-${news.status}` }, news.text),
+          ),
+          checkSvg(),
         );
       }),
     );
   } else {
     for (const [i, win] of windows.entries()) {
-      const btn = buttonsHost.children[i] as HTMLButtonElement | undefined;
+      const btn = listHost.children[i] as HTMLButtonElement | undefined;
       if (!btn) continue;
       const label = windowName(win, i);
       const tool = windowTool(win);
       const status = windowStatus(win);
-      const key = badgeKey(tool, status);
+      const stackTools = windowStackTools(win);
+      const bKey = badgeKey(stackTools.join(","), status);
       const title = `${label} · ${TOOL_META[tool].label}`;
       if (btn.title !== title) btn.title = title;
       if (btn.ariaLabel !== label) btn.ariaLabel = label;
-      if (btn.dataset.badgeKey !== key) {
-        btn.dataset.badgeKey = key;
-        btn.firstElementChild?.replaceWith(toolBadge(tool, status));
+      if (btn.dataset.badgeKey !== bKey) {
+        btn.dataset.badgeKey = bKey;
+        btn.firstElementChild?.replaceWith(tabRowBadge(stackTools, status));
       }
-      const textEl = btn.lastElementChild;
-      if (textEl && textEl.textContent !== label) textEl.textContent = label;
+      const meta = btn.querySelector<HTMLElement>(".tab-sheet-meta");
+      if (meta) {
+        const titleRow = meta.firstElementChild;
+        if (titleRow) {
+          const titleEl = titleRow.firstElementChild;
+          if (titleEl && titleEl.textContent !== label) titleEl.textContent = label;
+          const paneCount = orderedBlocks(win).length;
+          const existingCount = titleRow.querySelector(".tab-sheet-panes");
+          if (paneCount > 1) {
+            if (existingCount) {
+              if (existingCount.textContent !== String(paneCount)) existingCount.textContent = String(paneCount);
+            } else {
+              titleRow.append(h("span", { className: "tab-sheet-panes" }, String(paneCount)));
+            }
+          } else {
+            existingCount?.remove();
+          }
+        }
+        const news = windowHeadline(win);
+        const existingSub = meta.querySelector(".tab-sheet-sub");
+        if (news) {
+          const nextCls = `tab-sheet-sub status-${news.status}`;
+          if (existingSub) {
+            if (existingSub.className !== nextCls) existingSub.className = nextCls;
+            if (existingSub.textContent !== news.text) existingSub.textContent = news.text;
+          } else {
+            meta.append(h("span", { className: nextCls }, news.text));
+          }
+        } else {
+          existingSub?.remove();
+        }
+      }
     }
   }
   const activeIndex = Math.max(0, windows.findIndex((w) => w.window_id === app.current?.windowId));
-  for (const [i, btn] of [...buttonsHost.children].entries()) {
+  for (const [i, btn] of [...listHost.children].entries()) {
     const isCurrent = i === activeIndex;
     btn.classList.toggle("current", isCurrent);
+    btn.setAttribute("aria-selected", String(isCurrent));
     if (isCurrent) btn.setAttribute("aria-current", "page");
     else btn.removeAttribute("aria-current");
   }
   if ($("#tab-popover").matches(":popover-open")) {
-    syncPillIndicator(buttonsHost, $("#tab-pill-indicator"), activeIndex);
+    scrollActiveTabIntoView(listHost, activeIndex);
   }
 }
 
@@ -177,6 +298,21 @@ function renderBottomDock(session: SessionEntry | undefined, window: WindowView 
   }
   const windows = session.view.windows;
   const activeTabIndex = Math.max(0, windows.findIndex((w) => w.window_id === app.current?.windowId));
+  const stackEl = $("#tab-trigger-stack");
+  const stackTools = pickTabStackTools(
+    windows.map((w) => {
+      const preferredId = w.window_id === app.current?.windowId ? app.current.blockId : lastBlockForWindow(w.window_id);
+      const hasPreferred = Boolean(preferredId && orderedBlocks(w).some((b) => b.block_id === preferredId));
+      return { windowId: w.window_id, tool: hasPreferred ? blockTool(preferredId!) : windowTool(w) };
+    }),
+    app.current?.windowId,
+    3,
+  );
+  const stackKey = stackTools.join(",");
+  if (stackEl.dataset.stackKey !== stackKey) {
+    stackEl.dataset.stackKey = stackKey;
+    stackEl.replaceChildren(...stackTools.map((tool) => h("span", { className: "tab-stack-item" }, toolIcon(tool))));
+  }
   $("#tab-trigger-count").textContent = windows.length > 1 ? `${activeTabIndex + 1}/${windows.length}` : String(windows.length);
   const otherStatus = worstStatus(windows.filter((w) => w.window_id !== app.current?.windowId).map(windowStatus));
   const triggerDot = $("#tab-trigger-dot");
@@ -205,11 +341,13 @@ function renderBottomDock(session: SessionEntry | undefined, window: WindowView 
         return h(
           "button",
           {
+            type: "button",
             className: "dock-pane-btn",
             "aria-label": label,
             title: `${label} · ${TOOL_META[tool].label}`,
             "data-block-id": block.block_id,
             "data-badge-key": badgeKey(tool, status),
+            onpointerdown: (e: Event) => e.preventDefault(),
             onclick: () => select(session.session_id, window.window_id, block.block_id, { focusOnMac: true }),
           },
           toolBadge(tool, status),
@@ -222,13 +360,13 @@ function renderBottomDock(session: SessionEntry | undefined, window: WindowView 
       if (!btn) continue;
       const tool = blockTool(block.block_id);
       const status = statusOf(block.block_id);
-      const key = badgeKey(tool, status);
+      const bKey = badgeKey(tool, status);
       const label = `${i + 1}: ${blockName(block.block_id, block.label)}`;
       const title = `${label} · ${TOOL_META[tool].label}`;
       if (btn.ariaLabel !== label) btn.ariaLabel = label;
       if (btn.title !== title) btn.title = title;
-      if (btn.dataset.badgeKey !== key) {
-        btn.dataset.badgeKey = key;
+      if (btn.dataset.badgeKey !== bKey) {
+        btn.dataset.badgeKey = bKey;
         btn.firstElementChild?.replaceWith(toolBadge(tool, status));
       }
     }
@@ -302,9 +440,9 @@ export function renderTopbar() {
   renderTitle(session, window, windowIndex);
   if (!session?.view) {
     renderedTabKey = "";
-    closeTabPopover();
+    closeDockPopovers();
   } else {
-    renderTabPill(session);
+    renderTabSheet(session);
   }
   renderBottomDock(session, window);
   syncPaneMinimapIfVisible(window, app.current?.blockId);
@@ -351,39 +489,77 @@ export function setScrollBottomVisible(visible: boolean) {
 }
 
 export function setUpPaneMenu() {
+  setUpAttachSheet();
+  setUpSnippetsSheet();
+
   const tabTrigger = $<HTMLButtonElement>("#tab-trigger");
   const tabPopover = $("#tab-popover");
+  const attachTrigger = $<HTMLButtonElement>("#dock-attach");
+  const attachPopover = $("#attach-popover");
+  const snippetsTrigger = $<HTMLButtonElement>("#dock-snippets");
+  const snippetsPopover = $("#snippets-popover");
+
+  tabTrigger.addEventListener("pointerdown", (e) => e.preventDefault());
+  $("#tab-add-btn").addEventListener("pointerdown", (e) => e.preventDefault());
+  $("#pane-add-btn").addEventListener("pointerdown", (e) => e.preventDefault());
+
+  const positionOpenSheets = () => {
+    if (tabPopover.matches(":popover-open")) positionDockPopover(tabPopover, tabTrigger, "left", 292);
+    if (attachPopover.matches(":popover-open")) positionDockPopover(attachPopover, attachTrigger, "right", 296);
+    if (snippetsPopover.matches(":popover-open")) positionDockPopover(snippetsPopover, snippetsTrigger, "right", 296);
+  };
+
   tabPopover.addEventListener("beforetoggle", (e) => {
-    if ((e as ToggleEvent).newState === "open") positionTabPopover();
+    if ((e as ToggleEvent).newState === "open") positionDockPopover(tabPopover, tabTrigger, "left", 292);
   });
   tabPopover.addEventListener("toggle", (e) => {
     const isOpen = (e as ToggleEvent).newState === "open";
     tabTrigger.setAttribute("aria-expanded", String(isOpen));
     if (!isOpen) return;
-    positionTabPopover();
+    positionDockPopover(tabPopover, tabTrigger, "left", 292);
     const session = app.current ? store.session(app.current.sessionId) : undefined;
     const windows = session?.view?.windows ?? [];
     const activeIndex = Math.max(0, windows.findIndex((w) => w.window_id === app.current?.windowId));
-    syncPillIndicator($("#tab-pill-buttons"), $("#tab-pill-indicator"), activeIndex);
+    scrollActiveTabIntoView($("#tab-pill-buttons"), activeIndex);
   });
-  onViewportChange(() => {
-    if (tabPopover.matches(":popover-open")) positionTabPopover();
+
+  attachPopover.addEventListener("beforetoggle", (e) => {
+    if ((e as ToggleEvent).newState === "open") {
+      renderAttachSheet();
+      positionDockPopover(attachPopover, attachTrigger, "right", 296);
+    }
   });
+  attachPopover.addEventListener("toggle", (e) => {
+    const isOpen = (e as ToggleEvent).newState === "open";
+    attachTrigger.setAttribute("aria-expanded", String(isOpen));
+    if (isOpen) positionDockPopover(attachPopover, attachTrigger, "right", 296);
+  });
+
+  snippetsPopover.addEventListener("beforetoggle", (e) => {
+    if ((e as ToggleEvent).newState === "open") {
+      renderSnippetsSheet(true);
+      positionDockPopover(snippetsPopover, snippetsTrigger, "right", 296);
+    }
+  });
+  snippetsPopover.addEventListener("toggle", (e) => {
+    const isOpen = (e as ToggleEvent).newState === "open";
+    snippetsTrigger.setAttribute("aria-expanded", String(isOpen));
+    if (isOpen) positionDockPopover(snippetsPopover, snippetsTrigger, "right", 296);
+    else renderSnippetsSheet(true);
+  });
+
+  onViewportChange(positionOpenSheets);
   $("#tab-add-btn").addEventListener("click", () => {
     const session = app.current ? store.session(app.current.sessionId) : undefined;
     if (session) void newWindow(session);
-    closeTabPopover();
+    closeDockPopovers();
   });
   $("#pane-add-btn").addEventListener("click", () => void splitPane("horizontal"));
   const dockPreview = $("#dock-preview");
-  const dockAttach = $("#dock-attach");
-  const dockSnippets = $("#dock-snippets");
   dockPreview.addEventListener("pointerdown", (e) => e.preventDefault());
-  dockAttach.addEventListener("pointerdown", (e) => e.preventDefault());
-  dockSnippets.addEventListener("pointerdown", (e) => e.preventDefault());
+  attachTrigger.addEventListener("pointerdown", (e) => e.preventDefault());
+  snippetsTrigger.addEventListener("pointerdown", (e) => e.preventDefault());
   dockPreview.addEventListener("click", (e) => openPreviewMenu(e.currentTarget as HTMLElement));
-  dockAttach.addEventListener("click", (e) => openAttachMenu(e.currentTarget as HTMLElement));
-  dockSnippets.addEventListener("click", (e) => openSnippets(e.currentTarget as HTMLElement));
   $("#attention-jump").addEventListener("click", () => {
     if (nextAttentionTarget) {
       select(nextAttentionTarget.sessionId, nextAttentionTarget.windowId, nextAttentionTarget.blockId, { focusOnMac: true });
@@ -417,6 +593,9 @@ export function setUpPaneMenu() {
     }
     const blockId = best.dataset.blockId;
     if (blockId && blockId !== app.current?.blockId) {
+      try {
+        navigator.vibrate?.(6);
+      } catch {}
       select(session.session_id, window.window_id, blockId, { focusOnMac: true });
     }
   };

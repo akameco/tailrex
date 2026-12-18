@@ -11,6 +11,7 @@ import {
   type FilePickerOptions,
   type PreparedUpload,
 } from "./core/upload-delivery";
+import { $, h } from "./dom";
 import { t } from "./i18n";
 import { sink } from "./terminal-input";
 import { isTouchScreen } from "./ui/layout";
@@ -138,6 +139,91 @@ export async function pasteClipboard() {
     sink.paste(manual);
     toast(t("貼り付けました", "Pasted"));
   }
+}
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function tileSvg(nodes: readonly { tag: "rect" | "circle" | "path"; attrs: Record<string, string> }[]): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", "20");
+  svg.setAttribute("height", "20");
+  svg.setAttribute("aria-hidden", "true");
+  for (const spec of nodes) {
+    const el = document.createElementNS(SVG_NS, spec.tag);
+    for (const [k, v] of Object.entries(spec.attrs)) el.setAttribute(k, v);
+    svg.append(el);
+  }
+  return svg;
+}
+
+function closeAttachPopover() {
+  const popover = $("#attach-popover");
+  if (popover.matches(":popover-open")) popover.hidePopover();
+}
+
+export function renderAttachSheet() {
+  const grid = $("#attach-sheet-grid");
+  const tiles: { label: string; tone: string; icon: SVGSVGElement; run: () => void }[] = [
+    {
+      label: t("写真・画像", "Photos"),
+      tone: "photos",
+      icon: tileSvg([
+        { tag: "rect", attrs: { x: "3.5", y: "4.5", width: "17", height: "15", rx: "3", fill: "none", stroke: "currentColor", "stroke-width": "1.8" } },
+        { tag: "circle", attrs: { cx: "8.5", cy: "9.5", r: "1.4", fill: "currentColor" } },
+        { tag: "path", attrs: { d: "m20.5 15.5-4.3-4.3a1.5 1.5 0 0 0-2.1 0L7.5 17.8", fill: "none", stroke: "currentColor", "stroke-width": "1.8", "stroke-linecap": "round", "stroke-linejoin": "round" } },
+      ]),
+      run: () => pickFiles(PHOTO_PICKER_OPTIONS),
+    },
+  ];
+  if (isTouchScreen()) {
+    tiles.push({
+      label: t("写真を撮る", "Camera"),
+      tone: "camera",
+      icon: tileSvg([
+        { tag: "path", attrs: { d: "M4.5 8.5A2.5 2.5 0 0 1 7 6h1.6l1.3-1.8a1 1 0 0 1 .8-.4h2.6a1 1 0 0 1 .8.4L15.4 6H17a2.5 2.5 0 0 1 2.5 2.5v8.5A2.5 2.5 0 0 1 17 19.5H7A2.5 2.5 0 0 1 4.5 17V8.5Z", fill: "none", stroke: "currentColor", "stroke-width": "1.8", "stroke-linejoin": "round" } },
+        { tag: "circle", attrs: { cx: "12", cy: "12.5", r: "3.2", fill: "none", stroke: "currentColor", "stroke-width": "1.8" } },
+      ]),
+      run: () => pickFiles(CAMERA_PICKER_OPTIONS),
+    });
+  }
+  tiles.push({
+    label: t("ファイル", "Files"),
+    tone: "files",
+    icon: tileSvg([
+      { tag: "path", attrs: { d: "M3.5 7.5A2.5 2.5 0 0 1 6 5h3.8l1.8 2H18a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 18 19H6a2.5 2.5 0 0 1-2.5-2.5v-9Z", fill: "none", stroke: "currentColor", "stroke-width": "1.8", "stroke-linejoin": "round" } },
+    ]),
+    run: () => pickFiles(FILE_PICKER_OPTIONS),
+  });
+
+  grid.dataset.cols = String(tiles.length);
+  grid.replaceChildren(
+    ...tiles.map((tile) =>
+      h(
+        "button",
+        {
+          type: "button",
+          className: `attach-tile attach-tile-${tile.tone}`,
+          onpointerdown: (e: Event) => e.preventDefault(),
+          onclick: () => {
+            closeAttachPopover();
+            tile.run();
+          },
+        },
+        h("span", { className: "attach-tile-icon" }, tile.icon),
+        h("span", { className: "attach-tile-label" }, tile.label),
+      ),
+    ),
+  );
+}
+
+export function setUpAttachSheet() {
+  const pasteBtn = $("#attach-paste-btn");
+  pasteBtn.addEventListener("pointerdown", (e) => e.preventDefault());
+  pasteBtn.addEventListener("click", () => {
+    closeAttachPopover();
+    void pasteClipboard();
+  });
 }
 
 export function openAttachMenu(anchor: HTMLElement) {

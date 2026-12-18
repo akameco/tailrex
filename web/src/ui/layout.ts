@@ -1,4 +1,5 @@
 import { MobileNavStack, type NavView } from "../core/nav-stack";
+import { computeListSwipeFrame, PANE_TRANSITION_EASING, settleDurationMs } from "../core/pane-transition";
 import { $ } from "../dom";
 
 const narrowScreen = matchMedia("(max-width: 900px)");
@@ -8,9 +9,14 @@ const isEmbedded = window.top !== window;
 const viewportListeners = new Set<() => void>();
 const sidebarOpenListeners = new Set<() => void>();
 
+let sidebarSwipeSeq = 0;
+let sidebarSettleAnims: Animation[] = [];
+let settleTargetOpen: boolean | null = null;
+
 export const isTouchScreen = () => touchScreen.matches;
 export const isMobileSidebarOpen = () => narrowScreen.matches && $("#app").classList.contains("sidebar-open");
 export const isSidebarVisible = () => !narrowScreen.matches || $("#app").classList.contains("sidebar-open");
+export const canSwipeToMobileList = () => narrowScreen.matches && !$("#app").classList.contains("sidebar-open");
 
 export function onSidebarOpen(listener: () => void): () => void {
   sidebarOpenListeners.add(listener);
@@ -22,7 +28,24 @@ export function onViewportChange(listener: () => void): () => void {
   return () => viewportListeners.delete(listener);
 }
 
+function clearSidebarSwipeStyles() {
+  $("#app").classList.remove("is-swiping-sidebar");
+  $("#main").style.transform = "";
+  $("#sidebar").style.transform = "";
+  $("#scrim").style.opacity = "";
+}
+
+function cancelSidebarSettle() {
+  settleTargetOpen = null;
+  const anims = sidebarSettleAnims.splice(0);
+  for (const anim of anims) anim.cancel();
+  clearSidebarSwipeStyles();
+}
+
 function applySidebarState(open: boolean) {
+  if (sidebarSettleAnims.length > 0 && settleTargetOpen !== open) {
+    cancelSidebarSettle();
+  }
   $("#app").classList.toggle("sidebar-open", open);
   if (narrowScreen.matches) {
     $("#sidebar").inert = !open;
@@ -34,6 +57,89 @@ function applySidebarState(open: boolean) {
   if (open) {
     for (const listener of sidebarOpenListeners) listener();
   }
+}
+
+export function prepareSidebarForSwipe() {
+  sidebarSwipeSeq++;
+  cancelSidebarSettle();
+  for (const listener of sidebarOpenListeners) listener();
+}
+
+export function setSidebarSwipeProgress(progress: number | null) {
+  sidebarSwipeSeq++;
+  cancelSidebarSettle();
+  if (progress === null) {
+    clearSidebarSwipeStyles();
+    return;
+  }
+  const frame = computeListSwipeFrame(progress);
+  $("#app").classList.add("is-swiping-sidebar");
+  $("#main").style.transform = `translate3d(${frame.mainTranslatePct}%, 0, 0)`;
+  $("#sidebar").style.transform = `translate3d(${frame.sidebarTranslatePct}%, 0, 0)`;
+  $("#scrim").style.opacity = String(frame.scrimOpacity);
+}
+
+export function finishSidebarSwipe(commit: boolean, fromProgress: number) {
+  const seq = ++sidebarSwipeSeq;
+  cancelSidebarSettle();
+
+  const from = computeListSwipeFrame(fromProgress);
+  const to = computeListSwipeFrame(commit ? 1 : 0);
+
+  if (commit) {
+    $("#ime").blur();
+    toggleSidebar(true);
+    $("#app").classList.add("sidebar-open");
+    if (narrowScreen.matches) {
+      $("#sidebar").inert = false;
+      $("#main").inert = true;
+    }
+  }
+
+  const appEl = $("#app");
+  const mainEl = $("#main");
+  const sidebarEl = $("#sidebar");
+  const scrimEl = $("#scrim");
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reducedMotion || typeof mainEl.animate !== "function") {
+    clearSidebarSwipeStyles();
+    return;
+  }
+
+  settleTargetOpen = commit;
+  appEl.classList.add("is-swiping-sidebar");
+  mainEl.style.transform = "";
+  sidebarEl.style.transform = "";
+  scrimEl.style.opacity = "";
+
+  const duration = settleDurationMs(commit ? 1 - from.progress : from.progress);
+  const timing: KeyframeAnimationOptions = { duration, easing: PANE_TRANSITION_EASING, fill: "both" };
+  const anims = [
+    mainEl.animate(
+      [
+        { transform: `translate3d(${from.mainTranslatePct}%, 0, 0)` },
+        { transform: `translate3d(${to.mainTranslatePct}%, 0, 0)` },
+      ],
+      timing,
+    ),
+    sidebarEl.animate(
+      [
+        { transform: `translate3d(${from.sidebarTranslatePct}%, 0, 0)` },
+        { transform: `translate3d(${to.sidebarTranslatePct}%, 0, 0)` },
+      ],
+      timing,
+    ),
+    scrimEl.animate([{ opacity: from.scrimOpacity }, { opacity: to.scrimOpacity }], timing),
+  ];
+  sidebarSettleAnims = anims;
+  void Promise.all(anims.map((a) => a.finished.catch(() => {}))).then(() => {
+    if (sidebarSettleAnims === anims) {
+      sidebarSettleAnims = [];
+      settleTargetOpen = null;
+    }
+    for (const a of anims) a.cancel();
+    if (seq === sidebarSwipeSeq) clearSidebarSwipeStyles();
+  });
 }
 
 const navStack = new MobileNavStack(

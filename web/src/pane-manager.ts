@@ -7,6 +7,7 @@ import {
   PANE_TRANSITION_EASING,
   PANE_TRANSITION_MS,
   adjacentBlockId,
+  decideListSwipe,
   decideSwipe,
   paneKey,
   pickWarmTargets,
@@ -58,6 +59,10 @@ export type PaneManagerOptions = {
   onEmpty?: (container: HTMLElement) => void;
   onSwipeCommit?: (target: PaneTarget) => void;
   onSwipeProgress?: (state: SwipeProgress | null) => void;
+  canSwipeToList?: () => boolean;
+  onListSwipeStart?: () => void;
+  onListSwipeProgress?: (progress: number | null) => void;
+  onListSwipeEnd?: (commit: boolean, progress: number) => void;
   isImeFocused?: () => boolean;
   prefersReducedMotion?: () => boolean;
   maxCached?: number;
@@ -82,6 +87,8 @@ type SwipeState = {
   next: PaneEntry | null;
   width: number;
   lastDx: number;
+  canList: boolean;
+  listActive: boolean;
 };
 
 const DEFAULT_FAST_WAIT_MS = 120;
@@ -195,13 +202,14 @@ export class PaneManager {
     if (seq === this.#switchSeq) this.#scheduleWarmSiblings(target);
   }
 
-  beginSwipe(): boolean {
+  beginSwipe(initialDx = 0): boolean {
     if (!this.#activeEntry) return false;
     const current = this.#activeEntry.target;
     const sessions = this.options.getSessions();
     const prevId = adjacentBlockId(current, sessions, -1);
     const nextId = adjacentBlockId(current, sessions, 1);
-    if (!prevId && !nextId) return false;
+    const canList = !prevId && Boolean(this.options.canSwipeToList?.());
+    if (!prevId && !nextId && !(canList && initialDx > 0)) return false;
 
     this.#clearWarmTimers();
     this.#cancelActiveTransition();
@@ -215,7 +223,7 @@ export class PaneManager {
     this.#evictOverflow(this.#protectedKeysFor(current));
 
     const width = Math.max(1, this.options.getContainer().clientWidth);
-    this.#swipe = { active: this.#activeEntry, prev, next, width, lastDx: 0 };
+    this.#swipe = { active: this.#activeEntry, prev, next, width, lastDx: 0, canList, listActive: false };
     return true;
   }
 
@@ -224,6 +232,22 @@ export class PaneManager {
     if (!s) return;
     s.lastDx = dx;
     const w = s.width;
+    if (dx > 0 && !s.prev && s.canList) {
+      if (!s.listActive) {
+        s.listActive = true;
+        if (s.next) this.#hideSlot(s.next.slot, s.next.dim);
+        this.#showSlot(s.active.slot, s.active.dim);
+        this.options.onSwipeProgress?.(null);
+        this.options.onListSwipeStart?.();
+      }
+      const p = Math.min(1, Math.max(0, dx / w));
+      this.options.onListSwipeProgress?.(p);
+      return;
+    }
+    if (dx <= 0 && s.listActive) {
+      s.listActive = false;
+      this.options.onListSwipeProgress?.(null);
+    }
     if (dx < 0) {
       if (s.prev) this.#hideSlot(s.prev.slot, s.prev.dim);
       if (s.next) {
@@ -260,6 +284,12 @@ export class PaneManager {
     const s = this.#swipe;
     if (!s) return;
     this.#swipe = null;
+    if (s.listActive) {
+      const p = Math.min(1, Math.max(0, dx / s.width));
+      const commit = decideListSwipe(dx, velocityPxPerMs, s.width) === "list";
+      this.options.onListSwipeEnd?.(commit, p);
+      return;
+    }
     this.options.onSwipeProgress?.(null);
     const decision = decideSwipe(dx, velocityPxPerMs, s.width, Boolean(s.prev), Boolean(s.next));
 
@@ -434,6 +464,7 @@ export class PaneManager {
     const s = this.#swipe;
     if (!s) return;
     this.#swipe = null;
+    if (s.listActive) this.options.onListSwipeProgress?.(null);
     this.options.onSwipeProgress?.(null);
     if (s.prev) this.#hideSlot(s.prev.slot, s.prev.dim);
     if (s.next) this.#hideSlot(s.next.slot, s.next.dim);

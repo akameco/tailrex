@@ -1,4 +1,5 @@
 import { DATA_URL, app, render, rex, store, vtModule, type PaneTarget } from "./app";
+import { pickBlockId } from "./core/dock";
 import { computeTransitionDirection, type TransitionDirection } from "./core/pane-transition";
 import { $ } from "./dom";
 import { t } from "./i18n";
@@ -8,15 +9,31 @@ import { orderedBlocks, windowBlocks, type SessionView, type WindowView } from "
 import { TerminalView } from "./terminal-view";
 import { getPreferredTheme, rememberLiveTheme, whenThemeLoaded } from "./theme";
 import { stopScrollMomentum } from "./ui/gestures";
-import { closeSidebarOnMobile, isMobileSidebarOpen } from "./ui/layout";
+import {
+  canSwipeToMobileList,
+  closeSidebarOnMobile,
+  finishSidebarSwipe,
+  isMobileSidebarOpen,
+  prepareSidebarForSwipe,
+  setSidebarSwipeProgress,
+} from "./ui/layout";
 import { clearSelection, copyFromApp } from "./ui/selection";
 import { flashPaneMinimap, hidePaneMinimap, updatePaneMinimapSwipe } from "./ui/pane-minimap";
-import { renderStatus, setPanePillSwipeProgress, setScrollBottomVisible } from "./ui/topbar";
+import { closeDockPopovers, renderStatus, setPanePillSwipeProgress, setScrollBottomVisible } from "./ui/topbar";
 
 const isPaneTarget = (value: unknown): value is PaneTarget =>
   typeof value === "object" && value !== null && typeof (value as PaneTarget).sessionId === "string";
 
+const isStringRecord = (value: unknown): value is Record<string, string> =>
+  typeof value === "object" &&
+  value !== null &&
+  !Array.isArray(value) &&
+  Object.values(value).every((v) => typeof v === "string");
+
 export const collapsed = new Set<string>(readJson("collapsed", (v): v is string[] => Array.isArray(v)) ?? []);
+const lastBlockByWindow = new Map<string, string>(Object.entries(readJson("lastBlockByWindow", isStringRecord) ?? {}));
+
+export const lastBlockForWindow = (windowId: string): string | undefined => lastBlockByWindow.get(windowId);
 
 export const isSessionExpanded = (sessionId: string) => !collapsed.has(sessionId);
 
@@ -27,6 +44,7 @@ export function expandSession(sessionId: string) {
 export function saveNavigation() {
   if (app.current) writeJson("current", app.current);
   writeJson("collapsed", [...collapsed]);
+  writeJson("lastBlockByWindow", Object.fromEntries(lastBlockByWindow));
 }
 
 export function toggleExpanded(sessionId: string) {
@@ -48,7 +66,14 @@ const pickWindow = (view: SessionView, windowId?: string) =>
 
 function pickBlock(window: WindowView, blockId?: string) {
   const blocks = orderedBlocks(window);
-  return blocks.find((b) => b.block_id === blockId) ?? blocks.find((b) => b.block_id === window.focused_block_id) ?? blocks[0];
+  const chosenId = pickBlockId({
+    blockIds: blocks.map((b) => b.block_id),
+    explicitBlockId: blockId,
+    currentBlockId: app.current?.windowId === window.window_id ? app.current.blockId : undefined,
+    rememberedBlockId: lastBlockByWindow.get(window.window_id),
+    focusedBlockId: window.focused_block_id,
+  });
+  return blocks.find((b) => b.block_id === chosenId) ?? blocks[0];
 }
 
 let resolvedVtModule: WebAssembly.Module | null = null;
@@ -109,6 +134,13 @@ export const paneManager = new PaneManager({
     const window = current ? store.session(current.sessionId)?.view?.windows.find((w) => w.window_id === current.windowId) : undefined;
     updatePaneMinimapSwipe(window, state);
   },
+  canSwipeToList: canSwipeToMobileList,
+  onListSwipeStart: () => {
+    closeDockPopovers();
+    prepareSidebarForSwipe();
+  },
+  onListSwipeProgress: setSidebarSwipeProgress,
+  onListSwipeEnd: finishSidebarSwipe,
   isImeFocused: () => document.activeElement === $("#ime"),
   prefersReducedMotion: () => matchMedia("(prefers-reduced-motion: reduce)").matches,
 });
@@ -134,6 +166,7 @@ export function select(
   const wasSidebarOpen = isMobileSidebarOpen();
   const changed = prev?.blockId !== block.block_id || prev?.sessionId !== sessionId;
   app.current = { sessionId, windowId: window.window_id, blockId: block.block_id };
+  lastBlockByWindow.set(window.window_id, block.block_id);
   saveNavigation();
   if (changed) {
     if (orderedBlocks(window).length < 2) hidePaneMinimap();
@@ -166,12 +199,22 @@ async function showTerminal(target: PaneTarget | null, options: { animate: boole
 export function reconcile() {
   if (!store.sessions.some((s) => s.view === null)) {
     const alive = new Set<string>();
+    const aliveWindows = new Set<string>();
     for (const session of store.sessions) {
       for (const window of session.view?.windows ?? []) {
+        aliveWindows.add(window.window_id);
         for (const block of windowBlocks(window)) alive.add(block.block_id);
       }
     }
     paneManager.prune(alive);
+    let prunedLastBlock = false;
+    for (const [windowId, blockId] of lastBlockByWindow) {
+      if (!aliveWindows.has(windowId) || !alive.has(blockId)) {
+        lastBlockByWindow.delete(windowId);
+        prunedLastBlock = true;
+      }
+    }
+    if (prunedLastBlock) writeJson("lastBlockByWindow", Object.fromEntries(lastBlockByWindow));
   }
   const { current } = app;
   if (!current) {
