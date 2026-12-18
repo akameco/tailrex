@@ -52,7 +52,7 @@
         </section>
         <nav id="bottom-dock" aria-label="ペインとタブ" data-en-label="Panes and tabs" hidden>
           <button id="tab-trigger" type="button" class="dock-tab-trigger glass-surface" popovertarget="tab-popover" aria-haspopup="true" aria-expanded="false" aria-controls="tab-popover" aria-label="タブを切り替え" title="タブを切り替え" data-en-label="Switch tabs">
-            <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><rect x="4" y="7" width="12" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M8 7V5.5A2.5 2.5 0 0 1 10.5 3h7A2.5 2.5 0 0 1 20 5.5v7A2.5 2.5 0 0 1 17.5 15H16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+            <span id="tab-trigger-stack" class="tab-trigger-stack" aria-hidden="true"></span>
             <span id="tab-trigger-count" class="tab-trigger-count">1</span>
             <span id="tab-trigger-dot" class="tab-trigger-dot dot" aria-hidden="true" hidden></span>
           </button>
@@ -61,19 +61,20 @@
               <span id="pane-pill-indicator" class="pill-indicator" aria-hidden="true"></span>
               <div id="pane-pill-buttons" class="pill-buttons"></div>
             </div>
-            <button id="pane-add-btn" class="glass-btn dock-add-btn" aria-label="ペインを分割" title="ペインを分割" data-en-label="Split pane">＋</button>
+            <button id="pane-add-btn" class="glass-btn dock-add-btn" aria-label="ペインを分割" title="ペインを分割" data-en-label="Split pane"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg></button>
           </div>
           <div id="dock-actions" class="dock-actions dock-pill glass-surface">
             <button id="dock-preview" type="button" class="dock-action-btn dock-preview-btn" hidden aria-label="開発サーバーを開く" title="開発サーバーを開く" data-en-label="Open dev server">
+              <span class="dock-preview-dot" aria-hidden="true"></span>
               <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M14 4h6v6M10 14 20 4M19 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
               <span id="dock-preview-label" class="dock-preview-label"></span>
               <span id="dock-preview-count" class="dock-preview-count" aria-hidden="true" hidden></span>
             </button>
-            <button id="dock-attach" type="button" class="dock-action-btn" aria-label="貼付・送る" title="貼付・送る" data-en-label="Attach or paste">
-              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M20.5 11.5 12 20a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4L15 7.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <button id="dock-attach" type="button" class="dock-action-btn" popovertarget="attach-popover" aria-haspopup="true" aria-expanded="false" aria-controls="attach-popover" aria-label="貼付・送る" title="貼付・送る" data-en-label="Attach or paste">
+              <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="1.85"/><circle cx="8.5" cy="9.5" r="1.4" fill="currentColor"/><path d="m20.5 15.5-4.3-4.3a1.5 1.5 0 0 0-2.1 0L7.5 17.8" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
-            <button id="dock-snippets" type="button" class="dock-action-btn" aria-label="よく使う入力" title="よく使う入力" data-en-label="Snippets">
-              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M9 6h11.5M9 12h11.5M9 18h11.5M4 6h.01M4 12h.01M4 18h.01" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <button id="dock-snippets" type="button" class="dock-action-btn" popovertarget="snippets-popover" aria-haspopup="true" aria-expanded="false" aria-controls="snippets-popover" aria-label="よく使う入力" title="よく使う入力" data-en-label="Snippets">
+              <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M13.5 2.5 5.5 13h6l-1 8.5 8-10.5h-6l1-8.5Z" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
           </div>
         </nav>
@@ -92,12 +93,39 @@
     </div>
     <div id="menu" role="menu" popover></div>
     <div id="tab-popover" popover aria-label="タブを切り替え" data-en-label="Switch tabs">
-      <div class="tab-popover-row">
-        <div id="tab-pill-wrap" class="dock-pill glass-surface">
-          <span id="tab-pill-indicator" class="pill-indicator" aria-hidden="true"></span>
-          <div id="tab-pill-buttons" class="pill-buttons"></div>
+      <div class="dock-sheet tab-sheet glass-surface">
+        <div class="dock-sheet-top">
+          <button id="tab-add-btn" type="button" class="dock-sheet-foot-btn" aria-label="新しいタブ" title="新しいタブ" data-en-label="New tab">
+            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            <span data-en="New tab">新しいタブ</span>
+          </button>
         </div>
-        <button id="tab-add-btn" class="glass-btn dock-add-btn" aria-label="新しいタブ" title="新しいタブ" data-en-label="New tab">＋</button>
+        <div id="tab-pill-buttons" class="tab-sheet-list" role="listbox"></div>
+      </div>
+    </div>
+    <div id="attach-popover" popover aria-label="貼付・送る" data-en-label="Attach or paste">
+      <div class="dock-sheet attach-sheet glass-surface">
+        <div id="attach-sheet-grid" class="attach-grid"></div>
+        <div class="dock-sheet-foot">
+          <button id="attach-paste-btn" type="button" class="dock-sheet-foot-btn attach-paste-btn">
+            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="8" y="3" width="8" height="4" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 5H6.5A2 2 0 0 0 4.5 7v12a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2H16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M9 12h6M9 16h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            <span data-en="Paste clipboard">クリップボードを貼り付け</span>
+          </button>
+        </div>
+      </div>
+    </div>
+    <div id="snippets-popover" popover aria-label="よく使う入力" data-en-label="Snippets">
+      <div class="dock-sheet snippets-sheet glass-surface">
+        <header class="dock-sheet-head">
+          <span class="dock-sheet-title" data-en="Shortcuts">ショートカット</span>
+          <div class="dock-sheet-head-actions">
+            <button id="snippets-edit-btn" type="button" class="dock-sheet-chip-btn" aria-pressed="false" data-en="Edit">編集</button>
+            <button id="snippets-add-btn" type="button" class="dock-sheet-icon-btn" aria-label="追加" title="追加" data-en-label="Add">
+              <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            </button>
+          </div>
+        </header>
+        <div id="snippets-list" class="snippets-list"></div>
       </div>
     </div>
     <dialog id="fileview" closedby="closerequest" aria-label="ファイル" data-en-label="File">

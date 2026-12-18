@@ -5,6 +5,7 @@ export const PANE_TRANSITION_MS = 300;
 export const PANE_TRANSITION_EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
 export const PANE_PARALLAX_RATIO = 0.28;
 export const PANE_DIM_OPACITY = 0.28;
+export const SIDEBAR_PARALLAX_PCT = 30;
 export const MAX_CACHED_PANES = 6;
 export const SWIPE_COMMIT_RATIO = 0.25;
 export const SWIPE_COMMIT_VELOCITY = 0.35;
@@ -13,6 +14,7 @@ export const SWIPE_AXIS_LOCK_RATIO = 1.4;
 
 export type TransitionDirection = "forward" | "backward" | "none";
 export type SwipeDecision = "prev" | "next" | "cancel";
+export type ListSwipeDecision = "list" | "cancel";
 
 export const paneKey = (sessionId: string, blockId: string): string => `${sessionId}:${blockId}`;
 
@@ -139,4 +141,27 @@ export function decideSwipe(
 export function settleDurationMs(remainingRatio: number): number {
   const clamped = Math.max(0, Math.min(1, remainingRatio));
   return Math.round(Math.max(140, Math.min(PANE_TRANSITION_MS, PANE_TRANSITION_MS * (0.45 + 0.55 * clamped))));
+}
+
+export function decideListSwipe(offsetPx: number, velocityPxPerMs: number, widthPx: number): ListSwipeDecision {
+  const threshold = Math.max(1, widthPx) * SWIPE_COMMIT_RATIO;
+  if (offsetPx > 0 && (offsetPx >= threshold || velocityPxPerMs >= SWIPE_COMMIT_VELOCITY)) {
+    return "list";
+  }
+  return "cancel";
+}
+
+export function computeListSwipeFrame(progress: number): {
+  progress: number;
+  mainTranslatePct: number;
+  sidebarTranslatePct: number;
+  scrimOpacity: number;
+} {
+  const p = Math.min(1, Math.max(0, progress));
+  return {
+    progress: p,
+    mainTranslatePct: p * 100,
+    sidebarTranslatePct: -SIDEBAR_PARALLAX_PCT * (1 - p) || 0,
+    scrimOpacity: 1 - p,
+  };
 }

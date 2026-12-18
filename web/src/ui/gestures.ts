@@ -260,7 +260,7 @@ function onPointerMove(e: PointerEvent) {
   gesture.moved = true;
   clearTimeout(gesture.longPress);
   if (gesture.isMouse) return startMouseSelection(gesture, e);
-  if (gesture.mode === "pending" && canStartPaneSwipe(gesture, e) && paneManager.beginSwipe()) {
+  if (gesture.mode === "pending" && canStartPaneSwipe(gesture, e) && paneManager.beginSwipe(e.clientX - gesture.start.x)) {
     gesture.mode = "pane-swipe";
     return swipePane(gesture, e);
   }

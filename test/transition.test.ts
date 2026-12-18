@@ -1,13 +1,16 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import {
   adjacentBlockId,
+  computeListSwipeFrame,
   computeTransitionDirection,
+  decideListSwipe,
   decideSwipe,
   PANE_TRANSITION_MS,
   pickWarmTargets,
   rubberBandOffset,
   selectEvictions,
   settleDurationMs,
+  SIDEBAR_PARALLAX_PCT,
 } from "../web/src/core/pane-transition";
 import { PaneManager, type PaneView } from "../web/src/pane-manager";
 import type { RexControl } from "../web/src/rex";
@@ -591,6 +594,32 @@ describe("pane-transition pure helpers", () => {
     expect(settleDurationMs(0)).toBeGreaterThanOrEqual(140);
     expect(settleDurationMs(1)).toBe(PANE_TRANSITION_MS);
   });
+
+  test("computes list swipe decisions and parallax frames", () => {
+    expect(decideListSwipe(100, 0, 320)).toBe("list");
+    expect(decideListSwipe(20, 0.5, 320)).toBe("list");
+    expect(decideListSwipe(20, 0.1, 320)).toBe("cancel");
+    expect(decideListSwipe(-100, -0.8, 320)).toBe("cancel");
+
+    expect(computeListSwipeFrame(-0.2)).toEqual({
+      progress: 0,
+      mainTranslatePct: 0,
+      sidebarTranslatePct: -SIDEBAR_PARALLAX_PCT,
+      scrimOpacity: 1,
+    });
+    expect(computeListSwipeFrame(0.5)).toEqual({
+      progress: 0.5,
+      mainTranslatePct: 50,
+      sidebarTranslatePct: -SIDEBAR_PARALLAX_PCT * 0.5,
+      scrimOpacity: 0.5,
+    });
+    expect(computeListSwipeFrame(1.4)).toEqual({
+      progress: 1,
+      mainTranslatePct: 100,
+      sidebarTranslatePct: 0,
+      scrimOpacity: 0,
+    });
+  });
 });
 
 describe("PaneManager pool and swipe lifecycle", () => {
@@ -789,5 +818,93 @@ describe("PaneManager pool and swipe lifecycle", () => {
 
     manager.disposeAll();
     expect(manager.cachedCount).toBe(0);
+  });
+
+  test("swipes from leftmost pane to list when enabled and preserves rubber-band when disabled", async () => {
+    const container = installStubDom();
+    const sessions = makeSessions();
+    let canList = true;
+    let starts = 0;
+    const progressEvents: Array<number | null> = [];
+    const ends: Array<{ commit: boolean; progress: number }> = [];
+    const commits: string[] = [];
+
+    const makeView = (target: { sessionId: string; blockId: string }): PaneView => ({
+      sessionId: target.sessionId,
+      blockId: target.blockId,
+      mounted: true,
+      focused: false,
+      setActive() {},
+      prepareForShow() {},
+      async waitForFirstFrame() {
+        return true;
+      },
+      setFontSize() {},
+      setReflow() {},
+      setFit() {},
+      pauseFit() {
+        return false;
+      },
+      resumeFit() {
+        return false;
+      },
+      poke() {},
+      onVisibility() {},
+      dispose() {},
+    });
+
+    const manager = new PaneManager({
+      getContainer: () => container as unknown as HTMLElement,
+      getSessions: () => sessions,
+      createView: (target) => makeView(target),
+      onActiveChange: () => {},
+      onSwipeCommit: (t) => commits.push(t.blockId),
+      canSwipeToList: () => canList,
+      onListSwipeStart: () => starts++,
+      onListSwipeProgress: (p) => progressEvents.push(p),
+      onListSwipeEnd: (commit, progress) => ends.push({ commit, progress }),
+      prefersReducedMotion: () => true,
+      warmDelayMs: 1000,
+    });
+
+    // Single-pane tab (s1/w2/b4): left swipe is ignored, right swipe opens list
+    await manager.show({ sessionId: "s1", windowId: "w2", blockId: "b4" }, { animate: false, direction: "none" });
+    expect(manager.beginSwipe(-12)).toBe(false);
+    expect(manager.beginSwipe(12)).toBe(true);
+    manager.updateSwipe(160);
+    expect(starts).toBe(1);
+    expect(progressEvents).toEqual([0.5]);
+    manager.endSwipe(160, 0);
+    expect(ends).toEqual([{ commit: true, progress: 0.5 }]);
+
+    // Multi-pane leftmost pane (s1/w1/b0): dragging right then back left cancels list and swipes to b1
+    await manager.show({ sessionId: "s1", windowId: "w1", blockId: "b0" }, { animate: false, direction: "none" });
+    expect(manager.beginSwipe(10)).toBe(true);
+    manager.updateSwipe(64);
+    expect(starts).toBe(2);
+    expect(progressEvents.at(-1)).toBe(0.2);
+    manager.updateSwipe(-160);
+    expect(progressEvents.at(-1)).toBeNull();
+    manager.endSwipe(-160, -0.5);
+    expect(commits).toEqual(["b1"]);
+    expect(ends).toHaveLength(1);
+
+    // Middle pane (b1) never triggers list swipe
+    expect(manager.beginSwipe(10)).toBe(true);
+    manager.updateSwipe(120);
+    manager.endSwipe(120, 0.5);
+    expect(starts).toBe(2);
+    expect(commits).toEqual(["b1", "b0"]);
+
+    // When canSwipeToList is false (e.g. desktop), leftmost pane falls back to rubber-band
+    canList = false;
+    await manager.show({ sessionId: "s1", windowId: "w1", blockId: "b0" }, { animate: false, direction: "none" });
+    expect(manager.beginSwipe(10)).toBe(true);
+    manager.updateSwipe(120);
+    manager.endSwipe(120, 0);
+    expect(starts).toBe(2);
+    expect(ends).toHaveLength(1);
+
+    manager.disposeAll();
   });
 });
