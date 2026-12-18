@@ -1,7 +1,7 @@
 import { drawBoxGlyph } from "./box-glyphs";
+import { DEFAULT_FONT, fontFamilyFor } from "./core/fonts";
 import { ATTR, CellWord, SELECTED, TEXT_POOL, WIDE, cellBase, cellText, colorOf, underlineOf, widthOf, type Frame, type Selection } from "./vt";
 
-const FONT_FAMILY = '"JetBrains Mono", "SF Mono", ui-monospace, Menlo, "Roboto Mono", "Noto Sans Mono", "Noto Sans Mono CJK JP", "Hiragino Sans", monospace';
 const FONT_SIZE_LIMITS = { min: 7, max: 32 } as const;
 const MIN_GRID = { cols: 10, rows: 4 } as const;
 const LINE_HEIGHT = 1.15;
@@ -63,10 +63,17 @@ export class Renderer {
   constructor(
     private readonly canvas: HTMLCanvasElement,
     fontSize: number,
+    private fontFamily = fontFamilyFor(DEFAULT_FONT),
   ) {
     this.#ctx = canvas.getContext("2d", { alpha: false })!;
     this.fontSize = fontSize;
     this.#measure();
+  }
+
+  setFontFamily(family: string) {
+    this.fontFamily = family;
+    this.#measure();
+    this.invalidate();
   }
 
   setFontSize(px: number) {
@@ -80,7 +87,7 @@ export class Renderer {
   }
 
   #font(attrs = 0) {
-    return `${attrs & ATTR.italic ? "italic " : ""}${attrs & ATTR.bold ? "bold " : ""}${this.fontSize}px ${FONT_FAMILY}`;
+    return `${attrs & ATTR.italic ? "italic " : ""}${attrs & ATTR.bold ? "bold " : ""}${this.fontSize}px ${this.fontFamily}`;
   }
 
   #measure() {

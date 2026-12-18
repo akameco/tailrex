@@ -1,10 +1,14 @@
+import { FONT_DIR } from "../src/core/fonts";
 import { FILE_NAME_HEADER, SHARE_CACHE, SHARE_LANDING, SHARED_TEXT, sharedFilePath } from "../src/core/share";
+import { REFRESH_SHELL, SHELL_UPDATED, VERSION_FILE, versionIn } from "../src/core/shell-version";
 
 declare const self: ServiceWorkerGlobalScope;
 
-const SHELL_CACHE = "rex-web-v6";
-const SHELL = ["./", "./index.html", "./app.js", "./style.css", "./rexvt.wasm", "./manifest.webmanifest", "./icon.svg", "./icon-192.png", "./icon-badge-96.png"];
+const SHELL_CACHE = "rex-web-v7";
+const INDEX = "./index.html";
+const SHELL = ["./", INDEX, "./app.js", "./style.css", "./rexvt.wasm", "./manifest.webmanifest", "./icon.svg", "./icon-192.png", "./icon-badge-96.png"];
 const KEPT_CACHES = new Set([SHELL_CACHE, SHARE_CACHE]);
+const REFRESH_AT_MOST_EVERY_MS = 30_000;
 const TEST_NOTIFICATION_TAG = "rex-web-test";
 const ANSWER_FAILED_TAG = "rex-web-answer";
 const ICON = "./icon-192.png";
@@ -14,13 +18,65 @@ const SEE_OTHER = 303;
 const inScope = (path: string) => new URL(path, self.registration.scope);
 const japanese = () => self.navigator.language.toLowerCase().startsWith("ja");
 
+async function latestVersion() {
+  const response = await fetch(inScope(VERSION_FILE), { cache: "no-store" }).catch(() => null);
+  const version = await versionIn(response?.clone());
+  return response && version ? { version, response } : null;
+}
+
+async function downloaded(path: string) {
+  const response = await fetch(inScope(path), { cache: "no-cache" });
+  if (!response.ok) throw new Error(`${path}: ${response.status}`);
+  return new Response(await response.blob(), { headers: response.headers });
+}
+
+async function storeShell(versionFile: Response | null) {
+  const files = await Promise.all(SHELL.map(downloaded));
+  const cache = await caches.open(SHELL_CACHE);
+  const kept = new Set([...SHELL, VERSION_FILE].map((path) => inScope(path).href));
+  await Promise.all(SHELL.map((path, index) => cache.put(inScope(path), files[index]!)));
+  if (versionFile) await cache.put(inScope(VERSION_FILE), versionFile);
+  const fonts = inScope(`./${FONT_DIR}/`).href;
+  const leftovers = (await cache.keys()).filter((request) => !kept.has(request.url) && !request.url.startsWith(fonts));
+  await Promise.all(leftovers.map((request) => cache.delete(request)));
+}
+
+let refreshing: Promise<void> | null = null;
+let refreshedAt = 0;
+
+async function refreshIfChanged() {
+  const latest = await latestVersion();
+  if (!latest) return;
+  refreshedAt = Date.now();
+  const cache = await caches.open(SHELL_CACHE);
+  if ((await versionIn(await cache.match(inScope(VERSION_FILE)))) === latest.version) return;
+  await storeShell(latest.response);
+  for (const client of await self.clients.matchAll({ type: "window" })) client.postMessage({ type: SHELL_UPDATED });
+}
+
+function refreshShell() {
+  if (refreshing) return refreshing;
+  if (Date.now() - refreshedAt < REFRESH_AT_MOST_EVERY_MS) return Promise.resolve();
+  refreshing = refreshIfChanged()
+    .catch(() => {})
+    .finally(() => {
+      refreshing = null;
+    });
+  return refreshing;
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
-      await (await caches.open(SHELL_CACHE)).addAll(SHELL);
+      const latest = await latestVersion();
+      await storeShell(latest?.response ?? null);
       await self.skipWaiting();
     })(),
   );
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data?.type === REFRESH_SHELL) event.waitUntil(refreshShell());
 });
 
 self.addEventListener("activate", (event) => {
@@ -82,9 +138,19 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   if (request.method === "GET" && sameOrigin && !url.pathname.startsWith("/api/") && !url.pathname.endsWith("/version.json")) {
-    event.respondWith(networkFirst(request));
+    event.respondWith(shellFirst(event));
   }
 });
+
+async function shellFirst(event: FetchEvent) {
+  const { request } = event;
+  const opensApp = request.mode === "navigate" && new URL(request.url).pathname === inScope("./").pathname;
+  const cache = await caches.open(SHELL_CACHE);
+  const cached = await cache.match(opensApp ? inScope(INDEX) : request);
+  if (!cached) return networkFirst(request);
+  event.waitUntil(refreshShell());
+  return cached;
+}
 
 type NotificationButton = { action: string; title: string };
 

@@ -40,6 +40,10 @@ export class TermStream {
     this.#stream.poke();
   }
 
+  restart() {
+    this.#stream.restart();
+  }
+
   close() {
     this.#stream.close();
     clearTimeout(this.#attemptTimer);

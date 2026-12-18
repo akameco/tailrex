@@ -17,6 +17,7 @@ export type TerminalViewOptions = {
   module: WebAssembly.Module;
   dataUrl: string;
   fontSize: number;
+  fontFamily?: string;
   fit: boolean;
   active?: boolean;
   onStatus(status: string): void;
@@ -81,7 +82,7 @@ export class TerminalView {
     this.blockId = options.blockId;
     this.#box = options.container;
     this.#active = options.active ?? true;
-    this.#renderer = new Renderer(this.#canvas, options.fontSize);
+    this.#renderer = new Renderer(this.#canvas, options.fontSize, options.fontFamily);
     this.#zoom = new CanvasZoom(this.#canvas, this.#box, (level) => this.#onZoomLevel(level));
     this.#fit = new BlockFit(this, options.fit, () => this.#measureFit());
     this.#fit.background = !this.#active;
@@ -343,6 +344,10 @@ export class TerminalView {
     void this.open();
   }
 
+  restartStream() {
+    this.#stream?.restart();
+  }
+
   async #syncThemeToServer(vt: VtTerminal, appliedLocal: TerminalTheme) {
     await this.options.whenThemeReady?.();
     if (this.#disposed || this.#vt !== vt || this.#receivedExternalTheme) return;
@@ -511,6 +516,13 @@ export class TerminalView {
 
   setFontSize(px: number) {
     this.#renderer.setFontSize(px);
+    this.#schedule();
+    this.#fit.schedule();
+  }
+
+  setFontFamily(family: string) {
+    this.#renderer.setFontFamily(family);
+    this.#reflow?.rebuildNow();
     this.#schedule();
     this.#fit.schedule();
   }

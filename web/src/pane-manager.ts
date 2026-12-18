@@ -33,11 +33,13 @@ export type PaneView = {
   prepareForShow(): void;
   waitForFirstFrame(timeoutMs: number): Promise<boolean>;
   setFontSize(px: number): void;
+  setFontFamily?(family: string): void;
   setReflow(on: boolean): void;
   setFit(fit: boolean): void;
   pauseFit(): boolean;
   resumeFit(): boolean;
   poke(resumed: boolean): void;
+  restartStream?(): void;
   onVisibility(hidden: boolean): void;
   refreshTheme?(theme: TerminalTheme): void;
   dispose(): void;
@@ -488,6 +490,10 @@ export class PaneManager {
     for (const entry of this.#cache.values()) entry.view.setFontSize(px);
   }
 
+  setFontFamily(family: string): void {
+    for (const entry of this.#cache.values()) entry.view.setFontFamily?.(family);
+  }
+
   setReflow(on: boolean): void {
     for (const entry of this.#cache.values()) entry.view.setReflow(on);
   }
@@ -514,6 +520,10 @@ export class PaneManager {
 
   poke(resumed: boolean): void {
     for (const entry of this.#cache.values()) entry.view.poke(resumed);
+  }
+
+  restartStreams(): void {
+    for (const entry of this.#cache.values()) entry.view.restartStream?.();
   }
 
   onVisibility(hidden: boolean): void {
