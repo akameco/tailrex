@@ -1507,7 +1507,8 @@ button {
 
 #tab-popover,
 #attach-popover,
-#snippets-popover {
+#snippets-popover,
+#settings-popover {
   position: fixed;
   inset: auto;
   overflow: visible;
@@ -1530,7 +1531,8 @@ button {
   }
 }
 
-#tab-popover {
+#tab-popover,
+#settings-popover {
   translate: 0 -100%;
   transform-origin: bottom left;
 }
@@ -1561,6 +1563,15 @@ button {
 
 .tab-sheet {
   width: min(292px, calc(100vw - 20px));
+}
+
+.settings-sheet {
+  width: min(320px, calc(100vw - 20px));
+
+  .settings-list {
+    padding: 6px 14px 10px;
+    overflow-y: auto;
+  }
 }
 
 .dock-sheet-head {
@@ -2533,8 +2544,7 @@ dialog {
   }
 }
 
-#dialog,
-#settings-dialog {
+#dialog {
   margin: 18dvh auto auto;
   width: min(92vw, 420px);
   background: var(--panel);
@@ -2557,21 +2567,6 @@ dialog {
     &[open] {
       opacity: 0;
     }
-  }
-}
-
-#settings-dialog {
-  margin: 10dvh auto auto;
-}
-
-.dialog-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 10px;
-
-  h2 {
-    margin: 0;
   }
 }
 
@@ -3154,7 +3149,8 @@ dialog {
 
   #tab-popover,
   #attach-popover,
-  #snippets-popover {
+  #snippets-popover,
+  #settings-popover {
     transform: none !important;
   }
 }

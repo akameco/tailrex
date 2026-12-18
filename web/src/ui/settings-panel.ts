@@ -2,7 +2,9 @@ import { $ } from "../dom";
 import { languageSetting, setLanguageSetting, t, type LanguageSetting } from "../i18n";
 import { paneManager } from "../navigation";
 import { FONT_SIZE_RANGE, saveSettings, settings } from "../settings";
+import { onViewportChange } from "./layout";
 import { toast } from "./overlay";
+import { positionDockPopover } from "./topbar";
 
 const checkbox = (selector: string) => $<HTMLInputElement>(selector);
 
@@ -47,8 +49,25 @@ function onToggle(selector: string, apply: (checked: boolean) => void) {
   checkbox(selector).addEventListener("change", (e) => update(() => apply((e.currentTarget as HTMLInputElement).checked)));
 }
 
+function setUpSettingsPopover() {
+  const trigger = $("#open-settings");
+  const popover = $("#settings-popover");
+  const position = () => positionDockPopover(popover, trigger, "left", 320, document.documentElement);
+  popover.addEventListener("beforetoggle", (e) => {
+    if ((e as ToggleEvent).newState === "open") position();
+  });
+  popover.addEventListener("toggle", (e) => {
+    const isOpen = (e as ToggleEvent).newState === "open";
+    trigger.setAttribute("aria-expanded", String(isOpen));
+    if (isOpen) position();
+  });
+  onViewportChange(() => {
+    if (popover.matches(":popover-open")) position();
+  });
+}
+
 export function setUpSettings() {
-  $("#open-settings").addEventListener("click", () => $<HTMLDialogElement>("#settings-dialog").showModal());
+  setUpSettingsPopover();
   $("#reflow-btn").addEventListener("click", toggleReflow);
   $("#font-dec").addEventListener("click", () => setFontSize(settings.fontSize - 1));
   $("#font-inc").addEventListener("click", () => setFontSize(settings.fontSize + 1));

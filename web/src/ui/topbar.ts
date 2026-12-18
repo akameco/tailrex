@@ -63,16 +63,22 @@ function checkSvg(): SVGSVGElement {
 }
 
 export function closeDockPopovers() {
-  for (const id of ["#tab-popover", "#attach-popover", "#snippets-popover", "#menu"]) {
+  for (const id of ["#tab-popover", "#attach-popover", "#snippets-popover", "#settings-popover", "#menu"]) {
     const el = document.querySelector<HTMLElement>(id);
     if (el?.matches(":popover-open")) el.hidePopover();
   }
 }
 
-function positionDockPopover(popover: HTMLElement, anchor: HTMLElement, align: "left" | "right", preferredMaxWidth: number) {
+export function positionDockPopover(
+  popover: HTMLElement,
+  anchor: HTMLElement,
+  align: "left" | "right",
+  preferredMaxWidth: number,
+  bounds: HTMLElement = $("#main"),
+) {
   const pos = computeSheetPosition({
     anchorRect: anchor.getBoundingClientRect(),
-    boundsRect: $("#main").getBoundingClientRect(),
+    boundsRect: bounds.getBoundingClientRect(),
     align,
     preferredMaxWidth,
   });
