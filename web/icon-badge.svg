@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <mask id="cutout" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <rect width="512" height="512" fill="#fff"/>
+      <g transform="translate(256 264) scale(1.62) translate(-269 -309)">
+        <ellipse cx="262" cy="282" rx="17" ry="24" fill="#000"/>
+        <path d="M318 330 Q352 340 384 318" fill="none" stroke="#000" stroke-width="16" stroke-linecap="round"/>
+      </g>
+    </mask>
+  </defs>
+  <g mask="url(#cutout)">
+    <g transform="translate(256 264) scale(1.62) translate(-269 -309)">
+      <path fill="#fff" d="M182 420 L182 400 A23 23 0 0 1 166 358 A23 23 0 0 1 160 314 A23 23 0 0 1 168 270 A23 23 0 0 1 188 232 A23 23 0 0 1 226 210 C246 202 268 200 292 200 C360 200 398 238 398 288 C398 336 362 366 312 366 C290 366 276 372 270 390 L265 420 Z"/>
+    </g>
+  </g>
+</svg>
