@@ -1215,9 +1215,15 @@ button {
   justify-self: center;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
   max-width: 100%;
+
+  .dock-add-btn {
+    width: 24px;
+    height: 24px;
+    font-size: 12px;
+  }
 }
 
 .dock-pill {
@@ -1241,7 +1247,7 @@ button {
   left: 2px;
   top: 2px;
   width: 0;
-  height: 24px;
+  height: 20px;
   border-radius: 999px;
   background: rgb(255 255 255 / 0.13);
   border: 0;
@@ -1405,22 +1411,22 @@ button {
 }
 
 .dock-pane-btn {
-  width: 28px;
-  height: 24px;
+  width: 24px;
+  height: 20px;
   padding: 0;
   justify-content: center;
 
   .tool-badge {
-    width: 16px;
-    height: 16px;
+    width: 14px;
+    height: 14px;
   }
   .tool-svg {
-    width: 13px;
-    height: 13px;
+    width: 11px;
+    height: 11px;
   }
   .tool-status {
-    width: 6px;
-    height: 6px;
+    width: 5px;
+    height: 5px;
     right: -1px;
     bottom: -1px;
     box-shadow: 0 0 0 1px rgb(28 31 41 / 0.9);
