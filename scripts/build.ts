@@ -213,7 +213,8 @@ async function shipFonts(root: string, dist: string) {
 
 async function writeContentVersion(dist: string) {
   const hash = new Bun.CryptoHasher("sha256");
-  for (const file of VERSIONED_FILES) hash.update(await Bun.file(join(dist, file)).arrayBuffer());
+  const fonts = BUNDLED_FONTS.flatMap((font) => fontFaceFiles(font).map(({ file }) => join(FONT_DIR, file)));
+  for (const file of [...VERSIONED_FILES, ...fonts]) hash.update(await Bun.file(join(dist, file)).arrayBuffer());
   const version = hash.digest("hex").slice(0, VERSION_LENGTH);
   await Bun.write(join(dist, "version.json"), JSON.stringify({ version }));
   const index = join(dist, "index.html");

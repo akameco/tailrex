@@ -1,5 +1,5 @@
 import { reloadApp } from "./actions";
-import { REFRESH_SHELL, SHELL_UPDATED, VERSION_FILE, VERSION_META, versionIn } from "./core/shell-version";
+import { CURRENT_SHELL_CACHE, REFRESH_SHELL, SHELL_UPDATED, VERSION_FILE, VERSION_META, versionIn } from "./core/shell-version";
 import { $ } from "./dom";
 
 const CHECK_EVERY_MS = 5 * 60_000;
@@ -9,7 +9,9 @@ const serviceWorker = () => navigator.serviceWorker?.controller ?? null;
 
 async function versionOnNextLoad() {
   const versionUrl = new URL(VERSION_FILE, location.href).href;
-  const response = serviceWorker() ? await caches.match(versionUrl) : await fetch(versionUrl, { cache: "no-store" });
+  const response = serviceWorker()
+    ? await (await caches.open(CURRENT_SHELL_CACHE)).match(versionUrl)
+    : await fetch(versionUrl, { cache: "no-store" });
   return versionIn(response);
 }
 
@@ -18,7 +20,9 @@ async function checkVersion() {
   if (!version) return;
   loadedVersion ??= version;
   const bar = $("#update-bar");
-  if (version !== loadedVersion && !bar.matches(":popover-open")) bar.showPopover();
+  const shown = bar.matches(":popover-open");
+  if (version !== loadedVersion && !shown) bar.showPopover();
+  if (version === loadedVersion && shown) bar.hidePopover();
 }
 
 function lookForNewVersion() {

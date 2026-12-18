@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { stampVersion, versionIn } from "../web/src/core/shell-version";
+import { servedPolicy, shellCacheName, stampVersion, stampedVersion, versionIn } from "../web/src/core/shell-version";
 import { isDrawable } from "../web/src/last-frame";
 import { DataStream, RexControl, type SocketFactory } from "../web/src/rex";
 import { CELL_WORDS, HEADER_WORDS, type Frame } from "../web/src/vt";
@@ -83,12 +83,21 @@ test("a probe is skipped while the server was heard from recently", async () => 
   rex.close();
 });
 
-test("a connection that never gets welcomed is retried", async () => {
+test("a connection still being set up gets more time, then is retried after a pause", async () => {
   const { sockets, makeSocket } = fakeSockets();
   const rex = new RexControl("ws://rex/api/control", { name: "test", version: "0", platform: "other" }, makeSocket);
+  let stalls = 0;
+  rex.onStall(() => stalls++);
   const welcomed = rex.connect();
+  welcomed.catch(() => {});
   rex.probe({ timeoutMs: TIMEOUT_MS });
+  await wait(TIMEOUT_MS * 2);
+  expect(sockets[0]!.closed).toBe(false);
   await expect(welcomed).rejects.toThrow();
+  expect(sockets[0]!.closed).toBe(true);
+  expect(sockets).toHaveLength(1);
+  expect(stalls).toBe(0);
+  await wait(600);
   expect(sockets).toHaveLength(2);
   rex.close();
 });
@@ -121,6 +130,24 @@ test("the build stamps the version into index.html", () => {
   const html = stampVersion("<head>\n    <title>Rex</title>\n</head>", "abc123");
   expect(html).toContain('<meta name="rex-web-version" content="abc123" />\n    <title>Rex</title>');
   expect(() => stampVersion("<head></head>", "abc123")).toThrow();
+});
+
+test("the stamped version is read back from index.html", () => {
+  expect(stampedVersion(stampVersion("<head><title>Rex</title></head>", "abc123"))).toBe("abc123");
+  expect(stampedVersion("<head><title>Rex</title></head>")).toBeNull();
+});
+
+test("each version gets its own shell cache", () => {
+  expect(shellCacheName("abc")).not.toBe(shellCacheName("abd"));
+});
+
+test("a change to who may frame the app counts as a different served policy", () => {
+  const served = (headers: Record<string, string>) => servedPolicy(Response.json({ version: "abc" }, { headers }));
+  const alone = served({ "content-security-policy": "frame-ancestors 'self'", "x-frame-options": "SAMEORIGIN" });
+  const framed = served({ "content-security-policy": "frame-ancestors 'self' chrome-extension://abc" });
+  expect(alone).not.toBe(framed);
+  expect(alone).toBe(served({ "content-security-policy": "frame-ancestors 'self'", "x-frame-options": "SAMEORIGIN", etag: '"1"' }));
+  expect(servedPolicy(undefined)).toBe(servedPolicy(new Response("")));
 });
 
 test("a version is read only from a successful version.json", async () => {

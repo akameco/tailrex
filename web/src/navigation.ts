@@ -217,8 +217,8 @@ export function previewLastScreen() {
 }
 
 export function rememberScreen() {
-  const frame = app.view?.frame;
-  if (app.current && frame) void saveLastFrame(app.current.blockId, frame).catch(() => {});
+  const { view } = app;
+  if (view?.frame && view.blockId === app.current?.blockId) void saveLastFrame(view.blockId, view.frame).catch(() => {});
 }
 
 export function reconcile() {
