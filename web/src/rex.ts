@@ -21,6 +21,9 @@ const backoff = (attempt: number, base: number, max: number) => Math.min(max, ba
 type ClientInfo = { name: string; version: string; platform: string };
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void };
 
+const PROBE_METHOD = "session.list";
+const PROBE_TIMEOUT_MS = 4000;
+
 export class RexControl {
   state: ControlState = "closed";
   clientId: string | null = null;
@@ -33,6 +36,10 @@ export class RexControl {
   #reconnectAttempt = 0;
   #reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   #stopped = false;
+  #stallListeners = new Set<() => void>();
+  #heardAt = 0;
+  #probeTimer: ReturnType<typeof setTimeout> | undefined;
+  #abandon: (() => void) | null = null;
 
   constructor(
     private readonly url: string,
@@ -50,6 +57,11 @@ export class RexControl {
     return () => this.#stateListeners.delete(listener);
   }
 
+  onStall(listener: () => void) {
+    this.#stallListeners.add(listener);
+    return () => this.#stallListeners.delete(listener);
+  }
+
   #setState(state: ControlState, resumed = false) {
     this.state = state;
     for (const listener of this.#stateListeners) listener(state, resumed);
@@ -63,7 +75,22 @@ export class RexControl {
     this.#setState("connecting");
     const ws = this.makeSocket(this.url, "rex.control.v1");
     this.#ws = ws;
+    this.#heardAt = Date.now();
     let welcomed = false;
+
+    const lose = () => {
+      this.#ws = null;
+      this.#abandon = null;
+      this.#stopProbe();
+      for (const { reject } of this.#pending.values()) reject(new Error("connection closed"));
+      this.#pending.clear();
+      this.#setState("closed");
+      if (!welcomed) welcome.reject(new Error("could not connect to Rex"));
+    };
+    this.#abandon = () => {
+      lose();
+      ws.close();
+    };
 
     ws.onopen = () =>
       ws.send(
@@ -76,6 +103,8 @@ export class RexControl {
       );
 
     ws.onmessage = ({ data }) => {
+      this.#heardAt = Date.now();
+      this.#stopProbe();
       const message = parseJson(String(data));
       if (message?.type === "welcome") {
         welcomed = true;
@@ -93,11 +122,7 @@ export class RexControl {
 
     ws.onclose = () => {
       if (this.#ws !== ws) return;
-      this.#ws = null;
-      for (const { reject } of this.#pending.values()) reject(new Error("connection closed"));
-      this.#pending.clear();
-      this.#setState("closed");
-      if (!welcomed) welcome.reject(new Error("could not connect to Rex"));
+      lose();
       if (!this.#stopped) this.#scheduleReconnect();
     };
 
@@ -131,8 +156,28 @@ export class RexControl {
     this.connect().catch(() => {});
   }
 
+  #stopProbe() {
+    clearTimeout(this.#probeTimer);
+    this.#probeTimer = undefined;
+  }
+
+  probe({ quietForMs = 0, timeoutMs = PROBE_TIMEOUT_MS } = {}) {
+    const ws = this.#ws;
+    if (!ws || this.#stopped || this.#probeTimer || Date.now() - this.#heardAt < quietForMs) return;
+    if (this.state === "open") this.call(PROBE_METHOD).catch(() => {});
+    this.#probeTimer = setTimeout(() => {
+      this.#probeTimer = undefined;
+      if (this.#ws !== ws) return;
+      this.#abandon?.();
+      for (const listener of this.#stallListeners) listener();
+      this.#reconnectAttempt = 0;
+      this.connect().catch(() => {});
+    }, timeoutMs);
+  }
+
   close() {
     this.#stopped = true;
+    this.#stopProbe();
     clearTimeout(this.#reconnectTimer);
     this.#reconnectTimer = undefined;
     this.#ws?.close(1000);
@@ -342,6 +387,15 @@ export class DataStream {
     if (this.#ws || this.#ended || !this.#resumeToken) return;
     clearTimeout(this.#resumeTimer);
     this.#resumeTimer = undefined;
+    this.#resumeAttempt = 0;
+    this.#resume();
+  }
+
+  restart() {
+    if (this.#ended || !this.#resumeToken) return;
+    const ws = this.#ws;
+    this.#ws = null;
+    ws?.close();
     this.#resumeAttempt = 0;
     this.#resume();
   }

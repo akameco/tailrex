@@ -67,6 +67,6 @@ bun run release:publish -- --version 0.1.0
 
 ## Guidelines
 
-- Keep runtime dependencies at zero (`package.json` uses `@types/bun` for development only).
+- Keep runtime dependencies at zero (`package.json` uses `@types/bun` for development, and the `@fontsource/*` packages only as the source of the font files that the build copies into `dist/fonts/`).
 - Express intent through clear symbol names, types, and tests rather than adding inline comments.
 - Run `bun run check` (`bun check`, `bun check -p web/sw`, and `bun test`) before opening a pull request.

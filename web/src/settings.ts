@@ -1,3 +1,5 @@
+import { DEFAULT_FONT, isFontChoice } from "./core/fonts";
+
 const PREFIX = "rex-web.";
 
 const read = (name: string) => globalThis.localStorage?.getItem(PREFIX + name) ?? null;
@@ -8,12 +10,18 @@ function flag(name: string, fallback: boolean) {
   return value === null ? fallback : value === "1";
 }
 
+const savedFont = () => {
+  const id = read("font");
+  return isFontChoice(id) ? id : DEFAULT_FONT;
+};
+
 const defaultFontSize = () => (matchMedia("(max-width: 700px)").matches ? 12 : 14);
 
 export const FONT_SIZE_RANGE = { min: 8, max: 28 } as const;
 
 export const settings = {
   fontSize: Number(read("fontSize") ?? defaultFontSize()),
+  font: savedFont(),
   // Framed in a side panel, fitting would shrink the Mac's pane to the panel.
   fit: flag("fit", typeof window === "undefined" || window.top === window),
   followFocus: flag("followFocus", true),
@@ -22,11 +30,12 @@ export const settings = {
   statusList: flag("statusList", false),
 };
 
-type Flag = Exclude<keyof typeof settings, "fontSize">;
+type Flag = Exclude<keyof typeof settings, "fontSize" | "font">;
 const FLAGS: Flag[] = ["fit", "followFocus", "reflow", "yieldToMac", "statusList"];
 
 export function saveSettings() {
   write("fontSize", String(settings.fontSize));
+  write("font", settings.font);
   for (const name of FLAGS) write(name, settings[name] ? "1" : "0");
 }
 

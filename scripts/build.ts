@@ -3,6 +3,8 @@ import { cp, mkdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateSync, inflateSync } from "node:zlib";
+import { BUNDLED_FONTS, FONT_DIR, fontFaceFiles, fontLicenseFile } from "../web/src/core/fonts";
+import { stampVersion } from "../web/src/core/shell-version";
 
 const STATIC_FILES = ["index.html", "style.css", "manifest.webmanifest", "icon.svg", "icon-maskable.svg", "icon-badge.svg"];
 const VERSIONED_FILES = ["index.html", "app.js", "style.css", "sw.js", "rexvt.wasm", "manifest.webmanifest", "icon-badge-96.png"];
@@ -200,10 +202,22 @@ async function shipPwaIcon(root: string, dist: string, iconWorkDir: string, name
   }
 }
 
+async function shipFonts(root: string, dist: string) {
+  await mkdir(join(dist, FONT_DIR), { recursive: true });
+  for (const font of BUNDLED_FONTS) {
+    const source = join(root, "node_modules/@fontsource", font.id);
+    for (const { file } of fontFaceFiles(font)) await cp(join(source, "files", file), join(dist, FONT_DIR, file));
+    await cp(join(source, "LICENSE"), join(dist, FONT_DIR, fontLicenseFile(font)));
+  }
+}
+
 async function writeContentVersion(dist: string) {
   const hash = new Bun.CryptoHasher("sha256");
   for (const file of VERSIONED_FILES) hash.update(await Bun.file(join(dist, file)).arrayBuffer());
-  await Bun.write(join(dist, "version.json"), JSON.stringify({ version: hash.digest("hex").slice(0, VERSION_LENGTH) }));
+  const version = hash.digest("hex").slice(0, VERSION_LENGTH);
+  await Bun.write(join(dist, "version.json"), JSON.stringify({ version }));
+  const index = join(dist, "index.html");
+  await Bun.write(index, stampVersion(await Bun.file(index).text(), version));
 }
 
 export async function buildWeb(root = join(import.meta.dir, "..")) {
@@ -222,6 +236,7 @@ export async function buildWeb(root = join(import.meta.dir, "..")) {
   await bundle(root, dist, "web/sw/sw.ts", "sw.js");
   await Promise.all(STATIC_FILES.map((file) => cp(join(root, "web", file), join(dist, file))));
   await cp(wasm, join(dist, "rexvt.wasm"));
+  await shipFonts(root, dist);
   for (const { name, sizes, monochrome } of PWA_ICONS) await shipPwaIcon(root, dist, iconWorkDir, name, sizes, monochrome);
   await writeContentVersion(dist);
 

@@ -1,8 +1,12 @@
 import { DATA_URL, app, render, rex, store, vtModule, type PaneTarget } from "./app";
 import { pickBlockId } from "./core/dock";
 import { computeTransitionDirection, type TransitionDirection } from "./core/pane-transition";
+import { fontFamilyFor } from "./core/fonts";
 import { $ } from "./dom";
+import { fontReadySoon, loadFont } from "./fonts";
 import { t } from "./i18n";
+import { saveLastFrame } from "./last-frame";
+import { dropBootPreview, showBootPreview } from "./ui/boot-preview";
 import { PaneManager } from "./pane-manager";
 import { readJson, settings, writeJson } from "./settings";
 import { orderedBlocks, windowBlocks, type SessionView, type WindowView } from "./store";
@@ -93,6 +97,7 @@ export const paneManager = new PaneManager({
       module: resolvedVtModule!,
       dataUrl: DATA_URL,
       fontSize: settings.fontSize,
+      fontFamily: fontFamilyFor(settings.font),
       fit: settings.fit,
       active,
       onStatus: (status) => {
@@ -187,13 +192,33 @@ async function showTerminal(target: PaneTarget | null, options: { animate: boole
   stopScrollMomentum();
   clearSelection();
   setScrollBottomVisible(false);
+  if (target?.blockId !== previewedBlockId) dropBootPreview();
   if (!target) {
     await paneManager.show(null, options);
     return;
   }
+  await fontReadySoon(settings.font);
   if (!resolvedVtModule) resolvedVtModule = await vtModule;
   if (app.current !== target) return;
   await paneManager.show(target, options);
+  if (app.current === target) dropBootPreview();
+}
+
+export async function applyFont(id: string) {
+  await loadFont(id);
+  if (settings.font === id) paneManager.setFontFamily(fontFamilyFor(id));
+}
+
+let previewedBlockId: string | null = null;
+
+export function previewLastScreen() {
+  previewedBlockId = readJson("current", isPaneTarget)?.blockId || null;
+  if (previewedBlockId) void showBootPreview(previewedBlockId);
+}
+
+export function rememberScreen() {
+  const frame = app.view?.frame;
+  if (app.current && frame) void saveLastFrame(app.current.blockId, frame).catch(() => {});
 }
 
 export function reconcile() {
