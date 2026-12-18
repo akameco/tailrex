@@ -2,12 +2,13 @@ import { FILE_NAME_HEADER, SHARE_CACHE, SHARE_LANDING, SHARED_TEXT, sharedFilePa
 
 declare const self: ServiceWorkerGlobalScope;
 
-const SHELL_CACHE = "rex-web-v5";
-const SHELL = ["./", "./index.html", "./app.js", "./style.css", "./rexvt.wasm", "./manifest.webmanifest", "./icon.svg"];
+const SHELL_CACHE = "rex-web-v6";
+const SHELL = ["./", "./index.html", "./app.js", "./style.css", "./rexvt.wasm", "./manifest.webmanifest", "./icon.svg", "./icon-192.png", "./icon-badge-96.png"];
 const KEPT_CACHES = new Set([SHELL_CACHE, SHARE_CACHE]);
 const TEST_NOTIFICATION_TAG = "rex-web-test";
 const ANSWER_FAILED_TAG = "rex-web-answer";
 const ICON = "./icon-192.png";
+const BADGE = "./icon-badge-96.png";
 const SEE_OTHER = 303;
 
 const inScope = (path: string) => new URL(path, self.registration.scope);
@@ -123,7 +124,7 @@ self.addEventListener("push", (event) => {
         tag: payload.tag,
         renotify: true,
         icon: ICON,
-        badge: ICON,
+        badge: BADGE,
         actions: Array.isArray(payload.actions) ? payload.actions : [],
         data: link,
       } as NotificationOptions);
@@ -154,7 +155,15 @@ function answerFailedMessage(reason: string | undefined) {
 
 async function answer(link: PaneLink & { token: string }, action: string) {
   const result = await postAnswer(link.token, action);
-  if (!result.ok) await self.registration.showNotification("Rex", { body: answerFailedMessage(result.reason), tag: ANSWER_FAILED_TAG, data: link });
+  if (!result.ok) {
+    await self.registration.showNotification("Rex", {
+      body: answerFailedMessage(result.reason),
+      tag: ANSWER_FAILED_TAG,
+      icon: ICON,
+      badge: BADGE,
+      data: link,
+    });
+  }
 }
 
 function paneUrl({ sessionId, windowId, blockId }: PaneLink) {
