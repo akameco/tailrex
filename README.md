@@ -62,8 +62,6 @@ When `brew upgrade rex-web` (or Homebrew auto-update) installs a new version, th
 - Use Claude Code and vim with the same rendering as on your Mac
 - Tap Esc, Ctrl, arrow keys, and snippets from the key bar at the bottom
 - Pinch to zoom, or re-wrap output to fit your phone's width
-- Pick the terminal font in settings: JetBrains Mono, Fira Code, IBM Plex Mono, and Geist Mono are bundled
-- Opens from its cache with the last screen you saw, and reconnects by itself when the network changes
 - Switch, create, reorder, and close sessions, tabs, and panes
 - Select and copy text directly on the terminal, and open clickable URLs
 - Tap file paths in terminal output to view images/text and save files from your Mac
