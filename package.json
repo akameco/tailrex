@@ -16,9 +16,9 @@
     "start": "bun server/server.ts",
     "dev": "bun run build && bun server/server.ts",
     "typecheck": "bun check && bun check -p web/sw",
-    "lint": "bun lint --max-warnings=0",
-    "fmt": "bun fmt",
-    "fmt:check": "bun fmt --check",
+    "lint": "bun lint --max-warnings=0 --ignore-pattern '.claude/**'",
+    "fmt": "bun fmt --ignore-pattern '.claude/**'",
+    "fmt:check": "bun fmt --check --ignore-pattern '.claude/**'",
     "test": "bun test",
     "doctor": "bun scripts/setup.ts doctor",
     "check": "bun run typecheck && bun run lint && bun test"
