@@ -1,6 +1,6 @@
 import { app, errorText, rex, setRender, store } from "./app";
 import { localizeDocument, t } from "./i18n";
-import { applyFont, paneManager, previewLastScreen, reconcile, rememberScreen, startFromNotificationLink } from "./navigation";
+import { applyFont, paneManager, reconcile, startFromNotificationLink } from "./navigation";
 import { setUpServiceWorker } from "./notifications";
 import { settings } from "./settings";
 import { shareScreenWithMac } from "./presence";
@@ -65,10 +65,7 @@ function stayConnected() {
     }, HEARTBEAT_MS);
   };
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) {
-      rememberScreen();
-      stopHeartbeat();
-    }
+    if (document.hidden) stopHeartbeat();
     paneManager.onVisibility(document.hidden);
     if (!document.hidden) {
       reconnectOrProbe();
@@ -91,7 +88,6 @@ function stayConnected() {
 
 localizeDocument();
 startFromNotificationLink();
-previewLastScreen();
 void applyFont(settings.font);
 setRender(renderAll);
 onThemeChange((theme) => paneManager.refreshTheme(theme));

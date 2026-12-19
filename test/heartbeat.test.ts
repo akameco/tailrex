@@ -1,8 +1,6 @@
 import { expect, test } from "bun:test";
 import { servedPolicy, shellCacheName, stampVersion, stampedVersion, versionIn } from "../web/src/core/shell-version";
-import { isDrawable } from "../web/src/last-frame";
 import { DataStream, RexControl, type SocketFactory } from "../web/src/rex";
-import { CELL_WORDS, HEADER_WORDS, type Frame } from "../web/src/vt";
 
 class FakeSocket {
   sent: unknown[] = [];
@@ -155,20 +153,4 @@ test("a version is read only from a successful version.json", async () => {
   expect(await versionIn(Response.json({ version: 1 }))).toBeNull();
   expect(await versionIn(new Response("nope", { status: 500 }))).toBeNull();
   expect(await versionIn(undefined)).toBeNull();
-});
-
-test("a saved frame is drawn only when it holds every cell", () => {
-  const frame = (cols: number, rows: number, words: number): Frame => ({
-    cols,
-    rows,
-    words: new Uint32Array(words),
-    cursor: { visible: false, blinking: false, x: 0, y: 0, style: 0, color: null },
-    bg: 0,
-    fg: 0xffffff,
-    atBottom: true,
-  });
-  expect(isDrawable(frame(4, 2, HEADER_WORDS + 4 * 2 * CELL_WORDS))).toBe(true);
-  expect(isDrawable(frame(4, 2, HEADER_WORDS + 4 * 2 * CELL_WORDS - 1))).toBe(false);
-  expect(isDrawable(frame(0, 2, HEADER_WORDS))).toBe(false);
-  expect(isDrawable(null)).toBe(false);
 });
