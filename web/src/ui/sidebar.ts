@@ -16,6 +16,75 @@ import { toolBadge } from "./tool-icons";
 let searchQuery = "";
 let sidebarDirty = false;
 
+const TAP_SLOP_PX = 12;
+const TAP_MAX_MS = 500;
+const NATIVE_CLICK_WAIT_MS = 80;
+const DUPLICATE_CLICK_MS = 400;
+const SCROLL_QUIET_MS = 300;
+
+// Android の Chrome は、はじくスワイプで一覧を開いた直後のタップに click を出さない。
+// pointerup まで届いて click が来なかったタップは、ここで click を補う。
+function clickWhenBrowserDropsTap() {
+  const list = $("#session-list");
+  let press: { id: number; x: number; y: number; at: number } | null = null;
+  let pending: ReturnType<typeof setTimeout> | undefined;
+  let scrolledAt = -Infinity;
+  let suppliedAt = -Infinity;
+  let supplying = false;
+
+  list.addEventListener(
+    "scroll",
+    () => {
+      scrolledAt = performance.now();
+      press = null;
+    },
+    { passive: true },
+  );
+  list.addEventListener(
+    "pointerdown",
+    (e) => {
+      clearTimeout(pending);
+      press = null;
+      if (e.pointerType !== "touch" || !e.isPrimary) return;
+      if (performance.now() - scrolledAt < SCROLL_QUIET_MS) return;
+      press = { id: e.pointerId, x: e.clientX, y: e.clientY, at: e.timeStamp };
+    },
+    { passive: true },
+  );
+  list.addEventListener("pointercancel", () => {
+    press = null;
+  });
+  list.addEventListener("pointerup", (e) => {
+    const pressed = press;
+    press = null;
+    if (!pressed || pressed.id !== e.pointerId) return;
+    if (e.timeStamp - pressed.at > TAP_MAX_MS) return;
+    if (Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) > TAP_SLOP_PX) return;
+    const { clientX, clientY } = e;
+    pending = setTimeout(() => {
+      const button = document.elementFromPoint(clientX, clientY)?.closest("button");
+      if (!button || !list.contains(button)) return;
+      suppliedAt = performance.now();
+      supplying = true;
+      try {
+        button.click();
+      } finally {
+        supplying = false;
+      }
+    }, NATIVE_CLICK_WAIT_MS);
+  });
+  list.addEventListener(
+    "click",
+    (e) => {
+      clearTimeout(pending);
+      if (supplying || performance.now() - suppliedAt > DUPLICATE_CLICK_MS) return;
+      e.stopPropagation();
+      e.preventDefault();
+    },
+    { capture: true },
+  );
+}
+
 function chevronSvg() {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 16 16");
@@ -214,6 +283,7 @@ function setSearchOpen(open: boolean) {
 }
 
 export function setUpSidebarView() {
+  clickWhenBrowserDropsTap();
   $("#sidebar-view").addEventListener("click", () => {
     settings.statusList = !settings.statusList;
     saveSettings();
