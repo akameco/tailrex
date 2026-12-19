@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createGuards, createLoginRefresher, parseLogins, tailscaleSelfLogin } from "./access";
 import { applyStateEnv, resolveStateDir } from "./config";
 import { readBuildInfo } from "./fs-utils";
@@ -14,7 +14,9 @@ import { readMacRexTheme } from "./theme";
 import { watchInstallLink } from "./upgrade-watch";
 import { maxUploadBytes, upload } from "./upload";
 
-export function resolveDistDir(baseDir = import.meta.dir, env: Record<string, string | undefined> = process.env): string {
+const defaultBaseDir = () => (Bun.isStandaloneExecutable ? dirname(process.execPath) : import.meta.dir);
+
+export function resolveDistDir(baseDir = defaultBaseDir(), env: Record<string, string | undefined> = process.env): string {
   const configured = env.REX_WEB_DIST_DIR?.trim();
   if (configured) return configured;
   const localDist = join(baseDir, "dist");
@@ -34,7 +36,7 @@ export async function startServer() {
   const stateDir = resolveStateDir();
   applyStateEnv(stateDir);
 
-  const buildInfo = readBuildInfo(import.meta.dir, { fallbackToPackage: true });
+  const buildInfo = readBuildInfo(defaultBaseDir(), { fallbackToPackage: true });
   const distDir = resolveDistDir();
   const port = parsePort("REX_WEB_PORT", process.env.REX_WEB_PORT, 7298);
   const previewPort = parsePort("REX_WEB_PREVIEW_PORT", process.env.REX_WEB_PREVIEW_PORT, DEFAULT_PREVIEW_PORT);

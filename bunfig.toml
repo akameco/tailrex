@@ -1,0 +1,9 @@
+[fmt]
+printWidth = 120
+semi = true
+singleQuote = false
+
+[lint.rules]
+"no-empty" = ["warn", { allowEmptyCatch = true }]
+"no-control-regex" = "off"
+"@typescript-eslint/no-explicit-any" = "off"

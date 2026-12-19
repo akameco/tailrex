@@ -42,6 +42,18 @@ async function bundleBunTarget(entrypoint: string, outDir: string, naming: strin
   }
 }
 
+export async function compileStandaloneServer(options: { root: string; outFile: string }): Promise<void> {
+  const result = await Bun.build({
+    entrypoints: [join(options.root, "server/server.ts")],
+    compile: { aot: true, trim: true, outfile: options.outFile },
+    minify: true,
+  });
+  if (!result.success) {
+    for (const log of result.logs) console.error(log);
+    throw new Error(`failed to compile ${options.outFile}`);
+  }
+}
+
 export async function buildAppBundle(options: {
   root: string;
   outDir: string;
@@ -113,9 +125,12 @@ if (import.meta.main) {
   const outArgIndex = process.argv.indexOf("--out");
   const outDir = outArgIndex >= 0 ? process.argv[outArgIndex + 1] : join(root, ".rex-web-app");
   if (!outDir) {
-    console.error("usage: bun scripts/build-app.ts [--out <dir>]");
+    console.error("usage: bun scripts/build-app.ts [--compile] [--out <dir>]");
     process.exit(1);
   }
   const info = await buildAppBundle({ root, outDir });
+  if (process.argv.includes("--compile")) {
+    await compileStandaloneServer({ root, outFile: join(outDir, "rex-web-server") });
+  }
   console.log(`built app bundle ${info.version} (${info.commit}) into ${outDir}`);
 }

@@ -95,7 +95,7 @@ function showPreviewFallbackDialog(port: number, url: string) {
 }
 
 export async function openPreviewPort(item: ResolvedPort): Promise<void> {
-  let popup: Window | null = null;
+  let popup: Window | null;
   try {
     popup = window.open("about:blank", "_blank");
     if (popup) popup.opener = null;

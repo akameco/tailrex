@@ -1,5 +1,10 @@
 import { extname, normalize, resolve, sep } from "node:path";
+import { promisify } from "node:util";
+import { brotliCompress, constants as zlibConstants } from "node:zlib";
 import { methodNotAllowed, notFound } from "./http";
+
+const compressBrotli = promisify(brotliCompress);
+const BROTLI_OPTIONS = { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 6 } } as const;
 
 const CONTENT_TYPES = new Map([
   [".html", "text/html; charset=utf-8"],
@@ -20,7 +25,13 @@ const MAX_COMPRESSED_CACHE_ENTRIES = 64;
 const REVALIDATE_EVERY_TIME = { "cache-control": "no-cache" };
 const IMMUTABLE_FONT_CACHE = { "cache-control": "public, max-age=31536000, immutable" };
 
-type Encoding = "zstd" | "gzip";
+type Encoding = "br" | "zstd" | "gzip";
+
+const ETAG_SUFFIX: Record<Encoding, string> = {
+  br: "br",
+  zstd: "zst",
+  gzip: "gz",
+};
 
 export function securityHeaders(frameOrigins: readonly string[] = []): Record<string, string> {
   const csp = [
@@ -78,20 +89,23 @@ const matchesIfNoneMatch = (header: string | null, etag: string) => {
 
 function preferredEncoding(header: string | null): Encoding | null {
   if (!header) return null;
+  let acceptsBr = false;
   let acceptsZstd = false;
   let acceptsGzip = false;
   for (const rawPart of header.split(",")) {
     const [rawName, ...params] = rawPart.trim().split(";");
     const name = rawName?.trim().toLowerCase();
-    if (name !== "zstd" && name !== "gzip") continue;
+    if (name !== "br" && name !== "zstd" && name !== "gzip") continue;
     const qParam = params.find((p) => p.trim().toLowerCase().startsWith("q="));
     if (qParam) {
       const q = Number(qParam.split("=")[1]);
       if (Number.isFinite(q) && q === 0) continue;
     }
-    if (name === "zstd") acceptsZstd = true;
+    if (name === "br") acceptsBr = true;
+    else if (name === "zstd") acceptsZstd = true;
     else acceptsGzip = true;
   }
+  if (acceptsBr) return "br";
   if (acceptsZstd) return "zstd";
   if (acceptsGzip) return "gzip";
   return null;
@@ -116,7 +130,12 @@ export const serveDirectory = (dir: string, frameOrigins: readonly string[] = []
     const task = (async () => {
       try {
         const raw = await file.bytes();
-        const compressed = encoding === "zstd" ? await Bun.zstdCompress(raw) : Bun.gzipSync(raw);
+        const compressed =
+          encoding === "br"
+            ? await compressBrotli(raw, BROTLI_OPTIONS)
+            : encoding === "zstd"
+              ? await Bun.zstdCompress(raw)
+              : Bun.gzipSync(raw);
         const out = compressed.byteLength < raw.byteLength ? new Uint8Array(compressed) : new Uint8Array(0);
         if (compressedCache.size >= MAX_COMPRESSED_CACHE_ENTRIES) {
           const oldest = compressedCache.keys().next().value;
@@ -161,7 +180,7 @@ export const serveDirectory = (dir: string, frameOrigins: readonly string[] = []
       if (candidate.byteLength > 0) compressedBody = candidate;
     }
 
-    const etag = compressedBody && encoding ? `"${fileStat.size}-${Math.trunc(fileStat.mtimeMs)}-${encoding === "zstd" ? "zst" : "gz"}"` : baseEtag;
+    const etag = compressedBody && encoding ? `"${fileStat.size}-${Math.trunc(fileStat.mtimeMs)}-${ETAG_SUFFIX[encoding]}"` : baseEtag;
     const headers: Record<string, string> = {
       "content-type": contentTypeOf(path),
       etag,
