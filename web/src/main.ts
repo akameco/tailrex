@@ -11,12 +11,13 @@ import { watchForUpdates } from "./updates";
 import { newSession } from "./actions";
 import { setUpGestures } from "./ui/gestures";
 import { renderKeybar, setUpKeybar } from "./ui/keybar";
-import { followVisualViewport, onSidebarOpen, setUpSidebar } from "./ui/layout";
+import { followVisualViewport, isMobileSidebarOpen, onSidebarOpen, setUpSidebar } from "./ui/layout";
 import { hidePaneMinimap } from "./ui/pane-minimap";
 import { toast } from "./ui/overlay";
 import { setUpSelection } from "./ui/selection";
 import { renderSettings, setUpSettings } from "./ui/settings-panel";
 import { renderSidebar, setUpSidebarView } from "./ui/sidebar";
+import { markDoneSeen, syncSeenAcrossTabs } from "./ui/status";
 import { setUpFileView } from "./ui/fileview";
 import { renderStatus, renderTopbar, setUpPaneMenu } from "./ui/topbar";
 import { $ } from "./dom";
@@ -25,6 +26,7 @@ const HEARTBEAT_MS = 30_000;
 const INTERACTION_PROBE_QUIET_MS = 5000;
 
 function renderAll() {
+  if (app.current && !isMobileSidebarOpen() && !document.hidden) markDoneSeen(app.current.blockId);
   renderSidebar();
   renderTopbar();
   renderStatus();
@@ -68,6 +70,7 @@ function stayConnected() {
     if (document.hidden) stopHeartbeat();
     paneManager.onVisibility(document.hidden);
     if (!document.hidden) {
+      renderAll();
       reconnectOrProbe();
       startHeartbeat();
       void loadTheme();
@@ -108,6 +111,7 @@ shareScreenWithMac();
 watchForUpdates();
 setUpServiceWorker();
 stayConnected();
+syncSeenAcrossTabs(renderAll);
 
 setUpKeybar();
 renderKeybar();

@@ -2,6 +2,7 @@ import { DEFAULT_FONT, isFontChoice } from "./core/fonts";
 
 const PREFIX = "rex-web.";
 
+export const storageKey = (name: string) => PREFIX + name;
 const read = (name: string) => globalThis.localStorage?.getItem(PREFIX + name) ?? null;
 const write = (name: string, value: string) => localStorage.setItem(PREFIX + name, value);
 
