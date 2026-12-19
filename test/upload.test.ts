@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -55,5 +55,36 @@ test("uploadDir defaults to /tmp/rex-web when REX_WEB_UPLOAD_DIR is unset", () =
   } finally {
     if (previous === undefined) delete process.env.REX_WEB_UPLOAD_DIR;
     else process.env.REX_WEB_UPLOAD_DIR = previous;
+  }
+});
+
+test("streaming upload exceeding maxUploadBytes cleans up partial file on disk", async () => {
+  const streamDir = mkdtempSync(join(tmpdir(), "rex-web-upload-stream-"));
+  const previousDir = process.env.REX_WEB_UPLOAD_DIR;
+  const previousMax = process.env.REX_WEB_UPLOAD_MAX_MB;
+  try {
+    process.env.REX_WEB_UPLOAD_DIR = streamDir;
+    process.env.REX_WEB_UPLOAD_MAX_MB = String(32 / (1024 * 1024));
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(24).fill(65));
+        controller.enqueue(new Uint8Array(24).fill(66));
+        controller.close();
+      },
+    });
+    const res = await upload(
+      new Request("http://x/api/upload", {
+        method: "POST",
+        body,
+        headers: { "x-file-name": "overflow.bin", "content-length": "16" },
+      }),
+    );
+    expect(res.status).toBe(413);
+    expect(readdirSync(streamDir)).toEqual([]);
+  } finally {
+    if (previousDir === undefined) delete process.env.REX_WEB_UPLOAD_DIR;
+    else process.env.REX_WEB_UPLOAD_DIR = previousDir;
+    if (previousMax === undefined) delete process.env.REX_WEB_UPLOAD_MAX_MB;
+    else process.env.REX_WEB_UPLOAD_MAX_MB = previousMax;
   }
 });

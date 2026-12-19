@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { charToKey, codeToKey } from "../web/src/input";
-import { ApcFilter, type RexEvent, type RexMessage } from "../web/src/rex";
-import { Store } from "../web/src/store";
+import { ApcFilter, RexControl, type RexEvent, type RexMessage } from "../web/src/rex";
+import { Store, orderedBlocks, type WindowView } from "../web/src/store";
 
 const enc = (s: string) => new TextEncoder().encode(s);
 const dec = (b: Uint8Array) => new TextDecoder().decode(b);
@@ -157,4 +157,68 @@ test("Store loads initial ports, updates on ports_changed, and refreshes ports o
 
   await store.refreshPortsForSession("s1");
   expect(store.ports.get("b1")?.ports.map((p) => p.port)).toEqual([3000]);
+  store.dispose();
+});
+
+test("ApcFilter zero-copy plain pass-through and large chunked oversized APC flush", () => {
+  const outputs: Uint8Array[] = [];
+  const messages: RexMessage[] = [];
+  const filter = new ApcFilter(
+    "42",
+    (bytes) => outputs.push(bytes),
+    (msg) => messages.push(msg),
+  );
+
+  const plain = enc("plain output without escape");
+  filter.push(plain);
+  expect(outputs).toHaveLength(1);
+  expect(outputs[0]).toBe(plain);
+
+  // Over 256 KiB of unterminated APC split across many chunks should flush safely without RangeError
+  outputs.length = 0;
+  filter.push(enc("\x1b_rex1;42;"));
+  const chunk = enc("a".repeat(8192));
+  for (let i = 0; i < 34; i++) filter.push(chunk);
+  const flushedLen = outputs.reduce((sum, b) => sum + b.length, 0);
+  expect(flushedLen).toBeGreaterThan(256 * 1024);
+  expect(messages).toHaveLength(0);
+});
+
+test("RexControl.close rejects in-flight requests", async () => {
+  let fakeWs: any = null;
+  const control = new RexControl(
+    "ws://localhost/api/control",
+    { name: "test", version: "0", platform: "web" },
+    () => {
+      fakeWs = {
+        readyState: 1,
+        send(data: string) {
+          const parsed = JSON.parse(data);
+          if (parsed.type === "hello") {
+            fakeWs.onmessage?.({
+              data: JSON.stringify({ type: "welcome", client: { id: "c1", resumed: false } }),
+            });
+          }
+        },
+        close() {},
+      };
+      queueMicrotask(() => fakeWs.onopen?.());
+      return fakeWs as WebSocket;
+    },
+  );
+  await control.connect();
+  const pending = control.call("session.list");
+  control.close();
+  await expect(pending).rejects.toThrow("connection closed");
+});
+
+test("orderedBlocks memoizes layout array per WindowView object", () => {
+  const win: WindowView = {
+    window_id: "w1",
+    layers: [{ layer_id: "l1", kind: "tile", blocks: [{ block_id: "b1" }, { block_id: "b2" }] }],
+  };
+  const first = orderedBlocks(win);
+  const second = orderedBlocks(win);
+  expect(first).toBe(second);
+  expect(first.map((b) => b.block_id)).toEqual(["b1", "b2"]);
 });
