@@ -3,6 +3,9 @@ printWidth = 120
 semi = true
 singleQuote = false
 
+[test]
+preload = ["./test/isolated-rex.ts"]
+
 [lint.rules]
 "no-empty" = ["warn", { allowEmptyCatch = true }]
 "no-control-regex" = "off"
