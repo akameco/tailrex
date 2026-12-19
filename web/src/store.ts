@@ -1,69 +1,42 @@
-import { parseBlockPortsSnapshot, type BlockPortsSnapshot } from "./core/ports";
+import {
+  windowBlocks,
+  type BlockInfo,
+  type BlockProcess,
+  type ProcessEntry,
+  type ProgramStatus,
+  type SessionEntry,
+  type SessionView,
+  type WindowView,
+} from "./core/model";
+import { parseBlockPortsSnapshot, type BlockPortsSnapshot, type ListeningPort, type PortProcess } from "./core/ports";
 import type { RexControl, RexEvent } from "./rex";
 
+export * from "./core/model";
 export type { BlockPortsSnapshot, ListeningPort, PortProcess, ResolvedPort, SessionPortsResult } from "./core/ports";
 
-export type LayoutSplit = {
-  split_id?: string;
-  direction: string;
-  ratio?: number;
-  before?: LayoutNode;
-  after?: LayoutNode;
-};
-
-export type LayoutNode = {
-  rect?: number[];
-  block_id?: string;
-  split?: LayoutSplit;
-  children?: LayoutNode[];
-  before?: LayoutNode;
-  after?: LayoutNode;
-  first?: LayoutNode;
-  second?: LayoutNode;
-};
-
-export type BlockInfo = { block_id: string; label?: string; creator_name?: string; flavor?: string; owner?: string | null };
-
-export type WindowView = {
-  window_id: string;
-  label?: string;
-  focused_block_id?: string;
-  layers?: { layer_id: string; kind: string; bounds?: number[]; state?: string; layout?: LayoutNode; blocks?: BlockInfo[] }[];
-};
-
-export type SessionView = { revision: number; session_id: string; label: string; active_window_id?: string; windows: WindowView[] };
-
-export type ProcessEntry = { pid: number; name: string; argv0?: string; invoked_path?: string; path?: string; script?: string; cwd?: string };
-
-export type BlockProcess = { foreground?: ProcessEntry | null; child?: ProcessEntry | null; ancestors?: ProcessEntry[] | null };
-
-export type ProgramStatus = { status: string; title?: string; msg?: string; kind?: string; app?: string; progress?: number | null; updatedAt?: string };
-
-export type SessionEntry = { session_id: string; label: string; view: SessionView | null };
-
-export const windowBlocks = (window: WindowView): BlockInfo[] => (window.layers ?? []).flatMap((layer) => layer.blocks ?? []);
-
-function* layoutOrder(node: LayoutNode | undefined): Generator<string> {
-  if (!node) return;
-  if (node.block_id) yield node.block_id;
-  for (const child of [
-    ...(node.children ?? []),
-    node.split?.before,
-    node.split?.after,
-    node.before,
-    node.after,
-    node.first,
-    node.second,
-  ]) {
-    yield* layoutOrder(child);
-  }
+function samePort(a: ListeningPort, b: ListeningPort): boolean {
+  return a.port === b.port && a.address === b.address && a.protocol === b.protocol && a.first_seen_at === b.first_seen_at && a.pid === b.pid;
 }
 
-export function orderedBlocks(window: WindowView): BlockInfo[] {
-  const blocks = windowBlocks(window);
-  const byId = new Map(blocks.map((block) => [block.block_id, block]));
-  const laidOut = new Set((window.layers ?? []).flatMap((layer) => [...layoutOrder(layer.layout)]).filter((id) => byId.has(id)));
-  return [...laidOut.values().map((id) => byId.get(id)!), ...blocks.filter((block) => !laidOut.has(block.block_id))];
+function sameProcess(a: PortProcess, b: PortProcess): boolean {
+  return (
+    a.pid === b.pid &&
+    a.user_id === b.user_id &&
+    a.user === b.user &&
+    a.name === b.name &&
+    a.path === b.path &&
+    a.invoked_path === b.invoked_path &&
+    a.argv0 === b.argv0 &&
+    a.script === b.script &&
+    a.cwd === b.cwd
+  );
+}
+
+function portsSnapshotEqual(a: BlockPortsSnapshot | undefined, b: BlockPortsSnapshot): boolean {
+  if (!a || a.status !== b.status || a.ports.length !== b.ports.length || a.processes.length !== b.processes.length) return false;
+  for (let i = 0; i < a.ports.length; i++) if (!samePort(a.ports[i]!, b.ports[i]!)) return false;
+  for (let i = 0; i < a.processes.length; i++) if (!sameProcess(a.processes[i]!, b.processes[i]!)) return false;
+  return true;
 }
 
 const STATUS_RANK: Partial<Record<string, number>> = { blocked: 4, error: 3, working: 2, done: 1 };
@@ -139,9 +112,22 @@ export class Store {
   #listReload = new Debouncer<"list">(COALESCE_MS.list);
   #sessionRefresh = new Debouncer<string>(COALESCE_MS.session);
   #statusLoad = new Debouncer<string>(COALESCE_MS.status);
+  #unsubscribeEvent: () => void;
 
   constructor(private readonly rex: RexControl) {
-    rex.onEvent((event) => this.#onEvent(event));
+    this.#unsubscribeEvent = rex.onEvent((event) => this.#onEvent(event));
+  }
+
+  [Symbol.dispose]() {
+    this.dispose();
+  }
+
+  dispose() {
+    this.#unsubscribeEvent();
+    this.#listReload.clear();
+    this.#sessionRefresh.clear();
+    this.#statusLoad.clear();
+    this.#listeners.clear();
   }
 
   subscribe(listener: () => void) {
@@ -271,7 +257,7 @@ export class Store {
         const snapshot = parseBlockPortsSnapshot(result);
         if (!snapshot) return;
         const prev = this.ports.get(blockId);
-        if (JSON.stringify(prev) !== JSON.stringify(snapshot)) {
+        if (!portsSnapshotEqual(prev, snapshot)) {
           this.ports.set(blockId, snapshot);
           changed = true;
         }

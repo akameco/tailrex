@@ -4,6 +4,7 @@ import { $ } from "../dom";
 
 const narrowScreen = matchMedia("(max-width: 900px)");
 const touchScreen = matchMedia("(pointer: coarse)");
+const reducedMotionQuery = matchMedia("(prefers-reduced-motion: reduce)");
 const KEYBOARD_MIN_PX = 120;
 const isEmbedded = window.top !== window;
 const viewportListeners = new Set<() => void>();
@@ -100,8 +101,7 @@ export function finishSidebarSwipe(commit: boolean, fromProgress: number) {
   const mainEl = $("#main");
   const sidebarEl = $("#sidebar");
   const scrimEl = $("#scrim");
-  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (reducedMotion || typeof mainEl.animate !== "function") {
+  if (reducedMotionQuery.matches || typeof mainEl.animate !== "function") {
     clearSidebarSwipeStyles();
     return;
   }
@@ -185,13 +185,19 @@ export function keyboardVisible(): boolean {
 export function followVisualViewport() {
   const viewport = visualViewport;
   if (!viewport) return;
+  let lastWidth = -1;
+  let lastHeight = -1;
   const fitToViewport = () => {
-    heightWithoutKeyboard =
-      viewport.width === heightWithoutKeyboard.width
-        ? { width: viewport.width, height: Math.max(heightWithoutKeyboard.height, viewport.height) }
-        : { width: viewport.width, height: viewport.height };
-    document.documentElement.style.setProperty("--vvh", `${viewport.height}px`);
+    const { width, height } = viewport;
     scrollTo(0, 0);
+    if (width === lastWidth && height === lastHeight) return;
+    lastWidth = width;
+    lastHeight = height;
+    heightWithoutKeyboard =
+      width === heightWithoutKeyboard.width
+        ? { width, height: Math.max(heightWithoutKeyboard.height, height) }
+        : { width, height };
+    document.documentElement.style.setProperty("--vvh", `${height}px`);
     for (const listener of viewportListeners) listener();
   };
   viewport.addEventListener("resize", fitToViewport);

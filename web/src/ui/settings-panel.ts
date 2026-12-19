@@ -76,7 +76,6 @@ function setUpSettingsPopover() {
   popover.addEventListener("toggle", (e) => {
     const isOpen = (e as ToggleEvent).newState === "open";
     trigger.setAttribute("aria-expanded", String(isOpen));
-    if (isOpen) position();
   });
   onViewportChange(() => {
     if (popover.matches(":popover-open")) position();

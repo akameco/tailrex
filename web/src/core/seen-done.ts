@@ -44,7 +44,19 @@ export function seenMapOf(record: unknown): Map<string, string> {
   if (typeof record !== "object" || record === null || Array.isArray(record)) return seen;
   for (const [blockId, updatedAt] of Object.entries(record)) {
     const mark = parseSeenMark(blockId, updatedAt);
-    if (mark) applySeenMark(seen, mark);
+    if (!mark) continue;
+    const current = seen.get(mark.blockId);
+    if (current !== undefined && timeOf(mark.updatedAt) < timeOf(current)) continue;
+    seen.set(mark.blockId, mark.updatedAt);
+  }
+  if (seen.size > SEEN_DONE_LIMIT) {
+    const byAge = [...seen.entries()]
+      .map(([blockId, updatedAt]) => ({ blockId, time: evictionTimeOf(updatedAt) }))
+      .toSorted((a, b) => a.time - b.time);
+    const excess = seen.size - SEEN_DONE_LIMIT;
+    for (let i = 0; i < excess; i++) {
+      seen.delete(byAge[i]!.blockId);
+    }
   }
   return seen;
 }

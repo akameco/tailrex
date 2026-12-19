@@ -1,5 +1,4 @@
-import type { PaneTarget } from "../app";
-import { orderedBlocks, type SessionEntry } from "../store";
+import { orderedBlocks, type PaneTarget, type SessionEntry } from "./model";
 
 export const PANE_TRANSITION_MS = 300;
 export const PANE_TRANSITION_EASING = "cubic-bezier(0.32, 0.72, 0, 1)";

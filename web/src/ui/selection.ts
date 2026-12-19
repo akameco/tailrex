@@ -5,6 +5,7 @@ import { t } from "../i18n";
 import { orderSelection, wholeScreenSelection, type Point, type Selection } from "../vt";
 import { sendDrag } from "./app-drag";
 import { openFilePreview } from "./fileview";
+import { onViewportChange } from "./layout";
 import { copyOrShow, toast } from "./overlay";
 
 const BAR_GAP_PX = 10;
@@ -51,11 +52,17 @@ export function clearAppRange() {
 function placeHandles() {
   const { view } = app;
   const selection = view?.selection ?? appSelection();
-  for (const end of ENDS) {
-    const handle = $(`#sel-${end}`);
+  const rects =
+    view && selection
+      ? ENDS.map((end) => ({
+          end,
+          handle: $(`#sel-${end}`),
+          cell: end === "start" ? view.cellClientRect(selection.startCol, selection.startRow) : view.cellClientRect(selection.endCol, selection.endRow),
+        }))
+      : ENDS.map((end) => ({ end, handle: $(`#sel-${end}`), cell: null }));
+  for (const { end, handle, cell } of rects) {
     handle.hidden = !selection;
-    if (!view || !selection) continue;
-    const cell = end === "start" ? view.cellClientRect(selection.startCol, selection.startRow) : view.cellClientRect(selection.endCol, selection.endRow);
+    if (!cell) continue;
     handle.style.left = `${end === "start" ? cell.left : cell.left + cell.width}px`;
     handle.style.top = `${cell.top + cell.height}px`;
     handle.style.setProperty("--line-h", `${cell.height}px`);
@@ -234,7 +241,7 @@ export function setUpSelection() {
   addEventListener("focus", retryAppCopy);
   document.addEventListener("pointerdown", retryAppCopy, { capture: true });
 
-  visualViewport?.addEventListener("resize", () => {
+  onViewportChange(() => {
     if (!app.view?.selection && !appRange) return;
     placeHandles();
     if (!selectionBar().hidden) showSelectionBar();

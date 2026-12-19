@@ -81,37 +81,63 @@ export class InputController {
   #composing = false;
   #compositionText = "";
   #committedByUs = false;
+  #ac = new AbortController();
 
   constructor(
     private readonly field: HTMLTextAreaElement,
     private readonly sink: InputSink,
   ) {
-    field.addEventListener("keydown", (e) => this.#onKeyDown(e));
-    field.addEventListener("beforeinput", (e) => this.#onBeforeInput(e));
-    field.addEventListener("input", () => this.#onInputWithoutBeforeInput());
-    field.addEventListener("compositionstart", () => {
-      this.#composing = true;
-      this.#committedByUs = false;
-      this.#compositionText = "";
-      this.onComposition("");
-    });
-    field.addEventListener("compositionupdate", (e) => {
-      this.#compositionText = e.data ?? "";
-      this.onComposition(this.#compositionText);
-    });
-    field.addEventListener("compositionend", (e) => {
-      this.#composing = false;
-      this.onComposition(null);
-      if (e.data && !this.#committedByUs) this.typeText(e.data);
-      this.#committedByUs = false;
-      this.#keepSentinel();
-    });
-    field.addEventListener("paste", (e) => {
-      const text = e.clipboardData?.getData("text/plain");
-      if (!text) return;
-      e.preventDefault();
-      this.sink.paste(text);
-    });
+    const { signal } = this.#ac;
+    field.addEventListener("keydown", (e) => this.#onKeyDown(e), { signal });
+    field.addEventListener("beforeinput", (e) => this.#onBeforeInput(e), { signal });
+    field.addEventListener("input", () => this.#onInputWithoutBeforeInput(), { signal });
+    field.addEventListener(
+      "compositionstart",
+      () => {
+        this.#composing = true;
+        this.#committedByUs = false;
+        this.#compositionText = "";
+        this.onComposition("");
+      },
+      { signal },
+    );
+    field.addEventListener(
+      "compositionupdate",
+      (e) => {
+        this.#compositionText = e.data ?? "";
+        this.onComposition(this.#compositionText);
+      },
+      { signal },
+    );
+    field.addEventListener(
+      "compositionend",
+      (e) => {
+        this.#composing = false;
+        this.onComposition(null);
+        if (e.data && !this.#committedByUs) this.typeText(e.data);
+        this.#committedByUs = false;
+        this.#keepSentinel();
+      },
+      { signal },
+    );
+    field.addEventListener(
+      "paste",
+      (e) => {
+        const text = e.clipboardData?.getData("text/plain");
+        if (!text) return;
+        e.preventDefault();
+        this.sink.paste(text);
+      },
+      { signal },
+    );
+  }
+
+  [Symbol.dispose]() {
+    this.dispose();
+  }
+
+  dispose() {
+    this.#ac.abort();
   }
 
   #keepSentinel() {

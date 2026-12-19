@@ -1,3 +1,5 @@
+import { computeAxisScrollOffset } from "./math";
+
 export type SheetPositionInput = {
   anchorRect: { left: number; right: number; top: number };
   boundsRect: { left: number; right: number; top: number };
@@ -59,14 +61,14 @@ export function computeVerticalScrollTop({
   containerScrollHeight,
   padding = 0,
 }: VerticalScrollInput): number {
-  const maxScroll = Math.max(0, containerScrollHeight - containerClientHeight);
-  if (maxScroll === 0) return 0;
-  const start = itemTop - padding;
-  const end = itemTop + itemHeight + padding;
-  let next = containerScrollTop;
-  if (start < containerScrollTop) next = start;
-  else if (end > containerScrollTop + containerClientHeight) next = end - containerClientHeight;
-  return Math.min(maxScroll, Math.max(0, next));
+  return computeAxisScrollOffset({
+    itemStart: itemTop,
+    itemSize: itemHeight,
+    containerScroll: containerScrollTop,
+    containerSize: containerClientHeight,
+    contentSize: containerScrollHeight,
+    padding,
+  });
 }
 
 function pickStackTools<Item, T extends string>(

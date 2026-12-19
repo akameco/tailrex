@@ -35,6 +35,7 @@ const INLINE_TEXT_MIMES = new Set([
 ]);
 
 const BRACKETED_PASTE_SEQUENCE = /\x1b\[20[01]~/;
+const utf8FatalDecoder = new TextDecoder("utf-8", { fatal: true });
 
 export type FilePickerOptions = { accept?: string; capture?: string; multiple?: boolean };
 
@@ -74,7 +75,7 @@ export async function readInlineText(
   if (bytes.byteLength === 0 || bytes.byteLength > maxBytes || bytes.includes(0)) return null;
   let text: string;
   try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    text = utf8FatalDecoder.decode(bytes);
   } catch {
     return null;
   }

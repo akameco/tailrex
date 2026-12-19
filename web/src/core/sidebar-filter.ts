@@ -1,4 +1,4 @@
-import { windowBlocks, type ProgramStatus, type SessionEntry, type WindowView } from "../store";
+import { windowBlocks, type ProgramStatus, type SessionEntry, type WindowView } from "./model";
 import { windowName, type TitleOf } from "./names";
 import type { ListedPane } from "./status-list";
 
@@ -15,10 +15,33 @@ export function hasAttentionStatus(statuses: Iterable<ProgramStatus>): boolean {
   return false;
 }
 
-export function matchesQuery(query: string, fields: readonly (string | undefined)[]): boolean {
-  const normalized = query.trim().toLowerCase();
+function matchesNormalized(normalized: string, fields: readonly (string | undefined)[]): boolean {
   if (!normalized) return true;
-  return fields.some((field) => field?.toLowerCase().includes(normalized));
+  for (const field of fields) {
+    if (field?.toLowerCase().includes(normalized)) return true;
+  }
+  return false;
+}
+
+export function matchesQuery(query: string, fields: readonly (string | undefined)[]): boolean {
+  return matchesNormalized(query.trim().toLowerCase(), fields);
+}
+
+function windowMatchesQuery(
+  normalized: string,
+  window: WindowView,
+  index: number,
+  titleOf: TitleOf,
+  statusOf: (blockId: string) => ProgramStatus | undefined,
+  extraFieldsOf?: (blockId: string) => readonly (string | undefined)[],
+): boolean {
+  if (windowName(window, `Tab ${index + 1}`, titleOf).toLowerCase().includes(normalized)) return true;
+  for (const block of windowBlocks(window)) {
+    const status = statusOf(block.block_id);
+    if (matchesNormalized(normalized, [titleOf(block.block_id), block.label, status?.app, status?.msg])) return true;
+    if (extraFieldsOf && matchesNormalized(normalized, extraFieldsOf(block.block_id))) return true;
+  }
+  return false;
 }
 
 export function filterSessions(
@@ -36,25 +59,20 @@ export function filterSessions(
   const results: FilteredSession[] = [];
   for (const session of sessions) {
     const windows = session.view?.windows ?? [];
-    if (matchesQuery(normalized, [session.label])) {
+    if (matchesNormalized(normalized, [session.label])) {
       results.push({ session, windows, matchedSession: true });
       continue;
     }
-    const matchingWindows = windows.filter((window, index) => {
-      const blocks = windowBlocks(window);
-      const fields: (string | undefined)[] = [windowName(window, `Tab ${index + 1}`, titleOf)];
-      for (const block of blocks) {
-        const status = statusOf(block.block_id);
-        fields.push(titleOf(block.block_id), block.label, status?.app, status?.msg, ...(extraFieldsOf ? extraFieldsOf(block.block_id) : []));
-      }
-      return matchesQuery(normalized, fields);
-    });
+    const matchingWindows = windows.filter((window, index) =>
+      windowMatchesQuery(normalized, window, index, titleOf, statusOf, extraFieldsOf),
+    );
     if (matchingWindows.length > 0) results.push({ session, windows: matchingWindows, matchedSession: false });
   }
   return results;
 }
 
 export function filterListedPanes(panes: readonly ListedPane[], query: string): ListedPane[] {
-  if (!query.trim()) return [...panes];
-  return panes.filter((pane) => matchesQuery(query, [pane.sessionLabel, pane.title, pane.status.app, pane.status.msg]));
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) return [...panes];
+  return panes.filter((pane) => matchesNormalized(normalized, [pane.sessionLabel, pane.title, pane.status.app, pane.status.msg]));
 }

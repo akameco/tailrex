@@ -101,6 +101,8 @@ const SAFE_DOWNLOAD_MIME: Record<string, string> = {
 };
 
 const TEXT_PROBE_BYTES = 8192;
+const utf8FatalDecoder = new TextDecoder("utf-8", { fatal: true });
+const utf8LenientDecoder = new TextDecoder("utf-8", { fatal: false });
 
 export type ClassifiedFile =
   | { kind: "image"; mime: string }
@@ -183,11 +185,11 @@ export function classifyFile(name: string, bytes: Uint8Array): ClassifiedFile {
     const truncated = bytes.byteLength > MAX_INLINE_TEXT_BYTES;
     const sample = truncated ? sliceUtf8Prefix(bytes, INLINE_TEXT_PREVIEW_BYTES) : bytes;
     try {
-      const text = new TextDecoder("utf-8", { fatal: true }).decode(sample);
+      const text = utf8FatalDecoder.decode(sample);
       return { kind: "text", mime: "text/plain;charset=utf-8", text, truncated };
     } catch {
       if (knownText && nullFree) {
-        const text = new TextDecoder("utf-8", { fatal: false }).decode(sample);
+        const text = utf8LenientDecoder.decode(sample);
         return { kind: "text", mime: "text/plain;charset=utf-8", text, truncated };
       }
     }

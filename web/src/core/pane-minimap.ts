@@ -1,4 +1,4 @@
-import { orderedBlocks, type LayoutNode, type WindowView } from "../store";
+import { orderedBlocks, type LayoutNode, type WindowView } from "./model";
 
 export const MINIMAP_WIDTH = 56;
 export const MINIMAP_HEIGHT = 38;

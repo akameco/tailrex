@@ -1,71 +1,81 @@
-:root {
-  --bg: #16171d;
-  --panel: #1d1f27;
-  --panel-2: #252833;
-  --line: #2f3340;
-  --hairline: rgb(255 255 255 / 0.07);
-  --hairline-strong: rgb(255 255 255 / 0.11);
-  --glass-bg: rgb(28 31 41 / 0.72);
-  --glass-shadow:
-    0 0 0 0.5px rgb(255 255 255 / 0.11),
-    inset 0 0.5px 0 rgb(255 255 255 / 0.16),
-    0 10px 28px -4px rgb(0 0 0 / 0.58),
-    0 2px 8px rgb(0 0 0 / 0.34);
-  --text: #e6e8ef;
-  --muted: #9097a8;
-  --accent: #7aa2f7;
-  --on-accent: #10131a;
-  --blocked: #f7b955;
-  --working: #7aa2f7;
-  --error: #f7768e;
-  --done: #9ece6a;
-  --vvh: 100dvh;
-  --side-w: 290px;
-  --hover: rgb(255 255 255 / 0.06);
-  --shadow: 0 10px 30px rgb(0 0 0 / 0.45);
-  --mono: ui-monospace, "SF Mono", Menlo, "Noto Sans Mono CJK JP", monospace;
-  --fade: 0.15s ease;
-  color-scheme: dark;
-  interpolate-size: allow-keywords;
+@layer reset, base, layout, components, overlays, utilities;
+
+@layer base {
+  :root {
+    --bg: #16171d;
+    --panel: #1d1f27;
+    --panel-2: #252833;
+    --line: #2f3340;
+    --hairline: rgb(255 255 255 / 0.07);
+    --hairline-strong: rgb(255 255 255 / 0.11);
+    --glass-bg: rgb(28 31 41 / 0.72);
+    --glass-bg-strong: rgb(28 31 41 / 0.88);
+    --glass-shadow:
+      0 0 0 0.5px rgb(255 255 255 / 0.11),
+      inset 0 0.5px 0 rgb(255 255 255 / 0.16),
+      0 10px 28px -4px rgb(0 0 0 / 0.58),
+      0 2px 8px rgb(0 0 0 / 0.34);
+    --text: #e6e8ef;
+    --muted: #9097a8;
+    --accent: #7aa2f7;
+    --on-accent: #10131a;
+    --blocked: #f7b955;
+    --working: #7aa2f7;
+    --error: #f7768e;
+    --done: #9ece6a;
+    --vvh: 100dvh;
+    --side-w: 290px;
+    --hover: rgb(255 255 255 / 0.06);
+    --shadow: 0 10px 30px rgb(0 0 0 / 0.45);
+    --mono: ui-monospace, "SF Mono", Menlo, "Noto Sans Mono CJK JP", monospace;
+    --fade: 0.15s ease;
+    --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
+    --ease-out: cubic-bezier(0.25, 1, 0.5, 1);
+    accent-color: var(--accent);
+    color-scheme: dark;
+    interpolate-size: allow-keywords;
+  }
 }
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
+@layer reset {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
 }
 
-[hidden] {
-  display: none !important;
+@layer base {
+  html,
+  body {
+    margin: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  button {
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
 }
 
-html,
-body {
-  margin: 0;
-  height: 100%;
-  background: var(--bg);
-  color: var(--text);
-  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
-  overscroll-behavior: none;
-  -webkit-tap-highlight-color: transparent;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
-
-button {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: 0;
-  padding: 0;
-  cursor: pointer;
-}
-
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
+@layer layout {
 #app {
   position: fixed;
   inset: 0 0 auto 0;
@@ -119,7 +129,7 @@ button {
     background: var(--bg);
     z-index: 10;
     transform: translateX(-30%);
-    transition: transform 0.32s cubic-bezier(0.32, 0.72, 0, 1);
+    transition: transform 0.32s var(--ease-spring);
 
     .sidebar-open & {
       transform: translateX(0);
@@ -134,7 +144,7 @@ button {
     background: rgb(0 0 0 / 0.28);
     opacity: 1;
     pointer-events: none;
-    transition: opacity 0.32s cubic-bezier(0.32, 0.72, 0, 1);
+    transition: opacity 0.32s var(--ease-spring);
   }
 
   .sidebar-open #scrim {
@@ -149,8 +159,8 @@ button {
     transform: translateX(0);
     box-shadow: -8px 0 28px rgb(0 0 0 / 0.45);
     transition:
-      transform 0.32s cubic-bezier(0.32, 0.72, 0, 1),
-      box-shadow 0.32s cubic-bezier(0.32, 0.72, 0, 1);
+      transform 0.32s var(--ease-spring),
+      box-shadow 0.32s var(--ease-spring);
   }
 
   .sidebar-open #main {
@@ -175,73 +185,7 @@ button {
     display: inline-flex;
   }
 
-  #menu-btn {
-  position: relative;
-}
-
-.menu-attention-dot {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 7px;
-  height: 7px;
-  box-shadow: 0 0 0 1.5px var(--panel);
-}
-
-.attention-jump {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 8px;
-  border-radius: 999px;
-  background: var(--glass-bg);
-  box-shadow: var(--glass-shadow);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text);
-  flex: none;
-  white-space: nowrap;
-  opacity: 0;
-  transform: scale(0.88);
-  max-width: 0;
-  padding-inline: 0;
-  margin-inline: -3px;
-  overflow: hidden;
-  pointer-events: none;
-  visibility: hidden;
-  transition:
-    opacity 0.18s ease,
-    transform 0.22s cubic-bezier(0.32, 0.72, 0, 1),
-    max-width 0.22s cubic-bezier(0.32, 0.72, 0, 1),
-    padding-inline 0.22s cubic-bezier(0.32, 0.72, 0, 1),
-    margin-inline 0.22s cubic-bezier(0.32, 0.72, 0, 1),
-    visibility 0.22s;
-
-  &.is-visible {
-    opacity: 1;
-    transform: scale(1);
-    max-width: 80px;
-    padding-inline: 8px;
-    margin-inline: 0;
-    pointer-events: auto;
-    visibility: visible;
-  }
-  &:active {
-    transform: scale(0.94);
-  }
-  .dot {
-    width: 7px;
-    height: 7px;
-  }
-}
-
-.attention-jump-count {
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-}
-
-#title {
+  #title {
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -272,6 +216,9 @@ button {
     }
   }
 }
+}
+
+@layer components {
 
 .side-head {
   display: flex;
@@ -306,6 +253,7 @@ button {
 #session-list {
   flex: 1;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: 4px 10px calc(84px + env(safe-area-inset-bottom));
 }
 
@@ -336,7 +284,7 @@ button {
   border-radius: 6px;
   flex: none;
   transition:
-    transform 0.2s cubic-bezier(0.32, 0.72, 0, 1),
+    transform 0.2s var(--ease-spring),
     color 0.15s ease,
     background 0.15s ease;
 
@@ -428,6 +376,8 @@ button {
   min-height: 46px;
   padding: 0 6px 0 0;
   border-radius: 0;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 46px;
   transition: background 0.15s ease;
 
   & + .window-row::before {
@@ -443,7 +393,7 @@ button {
     background: var(--hover);
   }
   &.current {
-    background: rgb(122 162 247 / 0.14);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
     box-shadow: inset 3px 0 0 var(--accent);
   }
   &.current .window-title {
@@ -584,6 +534,8 @@ button {
   padding: 10px 12px;
   border-radius: 0;
   text-align: left;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
 
   & + .listed-pane::before {
     content: "";
@@ -598,7 +550,7 @@ button {
     background: var(--hover);
   }
   &.current {
-    background: rgb(122 162 247 / 0.16);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
   }
   .tool-badge {
     grid-row: 1 / span 2;
@@ -684,10 +636,6 @@ button {
   box-shadow: 0 0 0 1.5px var(--panel-2);
 }
 
-.session-row .tool-status {
-  box-shadow: 0 0 0 1.5px var(--panel);
-}
-
 @keyframes pulse {
   50% {
     opacity: 0.35;
@@ -756,7 +704,7 @@ button {
   pointer-events: none;
   transition:
     opacity 0.18s ease,
-    transform 0.22s cubic-bezier(0.32, 0.72, 0, 1),
+    transform 0.22s var(--ease-spring),
     visibility 0.22s;
 
   &.is-open {
@@ -820,8 +768,8 @@ button {
   &[aria-pressed="true"] {
     color: var(--accent);
     box-shadow:
-      0 0 0 0.5px rgb(122 162 247 / 0.45),
-      inset 0 0.5px 0 rgb(122 162 247 / 0.25),
+      0 0 0 0.5px color-mix(in srgb, var(--accent) 45%, transparent),
+      inset 0 0.5px 0 color-mix(in srgb, var(--accent) 25%, transparent),
       0 10px 28px -4px rgb(0 0 0 / 0.58);
   }
 }
@@ -846,7 +794,7 @@ button {
 
   &[aria-pressed="true"] {
     color: var(--accent);
-    background: rgb(122 162 247 / 0.16);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
   }
 }
 
@@ -861,7 +809,7 @@ button {
   transform: scale(0);
   opacity: 0;
   transition:
-    transform 0.2s cubic-bezier(0.32, 0.72, 0, 1),
+    transform 0.2s var(--ease-spring),
     opacity 0.2s ease;
 
   &.visible {
@@ -973,10 +921,10 @@ button {
   visibility: hidden;
   transition:
     opacity 0.18s ease,
-    transform 0.22s cubic-bezier(0.32, 0.72, 0, 1),
-    max-width 0.22s cubic-bezier(0.32, 0.72, 0, 1),
-    padding-inline 0.22s cubic-bezier(0.32, 0.72, 0, 1),
-    margin-inline 0.22s cubic-bezier(0.32, 0.72, 0, 1),
+    transform 0.22s var(--ease-spring),
+    max-width 0.22s var(--ease-spring),
+    padding-inline 0.22s var(--ease-spring),
+    margin-inline 0.22s var(--ease-spring),
     visibility 0.22s;
 
   &.is-visible {
@@ -1135,7 +1083,7 @@ button {
   visibility: hidden;
   transition:
     opacity 0.18s ease,
-    transform 0.22s cubic-bezier(0.32, 0.72, 0, 1),
+    transform 0.22s var(--ease-spring),
     visibility 0.22s;
 
   &.is-visible {
@@ -1162,7 +1110,7 @@ button {
   visibility: hidden;
   transition:
     opacity 0.22s ease,
-    transform 0.22s cubic-bezier(0.32, 0.72, 0, 1),
+    transform 0.22s var(--ease-spring),
     visibility 0s linear 0.22s;
 
   &.is-visible {
@@ -1171,7 +1119,7 @@ button {
     visibility: visible;
     transition:
       opacity 0.14s ease,
-      transform 0.18s cubic-bezier(0.32, 0.72, 0, 1),
+      transform 0.18s var(--ease-spring),
       visibility 0s;
   }
 }
@@ -1277,8 +1225,8 @@ button {
     inset 0 0.5px 0 rgb(255 255 255 / 0.28),
     0 1px 4px rgb(0 0 0 / 0.32);
   transition:
-    transform 0.24s cubic-bezier(0.25, 1, 0.5, 1),
-    width 0.24s cubic-bezier(0.25, 1, 0.5, 1);
+    transform 0.24s var(--ease-out),
+    width 0.24s var(--ease-out);
   pointer-events: none;
 
   &.is-dragging {
@@ -1319,8 +1267,8 @@ button {
   &[aria-expanded="true"] {
     color: var(--accent);
     box-shadow:
-      0 0 0 0.5px rgb(122 162 247 / 0.45),
-      inset 0 0.5px 0 rgb(122 162 247 / 0.24),
+      0 0 0 0.5px color-mix(in srgb, var(--accent) 45%, transparent),
+      inset 0 0.5px 0 color-mix(in srgb, var(--accent) 24%, transparent),
       0 10px 28px -4px rgb(0 0 0 / 0.58);
   }
 }
@@ -1462,7 +1410,7 @@ button {
   }
   &[aria-expanded="true"] {
     color: var(--accent);
-    background: rgb(122 162 247 / 0.16);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
   }
 }
 
@@ -1509,6 +1457,9 @@ button {
   pointer-events: none;
 }
 
+}
+
+@layer overlays {
 #tab-popover,
 #attach-popover,
 #snippets-popover,
@@ -1519,7 +1470,7 @@ button {
   transform: translateY(0) scale(1);
   transition:
     opacity var(--fade),
-    transform 0.22s cubic-bezier(0.32, 0.72, 0, 1),
+    transform 0.22s var(--ease-spring),
     display var(--fade) allow-discrete,
     overlay var(--fade) allow-discrete;
 
@@ -1546,7 +1497,9 @@ button {
   translate: -100% -100%;
   transform-origin: bottom right;
 }
+}
 
+@layer components {
 .dock-sheet {
   width: min(296px, calc(100vw - 20px));
   max-width: 100%;
@@ -1636,7 +1589,7 @@ button {
   }
   &[aria-pressed="true"] {
     color: var(--accent);
-    background: rgb(122 162 247 / 0.16);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
   }
 }
 
@@ -1686,13 +1639,13 @@ button {
   font-size: 13px;
   font-weight: 600;
   color: var(--accent);
-  background: rgb(122 162 247 / 0.1);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
   transition:
     background 0.15s ease,
     transform 0.12s ease;
 
   &:hover {
-    background: rgb(122 162 247 / 0.18);
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
   }
   &:active {
     transform: scale(0.97);
@@ -1706,6 +1659,7 @@ button {
   padding: 5px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   min-height: 0;
 }
 
@@ -1730,8 +1684,8 @@ button {
     transform: scale(0.985);
   }
   &.current {
-    background: rgb(122 162 247 / 0.16);
-    box-shadow: inset 0 0 0 0.5px rgb(122 162 247 / 0.34);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--accent) 34%, transparent);
 
     .tab-sheet-title {
       font-weight: 600;
@@ -1849,7 +1803,7 @@ button {
   transform: scale(0.75);
   transition:
     opacity 0.14s ease,
-    transform 0.16s cubic-bezier(0.32, 0.72, 0, 1);
+    transform 0.16s var(--ease-spring);
 }
 
 .attach-grid {
@@ -1895,20 +1849,20 @@ button {
 
 .attach-tile-photos .attach-tile-icon {
   color: var(--accent);
-  background: rgb(122 162 247 / 0.16);
-  box-shadow: inset 0 0 0 0.5px rgb(122 162 247 / 0.28);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
 .attach-tile-camera .attach-tile-icon {
   color: var(--blocked);
-  background: rgb(247 185 85 / 0.16);
-  box-shadow: inset 0 0 0 0.5px rgb(247 185 85 / 0.28);
+  background: color-mix(in srgb, var(--blocked) 16%, transparent);
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--blocked) 28%, transparent);
 }
 
 .attach-tile-files .attach-tile-icon {
   color: var(--done);
-  background: rgb(158 206 106 / 0.16);
-  box-shadow: inset 0 0 0 0.5px rgb(158 206 106 / 0.28);
+  background: color-mix(in srgb, var(--done) 16%, transparent);
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--done) 28%, transparent);
 }
 
 .attach-tile-label {
@@ -1937,6 +1891,7 @@ button {
   padding: 6px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   min-height: 0;
 }
 
@@ -2011,7 +1966,7 @@ button {
   }
   &:active {
     transform: scale(0.98);
-    background: rgb(122 162 247 / 0.16);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
   }
 }
 
@@ -2058,14 +2013,14 @@ button {
   font-size: 12px;
   font-weight: 700;
   color: var(--error);
-  background: rgb(247 118 142 / 0.14);
+  background: color-mix(in srgb, var(--error) 14%, transparent);
   flex: none;
   transition:
     background 0.14s ease,
     transform 0.12s ease;
 
   &:hover {
-    background: rgb(247 118 142 / 0.24);
+    background: color-mix(in srgb, var(--error) 24%, transparent);
   }
   &:active {
     transform: scale(0.92);
@@ -2093,10 +2048,6 @@ button {
   }
 }
 
-.dock-preview-btn[hidden] {
-  display: none;
-}
-
 #scroll-bottom {
   position: absolute;
   right: 12px;
@@ -2114,7 +2065,7 @@ button {
   pointer-events: none;
   transition:
     opacity 0.18s ease,
-    transform 0.22s cubic-bezier(0.32, 0.72, 0, 1),
+    transform 0.22s var(--ease-spring),
     visibility 0.22s;
 
   &.is-visible {
@@ -2131,7 +2082,7 @@ button {
   background: rgb(30 32 40 / 0.95);
   border: 0;
   box-shadow:
-    0 0 0 0.5px rgb(122 162 247 / 0.55),
+    0 0 0 0.5px color-mix(in srgb, var(--accent) 55%, transparent),
     0 6px 20px rgb(0 0 0 / 0.4);
   border-radius: 8px;
   padding: 6px 10px;
@@ -2171,7 +2122,7 @@ button {
   display: flex;
   width: 200%;
   will-change: transform;
-  transition: transform 0.28s cubic-bezier(0.25, 1, 0.5, 1);
+  transition: transform 0.28s var(--ease-out);
 
   &.is-dragging {
     transition: none;
@@ -2226,7 +2177,7 @@ button {
   &.is-flick {
     background: color-mix(in srgb, var(--accent) 26%, rgb(255 255 255 / 0.08));
     box-shadow:
-      0 0 0 0.5px rgb(122 162 247 / 0.55),
+      0 0 0 0.5px color-mix(in srgb, var(--accent) 55%, transparent),
       inset 0 0.5px 0 rgb(255 255 255 / 0.16);
   }
   & svg {
@@ -2272,10 +2223,10 @@ button {
 
 .kb-keyboard.is-kb-open {
   color: var(--accent);
-  background: rgb(122 162 247 / 0.14);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
   box-shadow:
-    0 0 0 0.5px rgb(122 162 247 / 0.35),
-    inset 0 0.5px 0 rgb(122 162 247 / 0.22);
+    0 0 0 0.5px color-mix(in srgb, var(--accent) 35%, transparent),
+    inset 0 0.5px 0 color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
 .kb-enter {
@@ -2312,7 +2263,7 @@ button {
   &.is-scrubbing {
     background: color-mix(in srgb, var(--accent) 18%, rgb(255 255 255 / 0.08));
     box-shadow:
-      0 0 0 0.5px rgb(122 162 247 / 0.55),
+      0 0 0 0.5px color-mix(in srgb, var(--accent) 55%, transparent),
       inset 0 0.5px 0 rgb(255 255 255 / 0.14);
   }
   &[data-dir="up"] [data-zone="up"],
@@ -2392,7 +2343,7 @@ button {
     border-radius: 999px;
     background: rgb(255 255 255 / 0.22);
     transition:
-      width 0.22s cubic-bezier(0.25, 1, 0.5, 1),
+      width 0.22s var(--ease-out),
       background 0.18s ease;
   }
   &[data-page="0"] .kb-dot:first-child,
@@ -2427,7 +2378,7 @@ button {
   visibility: hidden;
   transition:
     opacity 0.1s ease,
-    transform 0.12s cubic-bezier(0.25, 1, 0.5, 1),
+    transform 0.12s var(--ease-out),
     background 0.12s ease,
     color 0.12s ease;
 
@@ -2444,10 +2395,15 @@ button {
 
 .kb-edit-label {
   display: block;
-  margin: 0 0 4px;
+  margin: 0;
   font-size: 12px;
   font-weight: 600;
   color: var(--muted);
+
+  > span {
+    display: block;
+    margin-bottom: 4px;
+  }
 }
 
 #ime {
@@ -2463,7 +2419,9 @@ button {
   font-size: 16px;
   caret-color: transparent;
 }
+}
 
+@layer overlays {
 [popover] {
   margin: 0;
   padding: 0;
@@ -2489,7 +2447,7 @@ button {
 #menu {
   min-width: 190px;
   padding: 4px;
-  background: rgb(28 31 41 / 0.88);
+  background: var(--glass-bg-strong);
   backdrop-filter: blur(20px) saturate(1.4);
   -webkit-backdrop-filter: blur(20px) saturate(1.4);
   border: 0;
@@ -2529,7 +2487,7 @@ button {
 #toast {
   inset: auto auto var(--toast-bottom, calc(96px + env(safe-area-inset-bottom))) 50%;
   translate: -50% 0;
-  background: rgb(28 31 41 / 0.88);
+  background: var(--glass-bg-strong);
   backdrop-filter: blur(20px) saturate(1.4);
   -webkit-backdrop-filter: blur(20px) saturate(1.4);
   border: 0;
@@ -2540,7 +2498,7 @@ button {
   transform: translateY(0);
   transition:
     opacity var(--fade),
-    transform 0.22s cubic-bezier(0.32, 0.72, 0, 1),
+    transform 0.22s var(--ease-spring),
     display var(--fade) allow-discrete,
     overlay var(--fade) allow-discrete;
 
@@ -2557,11 +2515,10 @@ button {
 #update-bar {
   inset: calc(56px + env(safe-area-inset-top)) auto auto 50%;
   translate: -50% 0;
-  display: flex;
   align-items: center;
   gap: 8px;
   padding: 6px 6px 6px 14px;
-  background: rgb(28 31 41 / 0.88);
+  background: var(--glass-bg-strong);
   backdrop-filter: blur(20px) saturate(1.4);
   -webkit-backdrop-filter: blur(20px) saturate(1.4);
   border: 0;
@@ -2570,8 +2527,8 @@ button {
   font-size: 14px;
   white-space: nowrap;
 
-  &:not(:popover-open) {
-    display: none;
+  &:popover-open {
+    display: flex;
   }
 }
 
@@ -2628,7 +2585,7 @@ dialog {
     color: var(--muted);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    max-height: 40vh;
+    max-height: 40dvh;
     overflow: auto;
   }
 }
@@ -2646,7 +2603,7 @@ dialog {
 }
 
 .copy-area {
-  height: 50vh;
+  height: 50dvh;
   font: 12px/1.35 var(--mono);
 }
 
@@ -2739,7 +2696,7 @@ dialog {
   position: fixed;
   z-index: 31;
   display: flex;
-  background: rgb(28 31 41 / 0.88);
+  background: var(--glass-bg-strong);
   backdrop-filter: blur(20px) saturate(1.4);
   -webkit-backdrop-filter: blur(20px) saturate(1.4);
   border: 0;
@@ -2775,7 +2732,7 @@ dialog {
   transform: translateY(0) scale(1);
   transition:
     opacity 0.22s ease,
-    transform 0.26s cubic-bezier(0.32, 0.72, 0, 1),
+    transform 0.26s var(--ease-spring),
     display 0.26s allow-discrete,
     overlay 0.26s allow-discrete;
 
@@ -2855,7 +2812,7 @@ dialog {
   touch-action: pan-x;
   transition:
     opacity 0.2s ease,
-    transform 0.24s cubic-bezier(0.32, 0.72, 0, 1);
+    transform 0.24s var(--ease-spring);
 }
 
 .fileview-icon-btn {
@@ -2878,7 +2835,7 @@ dialog {
 
   &[aria-pressed="true"] {
     color: var(--accent);
-    background: rgb(122 162 247 / 0.16);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
   }
 }
 
@@ -2947,7 +2904,7 @@ dialog {
   max-width: calc(100vw - 24px);
   transition:
     opacity 0.2s ease,
-    transform 0.24s cubic-bezier(0.32, 0.72, 0, 1);
+    transform 0.24s var(--ease-spring);
 }
 
 .fileview-dock-btn {
@@ -3014,7 +2971,7 @@ dialog {
 .fileview-line-highlight {
   display: inline-block;
   min-width: 100%;
-  background: rgb(122 162 247 / 0.2);
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
   box-shadow: inset 3px 0 0 var(--accent);
   border-radius: 2px;
 }
@@ -3042,7 +2999,7 @@ dialog {
   will-change: transform;
 
   &.is-animating {
-    transition: transform 0.22s cubic-bezier(0.25, 1, 0.5, 1);
+    transition: transform 0.22s var(--ease-out);
   }
 }
 
@@ -3105,19 +3062,27 @@ dialog {
 }
 
 .fileview-progress {
+  appearance: none;
+  border: 0;
   width: 200px;
   height: 4px;
   border-radius: 999px;
   background: rgb(255 255 255 / 0.1);
   overflow: hidden;
-}
 
-.fileview-progress-fill {
-  height: 100%;
-  width: 0%;
-  border-radius: 999px;
-  background: var(--accent);
-  transition: width 0.12s ease;
+  &::-webkit-progress-bar {
+    background: rgb(255 255 255 / 0.1);
+    border-radius: 999px;
+  }
+  &::-webkit-progress-value {
+    background: var(--accent);
+    border-radius: 999px;
+    transition: width 0.12s ease;
+  }
+  &::-moz-progress-bar {
+    background: var(--accent);
+    border-radius: 999px;
+  }
 }
 
 .fileview-file-badge {
@@ -3178,20 +3143,27 @@ dialog {
   gap: 8px;
   margin-top: 6px;
 }
+}
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+@layer utilities {
+  [hidden] {
+    display: none !important;
   }
 
-  #tab-popover,
-  #attach-popover,
-  #snippets-popover,
-  #settings-popover {
-    transform: none !important;
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+
+    #tab-popover,
+    #attach-popover,
+    #snippets-popover,
+    #settings-popover {
+      transform: none !important;
+    }
   }
 }

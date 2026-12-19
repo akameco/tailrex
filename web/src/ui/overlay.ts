@@ -23,7 +23,7 @@ export function dialog(options: DialogOptions): Promise<string | null> {
       h(
         "div",
         { className: "dialog-actions" },
-        h("button", { type: "button", className: "btn", commandfor: "dialog", command: "close" }, t("キャンセル", "Cancel")),
+        h("button", { formnovalidate: true, value: CANCELLED, className: "btn" }, t("キャンセル", "Cancel")),
         h("button", { value: CONFIRMED, className: cx("btn", options.danger ? "btn-danger" : "btn-primary") }, options.ok ?? "OK"),
       ),
     ),
@@ -49,11 +49,11 @@ export function showTextDialog(title: string, text: string) {
   if (root.open) root.close();
   root.replaceChildren(
     h(
-      "div",
-      { className: "dialog-card" },
+      "form",
+      { method: "dialog", className: "dialog-card" },
       h("h2", {}, title),
       area,
-      h("div", { className: "dialog-actions" }, h("button", { className: "btn btn-primary", commandfor: "dialog", command: "close" }, t("閉じる", "Close"))),
+      h("div", { className: "dialog-actions" }, h("button", { value: CANCELLED, className: "btn btn-primary" }, t("閉じる", "Close"))),
     ),
   );
   root.showModal();

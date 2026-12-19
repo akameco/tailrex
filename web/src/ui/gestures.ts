@@ -104,6 +104,12 @@ function startScrollMomentum(velocity: number, at: Point) {
 
 const isLinkModifier = (e: { metaKey: boolean; ctrlKey: boolean }) => e.metaKey || e.ctrlKey;
 
+function vibrate(ms: number) {
+  try {
+    navigator.vibrate?.(ms);
+  } catch {}
+}
+
 function clearHoverLink() {
   app.view?.setHoverLink(null);
   box().classList.remove("link-cursor");
@@ -213,7 +219,7 @@ function onLongPress(pressed: Gesture) {
   pressed.longPress = undefined;
   const { view } = app;
   if (pressed.mode !== "pending" || pressed.moved || !view) return;
-  navigator.vibrate?.(LONG_PRESS_VIBRATION_MS);
+  vibrate(LONG_PRESS_VIBRATION_MS);
   const cell = touchCellAt(pressed.start.x, pressed.start.y);
   if (cell && app.current && !view.reflowing && view.modes().drags) {
     pressed.mode = "app-drag";
@@ -458,5 +464,12 @@ export function setUpGestures() {
   document.addEventListener("keyup", (e) => {
     if (!isLinkModifier(e)) clearHoverLink();
   });
-  addEventListener("blur", clearHoverLink);
+  addEventListener("blur", () => {
+    clearHoverLink();
+    stopScrollMomentum();
+    if (gesture?.mode === "pane-swipe") paneManager.cancelSwipe();
+    touches.clear();
+    pinch = null;
+    endGesture();
+  });
 }
