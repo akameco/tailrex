@@ -1,17 +1,52 @@
 import { store } from "../app";
 import { headline } from "../core/headline";
+import { applySeenMark, marksOf, seenMapOf } from "../core/seen-done";
 import { blockName as nameOf, windowName as windowNameOf } from "../core/names";
 import { detectTool, processFallbackLabel, type ToolId } from "../core/tool-icon";
 import { cx, h } from "../dom";
 import { t } from "../i18n";
 import { select } from "../navigation";
+import { readJson, storageKey, writeJson } from "../settings";
 import { orderedBlocks, worstStatus, type ProgramStatus, type SessionEntry, type WindowView } from "../store";
 
 const titleOf = (blockId: string) => store.titles.get(blockId);
 
 export const blockName = (blockId: string, fallback?: string) => nameOf(titleOf, blockId, fallback);
 
-export const statusOf = (blockId: string) => store.status.get(blockId);
+const isObject = (value: unknown): value is object => typeof value === "object" && value !== null;
+let seenDone = seenMapOf(readJson("seenDone", isObject));
+
+const isSeenDone = (blockId: string, status: ProgramStatus) =>
+  status.status === "done" && seenDone.get(blockId) === (status.updatedAt ?? "");
+
+export function statusOf(blockId: string) {
+  const status = store.status.get(blockId);
+  return status && !isSeenDone(blockId, status) ? status : undefined;
+}
+
+function saveSeenDone() {
+  const merged = seenMapOf(readJson("seenDone", isObject));
+  for (const mark of marksOf(seenDone)) applySeenMark(merged, mark);
+  seenDone = merged;
+  writeJson("seenDone", Object.fromEntries(seenDone));
+}
+
+export function markDoneSeen(blockId: string): boolean {
+  const status = store.status.get(blockId);
+  if (!status || status.status !== "done" || isSeenDone(blockId, status)) return false;
+  if (!applySeenMark(seenDone, { blockId, updatedAt: status.updatedAt ?? "" })) return false;
+  saveSeenDone();
+  return true;
+}
+
+export function syncSeenAcrossTabs(onChange: () => void) {
+  window.addEventListener("storage", (event) => {
+    if (event.key !== storageKey("seenDone")) return;
+    const stored = seenMapOf(readJson("seenDone", isObject));
+    const changed = marksOf(stored).filter((mark) => applySeenMark(seenDone, mark)).length > 0;
+    if (changed) onChange();
+  });
+}
 
 export const windowStatus = (window: WindowView) => worstStatus(orderedBlocks(window).map((b) => statusOf(b.block_id)));
 

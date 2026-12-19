@@ -22,6 +22,7 @@ import {
 } from "./ui/layout";
 import { clearSelection, copyFromApp } from "./ui/selection";
 import { flashPaneMinimap, hidePaneMinimap, updatePaneMinimapSwipe } from "./ui/pane-minimap";
+import { markDoneSeen } from "./ui/status";
 import { closeDockPopovers, renderStatus, setPanePillSwipeProgress, setScrollBottomVisible } from "./ui/topbar";
 
 const isPaneTarget = (value: unknown): value is PaneTarget =>
@@ -173,6 +174,7 @@ export function select(
   app.current = { sessionId, windowId: window.window_id, blockId: block.block_id };
   lastBlockByWindow.set(window.window_id, block.block_id);
   saveNavigation();
+  if (focusOnMac && !document.hidden) markDoneSeen(block.block_id);
   if (changed) {
     if (orderedBlocks(window).length < 2) hidePaneMinimap();
     else if (prev !== null) flashPaneMinimap(window, block.block_id);

@@ -5,7 +5,7 @@ import { $, cx, h } from "../dom";
 import { t } from "../i18n";
 import { select } from "../navigation";
 import { orderedBlocks } from "../store";
-import { blockTool, windowName } from "./status";
+import { blockTool, statusOf, windowName } from "./status";
 import { toolBadge } from "./tool-icons";
 
 const GROUP_TITLE: Record<ListedStatus, string> = {
@@ -19,7 +19,7 @@ function listedPanes(): ListedPane[] {
   return store.sessions.flatMap((session) =>
     (session.view?.windows ?? []).flatMap((window, windowIndex) =>
       orderedBlocks(window).flatMap((block) => {
-        const status = store.status.get(block.block_id);
+        const status = statusOf(block.block_id);
         if (!status) return [];
         return [
           {
