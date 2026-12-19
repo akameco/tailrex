@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isKeybarExpanded } from "../web/src/core/keybar-state";
+import { isKeybarExpanded, keyboardWasDismissed } from "../web/src/core/keybar-state";
 import { MobileNavStack, type HistoryLike, type NavView } from "../web/src/core/nav-stack";
 import { computeContainerScrollLeft } from "../web/src/core/pill-scroll";
 import { filterListedPanes, filterSessions, hasAttentionStatus, matchesQuery } from "../web/src/core/sidebar-filter";
@@ -153,6 +153,22 @@ describe("isKeybarExpanded", () => {
     expect(isKeybarExpanded({ imeFocused: true, composing: false, keyboardOpen: true, touchScreen: true })).toBe(true);
     expect(isKeybarExpanded({ imeFocused: false, composing: true, keyboardOpen: false, touchScreen: true })).toBe(true);
     expect(isKeybarExpanded({ imeFocused: true, composing: false, keyboardOpen: false, touchScreen: false })).toBe(true);
+  });
+});
+
+describe("keyboardWasDismissed", () => {
+  const closed = { imeFocused: true, keyboardOpen: false, touchScreen: true, width: 390 };
+
+  test("reports a keyboard that closed while the input kept focus", () => {
+    expect(keyboardWasDismissed({ width: 390 }, closed)).toBe(true);
+  });
+
+  test("ignores a keyboard that has not been seen open, a rotation, and non-touch screens", () => {
+    expect(keyboardWasDismissed(null, closed)).toBe(false);
+    expect(keyboardWasDismissed({ width: 844 }, closed)).toBe(false);
+    expect(keyboardWasDismissed({ width: 390 }, { ...closed, touchScreen: false })).toBe(false);
+    expect(keyboardWasDismissed({ width: 390 }, { ...closed, imeFocused: false })).toBe(false);
+    expect(keyboardWasDismissed({ width: 390 }, { ...closed, keyboardOpen: true })).toBe(false);
   });
 });
 

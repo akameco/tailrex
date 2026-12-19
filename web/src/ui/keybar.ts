@@ -9,7 +9,7 @@ import {
   type ArrowKey,
   type KeyGestureKind,
 } from "../core/keybar-gesture";
-import { isKeybarExpanded } from "../core/keybar-state";
+import { isKeybarExpanded, keyboardWasDismissed, type KeyboardSighting } from "../core/keybar-state";
 import { $, cx, h } from "../dom";
 import { t } from "../i18n";
 import type { Mods } from "../input";
@@ -649,13 +649,18 @@ export function renderKeybar() {
 export function setUpKeybar() {
   const field = imeField();
   let composing = false;
+  let seenOpen: KeyboardSighting = null;
   const syncExpanded = () => {
-    keyboardOpen = isKeybarExpanded({
+    const now = {
       imeFocused: document.activeElement === field,
-      composing,
       keyboardOpen: keyboardVisible(),
       touchScreen: isTouchScreen(),
-    });
+      width: visualViewport?.width ?? innerWidth,
+    };
+    const dismissed = keyboardWasDismissed(seenOpen, now);
+    seenOpen = now.keyboardOpen ? { width: now.width } : null;
+    if (dismissed) return field.blur();
+    keyboardOpen = isKeybarExpanded({ ...now, composing });
     syncKeyboardState();
   };
   field.addEventListener("focus", syncExpanded);
