@@ -2,11 +2,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { decodePng, encodeRgbaPng } from "../scripts/build";
 import { checkZigVersion, computeVtHash, isVtUpToDate } from "../scripts/build-vt";
 import { detectInstallMode, migrateLegacyState } from "../scripts/cli";
 import { renderFormula } from "../scripts/formula";
 import { agentPlist, parsePlistEnv, parsePlistWorkDir, resolveStableBunPath } from "../scripts/launchd";
-import { parseReleaseArgs, planPublishSteps } from "../scripts/release";
+import { parseReleaseArgs, planPublishSteps, writeTarGz } from "../scripts/release";
 import { createLoginRefresher } from "../server/access";
 import {
   applyStateEnv,
@@ -385,5 +386,41 @@ describe("scripts/release", () => {
       skipTap: true,
     });
     expect(withoutTap.map((s) => s.id)).toEqual(["git-tag", "git-push-tag", "gh-release"]);
+  });
+
+  test("writeTarGz packages nested files into a standard gzip tarball via Bun.Archive", async () => {
+    const stageDir = makeTempDir("rex-web-stage-");
+    mkdirSync(join(stageDir, "dist", "fonts"), { recursive: true });
+    writeFileSync(join(stageDir, "server.js"), "console.log('ok');\n");
+    writeFileSync(join(stageDir, "dist", "fonts", "font.woff2"), "wOF2");
+    const tarball = join(makeTempDir("rex-web-tar-"), "bundle.tar.gz");
+
+    await writeTarGz(stageDir, tarball);
+
+    const files = await new Bun.Archive(await Bun.file(tarball).bytes()).files();
+    expect([...files.keys()].sort()).toEqual(["dist/fonts/font.woff2", "server.js"]);
+    expect(await files.get("server.js")!.text()).toBe("console.log('ok');\n");
+
+    const listed = Bun.spawnSync(["tar", "-tzf", tarball], { stdout: "pipe", stderr: "pipe" });
+    expect(listed.exitCode).toBe(0);
+    expect(listed.stdout.toString().trim().split("\n").sort()).toEqual(["dist/fonts/font.woff2", "server.js"]);
+  });
+});
+
+describe("scripts/build Bun.Image", () => {
+  test("resizes RGBA PNG while preserving alpha channel and exact dimensions", async () => {
+    const rgba = new Uint8Array(16 * 16 * 4);
+    for (let i = 0; i < 16 * 16; i++) {
+      rgba[i * 4] = 255;
+      rgba[i * 4 + 1] = 255;
+      rgba[i * 4 + 2] = 255;
+      rgba[i * 4 + 3] = i % 2 === 0 ? 255 : 0;
+    }
+    const sourcePng = encodeRgbaPng(16, 16, rgba);
+    const resized = await new Bun.Image(sourcePng).resize(8, 8).png().bytes();
+    const decoded = decodePng(resized);
+    expect(decoded.width).toBe(8);
+    expect(decoded.height).toBe(8);
+    expect(decoded.colorType).toBe(6);
   });
 });

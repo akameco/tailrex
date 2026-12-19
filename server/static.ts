@@ -105,20 +105,31 @@ export const serveDirectory = (dir: string, frameOrigins: readonly string[] = []
   const rootDir = resolve(dir);
   const baseSecurityHeaders = securityHeaders(frameOrigins);
   const compressedCache = new Map<string, Uint8Array<ArrayBuffer>>();
+  const compressedInflight = new Map<string, Promise<Uint8Array<ArrayBuffer>>>();
 
   const getCompressed = async (filePath: string, file: ReturnType<typeof Bun.file>, size: number, mtimeMs: number, encoding: Encoding) => {
     const key = `${filePath}|${size}|${mtimeMs}|${encoding}`;
     const hit = compressedCache.get(key);
     if (hit) return hit;
-    const raw = await file.bytes();
-    const compressed = encoding === "zstd" ? Bun.zstdCompressSync(raw) : Bun.gzipSync(raw);
-    const out = compressed.byteLength < raw.byteLength ? new Uint8Array(compressed) : new Uint8Array(0);
-    if (compressedCache.size >= MAX_COMPRESSED_CACHE_ENTRIES) {
-      const oldest = compressedCache.keys().next().value;
-      if (oldest !== undefined) compressedCache.delete(oldest);
-    }
-    compressedCache.set(key, out);
-    return out;
+    const inflight = compressedInflight.get(key);
+    if (inflight) return inflight;
+    const task = (async () => {
+      try {
+        const raw = await file.bytes();
+        const compressed = encoding === "zstd" ? await Bun.zstdCompress(raw) : Bun.gzipSync(raw);
+        const out = compressed.byteLength < raw.byteLength ? new Uint8Array(compressed) : new Uint8Array(0);
+        if (compressedCache.size >= MAX_COMPRESSED_CACHE_ENTRIES) {
+          const oldest = compressedCache.keys().next().value;
+          if (oldest !== undefined) compressedCache.delete(oldest);
+        }
+        compressedCache.set(key, out);
+        return out;
+      } finally {
+        compressedInflight.delete(key);
+      }
+    })();
+    compressedInflight.set(key, task);
+    return task;
   };
 
   return async (req: Request) => {

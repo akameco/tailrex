@@ -464,11 +464,23 @@ describe("static files", () => {
     expect(fontRes.status).toBe(200);
     expect(fontRes.headers.get("content-encoding")).toBeNull();
     expect(fontRes.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+
+    const concurrent = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        handler(new Request("http://127.0.0.1/app.js", { headers: { "accept-encoding": "zstd" } })),
+      ),
+    );
+    for (const res of concurrent) {
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-encoding")).toBe("zstd");
+      const raw = new Uint8Array(await res.arrayBuffer());
+      expect(Buffer.from(Bun.zstdDecompressSync(raw)).toString("utf8")).toBe(appText);
+    }
   });
 });
 
 describe("http & server helpers", () => {
-  test("readJson enforces streamed byte cap", async () => {
+  test("readJson enforces streamed byte cap and concatenates multi-chunk JSON", async () => {
     const oversized = new Request("http://127.0.0.1/api/test", {
       method: "POST",
       body: JSON.stringify({ data: "x".repeat(200) }),
@@ -480,6 +492,19 @@ describe("http & server helpers", () => {
       body: JSON.stringify({ ok: true }),
     });
     expect(await readJson(valid, 64)).toEqual({ ok: true });
+
+    const enc = new TextEncoder();
+    const chunked = new Request("http://127.0.0.1/api/test", {
+      method: "POST",
+      body: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(enc.encode('{"multi":'));
+          controller.enqueue(enc.encode("[1,2,3]}"));
+          controller.close();
+        },
+      }),
+    });
+    expect(await readJson(chunked, 128)).toEqual({ multi: [1, 2, 3] });
   });
 
   test("parsePort reports the failing environment variable name and resolveDistDir respects overrides", () => {
