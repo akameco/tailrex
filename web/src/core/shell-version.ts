@@ -3,7 +3,18 @@ export const VERSION_META = "rex-web-version";
 export const REFRESH_SHELL = "refresh-shell";
 export const SHELL_UPDATED = "shell-updated";
 
+export const CURRENT_SHELL_CACHE = "rex-web-current";
+const SHELL_CACHE_PREFIX = "rex-web-shell-";
+const POLICY_HEADERS = ["content-security-policy", "x-frame-options"];
+
+export const shellCacheName = (version: string) => `${SHELL_CACHE_PREFIX}${version}`;
+export const isShellCache = (name: string) => name.startsWith(SHELL_CACHE_PREFIX);
+
 export const versionMetaTag = (version: string) => `<meta name="${VERSION_META}" content="${version}" />`;
+
+export const stampedVersion = (html: string) => html.match(new RegExp(`<meta name="${VERSION_META}" content="([^"]+)"`))?.[1] ?? null;
+
+export const servedPolicy = (response: Response | undefined | null) => POLICY_HEADERS.map((name) => response?.headers.get(name) ?? "").join("\n");
 
 export function stampVersion(html: string, version: string) {
   const anchor = "<title>";

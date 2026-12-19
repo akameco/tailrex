@@ -23,6 +23,7 @@ type Pending = { resolve: (value: any) => void; reject: (error: Error) => void }
 
 const PROBE_METHOD = "session.list";
 const PROBE_TIMEOUT_MS = 4000;
+const CONNECTING_PATIENCE = 3;
 
 export class RexControl {
   state: ControlState = "closed";
@@ -164,15 +165,20 @@ export class RexControl {
   probe({ quietForMs = 0, timeoutMs = PROBE_TIMEOUT_MS } = {}) {
     const ws = this.#ws;
     if (!ws || this.#stopped || this.#probeTimer || Date.now() - this.#heardAt < quietForMs) return;
-    if (this.state === "open") this.call(PROBE_METHOD).catch(() => {});
-    this.#probeTimer = setTimeout(() => {
-      this.#probeTimer = undefined;
-      if (this.#ws !== ws) return;
-      this.#abandon?.();
-      for (const listener of this.#stallListeners) listener();
-      this.#reconnectAttempt = 0;
-      this.connect().catch(() => {});
-    }, timeoutMs);
+    const wasOpen = this.state === "open";
+    if (wasOpen) this.call(PROBE_METHOD).catch(() => {});
+    this.#probeTimer = setTimeout(
+      () => {
+        this.#probeTimer = undefined;
+        if (this.#ws !== ws) return;
+        this.#abandon?.();
+        if (!wasOpen) return this.#scheduleReconnect();
+        for (const listener of this.#stallListeners) listener();
+        this.#reconnectAttempt = 0;
+        this.connect().catch(() => {});
+      },
+      wasOpen ? timeoutMs : timeoutMs * CONNECTING_PATIENCE,
+    );
   }
 
   close() {

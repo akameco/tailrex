@@ -1,13 +1,20 @@
-import { FONT_DIR } from "../src/core/fonts";
 import { FILE_NAME_HEADER, SHARE_CACHE, SHARE_LANDING, SHARED_TEXT, sharedFilePath } from "../src/core/share";
-import { REFRESH_SHELL, SHELL_UPDATED, VERSION_FILE, versionIn } from "../src/core/shell-version";
+import {
+  CURRENT_SHELL_CACHE,
+  REFRESH_SHELL,
+  SHELL_UPDATED,
+  VERSION_FILE,
+  isShellCache,
+  servedPolicy,
+  shellCacheName,
+  stampedVersion,
+  versionIn,
+} from "../src/core/shell-version";
 
 declare const self: ServiceWorkerGlobalScope;
 
-const SHELL_CACHE = "rex-web-v7";
 const INDEX = "./index.html";
 const SHELL = ["./", INDEX, "./app.js", "./style.css", "./rexvt.wasm", "./manifest.webmanifest", "./icon.svg", "./icon-192.png", "./icon-badge-96.png"];
-const KEPT_CACHES = new Set([SHELL_CACHE, SHARE_CACHE]);
 const REFRESH_AT_MOST_EVERY_MS = 30_000;
 const TEST_NOTIFICATION_TAG = "rex-web-test";
 const ANSWER_FAILED_TAG = "rex-web-answer";
@@ -18,27 +25,67 @@ const SEE_OTHER = 303;
 const inScope = (path: string) => new URL(path, self.registration.scope);
 const japanese = () => self.navigator.language.toLowerCase().startsWith("ja");
 
-async function latestVersion() {
+type Published = { version: string; response: Response };
+
+async function latestVersion(): Promise<Published | null> {
   const response = await fetch(inScope(VERSION_FILE), { cache: "no-store" }).catch(() => null);
   const version = await versionIn(response?.clone());
   return response && version ? { version, response } : null;
 }
 
-async function downloaded(path: string) {
-  const response = await fetch(inScope(path), { cache: "no-cache" });
+async function downloaded(path: string | URL) {
+  const response = await fetch(inScope(String(path)), { cache: "reload" });
   if (!response.ok) throw new Error(`${path}: ${response.status}`);
   return new Response(await response.blob(), { headers: response.headers });
 }
 
-async function storeShell(versionFile: Response | null) {
+const storedVersionFile = async () => (await caches.open(CURRENT_SHELL_CACHE)).match(inScope(VERSION_FILE));
+
+let currentShell: string | null = null;
+const shellOfClient = new Map<string, string>();
+
+async function shellInUse() {
+  if (!currentShell) {
+    const version = await versionIn(await storedVersionFile());
+    currentShell = version && shellCacheName(version);
+  }
+  return currentShell;
+}
+
+async function alsoUsedFrom(shell: string | null) {
+  if (!shell) return [];
+  const always = new Set(SHELL.map((path) => inScope(path).href));
+  const requests = (await (await caches.open(shell)).keys()).filter((request) => !always.has(request.url));
+  const fetched = await Promise.all(requests.map(async (request) => ({ request, response: await downloaded(request.url).catch(() => null) })));
+  return fetched.flatMap(({ request, response }) => (response ? [{ request, response }] : []));
+}
+
+async function storeShell(latest: Published) {
   const files = await Promise.all(SHELL.map(downloaded));
-  const cache = await caches.open(SHELL_CACHE);
-  const kept = new Set([...SHELL, VERSION_FILE].map((path) => inScope(path).href));
-  await Promise.all(SHELL.map((path, index) => cache.put(inScope(path), files[index]!)));
-  if (versionFile) await cache.put(inScope(VERSION_FILE), versionFile);
-  const fonts = inScope(`./${FONT_DIR}/`).href;
-  const leftovers = (await cache.keys()).filter((request) => !kept.has(request.url) && !request.url.startsWith(fonts));
-  await Promise.all(leftovers.map((request) => cache.delete(request)));
+  const index = await files[SHELL.indexOf(INDEX)]!.clone().text();
+  if (stampedVersion(index) !== latest.version) throw new Error("the shell changed while it was downloading");
+  const extras = await alsoUsedFrom(await shellInUse());
+  const name = shellCacheName(latest.version);
+  const cache = await caches.open(name);
+  await Promise.all([
+    ...SHELL.map((path, at) => cache.put(inScope(path), files[at]!)),
+    ...extras.map(({ request, response }) => cache.put(request, response)),
+  ]);
+  await (await caches.open(CURRENT_SHELL_CACHE)).put(inScope(VERSION_FILE), latest.response);
+  currentShell = name;
+}
+
+async function dropUnusedCaches() {
+  const open = new Set((await self.clients.matchAll({ type: "window", includeUncontrolled: true })).map((client) => client.id));
+  for (const id of shellOfClient.keys()) if (!open.has(id)) shellOfClient.delete(id);
+  const someShellUnknown = [...open].some((id) => !shellOfClient.has(id));
+  const kept = new Set([SHARE_CACHE, CURRENT_SHELL_CACHE, await shellInUse(), ...shellOfClient.values()]);
+  const unused = (await caches.keys()).filter((name) => !kept.has(name) && !(someShellUnknown && isShellCache(name)));
+  await Promise.all(unused.map((name) => caches.delete(name)));
+}
+
+async function tellWindows(type: string) {
+  for (const client of await self.clients.matchAll({ type: "window" })) client.postMessage({ type });
 }
 
 let refreshing: Promise<void> | null = null;
@@ -48,10 +95,12 @@ async function refreshIfChanged() {
   const latest = await latestVersion();
   if (!latest) return;
   refreshedAt = Date.now();
-  const cache = await caches.open(SHELL_CACHE);
-  if ((await versionIn(await cache.match(inScope(VERSION_FILE)))) === latest.version) return;
-  await storeShell(latest.response);
-  for (const client of await self.clients.matchAll({ type: "window" })) client.postMessage({ type: SHELL_UPDATED });
+  const stored = await storedVersionFile();
+  const sameVersion = (await versionIn(stored?.clone())) === latest.version;
+  if (sameVersion && servedPolicy(stored) === servedPolicy(latest.response)) return dropUnusedCaches();
+  await storeShell(latest);
+  await dropUnusedCaches();
+  if (!sameVersion) await tellWindows(SHELL_UPDATED);
 }
 
 function refreshShell() {
@@ -69,7 +118,8 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
       const latest = await latestVersion();
-      await storeShell(latest?.response ?? null);
+      if (!latest) throw new Error("no version to install");
+      await storeShell(latest);
       await self.skipWaiting();
     })(),
   );
@@ -82,9 +132,9 @@ self.addEventListener("message", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
-      const stale = (await caches.keys()).filter((name) => !KEPT_CACHES.has(name));
-      await Promise.all(stale.map((name) => caches.delete(name)));
+      await dropUnusedCaches();
       await self.clients.claim();
+      await tellWindows(SHELL_UPDATED);
     })(),
   );
 });
@@ -116,13 +166,10 @@ async function keepShared(request: Request) {
   return Response.redirect(inScope(SHARE_LANDING).href, SEE_OTHER);
 }
 
-async function networkFirst(request: Request) {
+async function networkFirst(request: Request, cache: Cache | null) {
   try {
     const response = await fetch(request);
-    if (response.ok) {
-      const copy = response.clone();
-      void caches.open(SHELL_CACHE).then((cache) => cache.put(request, copy));
-    }
+    if (response.ok && cache) void cache.put(request, response.clone());
     return response;
   } catch {
     return (await caches.match(request)) ?? Response.error();
@@ -145,11 +192,12 @@ self.addEventListener("fetch", (event) => {
 async function shellFirst(event: FetchEvent) {
   const { request } = event;
   const opensApp = request.mode === "navigate" && new URL(request.url).pathname === inScope("./").pathname;
-  const cache = await caches.open(SHELL_CACHE);
-  const cached = await cache.match(opensApp ? inScope(INDEX) : request);
-  if (!cached) return networkFirst(request);
+  const shell = (!opensApp && shellOfClient.get(event.clientId)) || (await shellInUse());
   event.waitUntil(refreshShell());
-  return cached;
+  if (!shell) return networkFirst(request, null);
+  if (opensApp && event.resultingClientId) shellOfClient.set(event.resultingClientId, shell);
+  const cache = await caches.open(shell);
+  return (await cache.match(opensApp ? inScope(INDEX) : request)) ?? networkFirst(request, cache);
 }
 
 type NotificationButton = { action: string; title: string };
