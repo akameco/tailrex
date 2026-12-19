@@ -4,7 +4,15 @@ import { headline, DONE_STAYS_NEWS_MS } from "../web/src/core/headline";
 import { InputQueue, type PendingInput } from "../web/src/core/input-queue";
 import { MAX_WHEEL_STEPS, clickReport, dragReport, scrollAction, type TerminalModes } from "../web/src/core/mouse-report";
 import { blockName, windowName } from "../web/src/core/names";
-import { MAC_USE_MARGIN_MS, macUsedSincePhone } from "../web/src/core/presence";
+import {
+  MAC_USE_MARGIN_MS,
+  PRESENCE_ACTIVE_MS,
+  PRESENCE_AWAY_MS,
+  PRESENCE_ERROR_MS,
+  PRESENCE_IDLE_MS,
+  macUsedSincePhone,
+  nextPresenceCheckMs,
+} from "../web/src/core/presence";
 import { isSharedText } from "../web/src/core/share";
 import { pastedPaths, shellQuote } from "../web/src/core/shell";
 import { bytesRead, readNewestText, type BlockMethod } from "../web/src/core/tail";
@@ -158,6 +166,15 @@ describe("misc", () => {
     const now = 100_000;
     expect(macUsedSincePhone(1, now - 5000, now)).toBe(true);
     expect(macUsedSincePhone(1, now - 1000 - MAC_USE_MARGIN_MS + 1, now)).toBe(false);
+  });
+  test("presence check interval adapts to Mac idle time and failures", () => {
+    expect(nextPresenceCheckMs(0)).toBe(PRESENCE_ACTIVE_MS);
+    expect(nextPresenceCheckMs(119)).toBe(PRESENCE_ACTIVE_MS);
+    expect(nextPresenceCheckMs(120)).toBe(PRESENCE_IDLE_MS);
+    expect(nextPresenceCheckMs(599)).toBe(PRESENCE_IDLE_MS);
+    expect(nextPresenceCheckMs(600)).toBe(PRESENCE_AWAY_MS);
+    expect(nextPresenceCheckMs(null)).toBe(PRESENCE_ERROR_MS);
+    expect(nextPresenceCheckMs(10, true)).toBe(PRESENCE_ERROR_MS);
   });
   test("shared text is told apart from shared files", () => {
     expect(isSharedText("https://h/app/shared/text")).toBe(true);

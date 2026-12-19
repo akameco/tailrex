@@ -32,6 +32,8 @@ export function watchForUpdates() {
     if (data?.type === SHELL_UPDATED) void checkVersion();
   });
   lookForNewVersion();
-  setInterval(lookForNewVersion, CHECK_EVERY_MS);
+  setInterval(() => {
+    if (!document.hidden && navigator.onLine !== false) lookForNewVersion();
+  }, CHECK_EVERY_MS);
   document.addEventListener("visibilitychange", () => document.hidden || lookForNewVersion());
 }
