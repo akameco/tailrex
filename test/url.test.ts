@@ -1,5 +1,19 @@
 import { describe, expect, test } from "bun:test";
-import { extractUrl, findUrls } from "../web/src/core/url";
+import { extractUrl, findUrls, linkFromUri } from "../web/src/core/url";
+
+describe("linkFromUri", () => {
+  test("opens web pages and files from OSC 8 URIs", () => {
+    expect(linkFromUri("https://bun.com/blog/bun-v1.5")).toEqual({ kind: "url", url: "https://bun.com/blog/bun-v1.5" });
+    expect(linkFromUri("file://mac.local/tmp/a%20b.txt")).toEqual({ kind: "file", path: "/tmp/a b.txt", line: null, column: null });
+  });
+
+  test("refuses other schemes and broken URIs", () => {
+    expect(linkFromUri("javascript:alert(1)")).toBeNull();
+    expect(linkFromUri("data:text/html,hi")).toBeNull();
+    expect(linkFromUri("not a uri")).toBeNull();
+    expect(linkFromUri("file:///%E0%A4%A")).toBeNull();
+  });
+});
 
 describe("findUrls", () => {
   test("extracts multiple http and https URLs while stripping trailing punctuation", () => {

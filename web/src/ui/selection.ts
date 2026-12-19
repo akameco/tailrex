@@ -2,7 +2,7 @@ import { app } from "../app";
 import { extractLink, type ExtractedLink } from "../core/url";
 import { $ } from "../dom";
 import { t } from "../i18n";
-import { orderSelection, wholeScreenSelection, type Point, type Selection } from "../vt";
+import { orderSelection, wholeScreenSelection, type LinkHit, type Point, type Selection } from "../vt";
 import { sendDrag } from "./app-drag";
 import { openFilePreview } from "./fileview";
 import { onViewportChange } from "./layout";
@@ -19,14 +19,18 @@ const ENDS = ["start", "end"] as const;
 // A range selected inside a program by a forwarded drag; the handles re-drag it.
 let appRange: { anchor: Point; head: Point } | null = null;
 let selectedLink: ExtractedLink | null = null;
+// The link a tap selected: an OSC 8 link's text is not its URL.
+let selectedHit: LinkHit | null = null;
 
 const appSelection = () => (appRange ? orderSelection(appRange.anchor, appRange.head) : null);
+const selectionCopyText = () => selectedHit?.uri ?? app.view?.selectedText() ?? "";
 
 export function setSelection(selection: Selection | null) {
   const view = app.view;
   if (!view) return;
   appRange = null;
   selectedLink = null;
+  selectedHit = null;
   view.setSelection(selection);
   placeHandles();
   selectionBar().hidden = true;
@@ -78,9 +82,10 @@ export function openLink(link: ExtractedLink) {
   else void openFilePreview(link.path, { line: link.line });
 }
 
-export function finishSelection() {
+export function finishSelection(hit: LinkHit | null = null) {
+  selectedHit = hit;
   showSelectionBar();
-  const text = app.view?.selectedText() ?? "";
+  const text = selectionCopyText();
   if (text) void copyOnSelect(text);
 }
 
@@ -129,7 +134,7 @@ function showSelectionBar() {
   bar.hidden = !selection;
   if (!view || !selection) return;
   const openButton = $("#sel-open");
-  selectedLink = extractLink(view.selectedText());
+  selectedLink = selectedHit?.link ?? extractLink(view.selectedText());
   openButton.hidden = selectedLink === null;
   openButton.dataset.url = selectedLink?.kind === "url" ? selectedLink.url : "";
 
@@ -147,7 +152,7 @@ function showSelectionBar() {
 }
 
 export async function copySelection() {
-  const text = app.view?.selectedText() ?? "";
+  const text = selectionCopyText();
   if (!text) return;
   clearSelection();
   await copyOrShow(text, { copied: t("コピーしました", "Copied"), title: t("選択したテキスト", "Selected text") });
@@ -230,7 +235,7 @@ export function setUpSelection() {
 
   document.addEventListener("copy", (e) => {
     if (document.querySelector("dialog[open]")) return;
-    const text = app.view?.selectedText() ?? "";
+    const text = selectionCopyText();
     if (!text || !e.clipboardData) return;
     e.preventDefault();
     e.clipboardData.setData("text/plain", text);

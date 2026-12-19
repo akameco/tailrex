@@ -109,6 +109,45 @@ test.skipIf(!existsSync(wasmPath))("linkAt joins TUI hard-wrapped underlined or 
   expect(standaloneBottom?.link).toEqual({ kind: "file", path: "/tmp/b.png", line: null, column: null });
 });
 
+const osc8 = (uri: string, text: string) => `\x1b]8;id=x;${uri}\x1b\\${text}\x1b]8;;\x1b\\`;
+
+test.skipIf(!existsSync(wasmPath))("linkAt opens an OSC 8 link whose text is not its URL", async () => {
+  const f = await term(30, 3, `see ${osc8("https://bun.com/blog/bun-v1.5", "Bun 1.5")} now`);
+  const hit = linkAt(f, 5, 0);
+  expect(hit?.link).toEqual({ kind: "url", url: "https://bun.com/blog/bun-v1.5" });
+  expect(hit?.uri).toBe("https://bun.com/blog/bun-v1.5");
+  expect(hit ? selectionText(f, hit.selection) : "").toBe("Bun 1.5");
+  expect(linkAt(f, 1, 0)).toBeNull();
+  expect(linkAt(f, 12, 0)).toBeNull();
+});
+
+test.skipIf(!existsSync(wasmPath))("linkAt keeps separate OSC 8 links apart and follows one across indented rows", async () => {
+  const f = await term(20, 4, `${osc8("https://a.example/", "A")} ${osc8("https://b.example/", "B")}\r\n${osc8("https://c.example/", "long")}\r\n  ${osc8("https://c.example/", "title")}`);
+  expect(linkAt(f, 0, 0)?.link).toEqual({ kind: "url", url: "https://a.example/" });
+  expect(linkAt(f, 2, 0)?.link).toEqual({ kind: "url", url: "https://b.example/" });
+  const wrapped = linkAt(f, 3, 2);
+  expect(wrapped?.uri).toBe("https://c.example/");
+  expect(wrapped?.selection).toEqual({ startCol: 0, startRow: 1, endCol: 6, endRow: 2 });
+});
+
+test.skipIf(!existsSync(wasmPath))("linkAt ignores OSC 8 links with unsafe schemes", async () => {
+  const f = await term(30, 2, osc8("javascript:alert(1)", "click me"));
+  expect(linkAt(f, 2, 0)).toBeNull();
+});
+
+test.skipIf(!existsSync(wasmPath))("OSC 8 links survive the reflowed copy", async () => {
+  const mod = await loadVtModule(async () => (await Bun.file(wasmPath).arrayBuffer()) as ArrayBuffer);
+  const wide = await VtTerminal.create(mod);
+  wide.initBlank(40, 3);
+  wide.write(new TextEncoder().encode(`go ${osc8("https://bun.com/", "Bun docs here")}`));
+  const narrow = await VtTerminal.create(mod);
+  narrow.initBlank(8, 4);
+  narrow.write(wide.formatVt());
+  const f = narrow.render()!;
+  expect(linkAt(f, 1, 1)?.uri).toBe("https://bun.com/");
+  expect(linkAt(f, 0, 0)).toBeNull();
+});
+
 test("expandSelection keeps the initial anchor range and extends in either direction", () => {
   const anchor = { startCol: 4, startRow: 1, endCol: 8, endRow: 1 };
   expect(expandSelection(anchor, { col: 6, row: 1 })).toEqual(anchor);
