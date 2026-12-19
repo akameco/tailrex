@@ -1,3 +1,4 @@
+import { dropIndex, moveItem, shiftDirection } from "../core/reorder";
 import { $, cx, h } from "../dom";
 import { t } from "../i18n";
 import { isStringArray, readJson, writeJson } from "../settings";
@@ -7,7 +8,39 @@ import { dialog, toast } from "./overlay";
 const DEFAULT_SNIPPETS = ["/clear", "/compact", "yes", "continue", "git status"];
 const ENTER_CODEPOINT = 13;
 
+const LONG_PRESS_MS = 350;
+const LONG_PRESS_VIBRATION_MS = 10;
+const TOUCH_SLOP_PX = 8;
+const MOUSE_SLOP_PX = 4;
+const AUTOSCROLL_EDGE_PX = 28;
+const AUTOSCROLL_STEP_PX = 6;
+
+type Drag = {
+  rows: HTMLElement[];
+  mids: number[];
+  step: number;
+  minDy: number;
+  maxDy: number;
+  startY: number;
+  startScroll: number;
+  to: number;
+  raf: number;
+};
+
+type Press = {
+  row: HTMLElement;
+  from: number;
+  pointerId: number;
+  isMouse: boolean;
+  downX: number;
+  downY: number;
+  lastY: number;
+  timer: ReturnType<typeof setTimeout> | undefined;
+  drag: Drag | undefined;
+};
+
 let editMode = false;
+let press: Press | undefined;
 
 const loadSnippets = () => readJson("snippets", isStringArray) ?? [...DEFAULT_SNIPPETS];
 const saveSnippets = (snippets: string[]) => writeJson("snippets", snippets);
@@ -20,6 +53,113 @@ function sendSnippet(text: string) {
 function closeSnippetsPopover() {
   const popover = $("#snippets-popover");
   if (popover.matches(":popover-open")) popover.hidePopover();
+}
+
+function clearPress() {
+  if (!press) return;
+  clearTimeout(press.timer);
+  if (press.drag) cancelAnimationFrame(press.drag.raf);
+  if (press.row.hasPointerCapture(press.pointerId)) press.row.releasePointerCapture(press.pointerId);
+  $("#snippets-list").classList.remove("is-reordering");
+  press = undefined;
+}
+
+function updateDrag() {
+  if (!press?.drag) return;
+  const { from, drag } = press;
+  const scrolled = $("#snippets-list").scrollTop - drag.startScroll;
+  const dy = Math.min(drag.maxDy, Math.max(drag.minDy, press.lastY - drag.startY + scrolled));
+  drag.to = dropIndex(drag.mids, from, drag.mids[from]! + dy);
+  drag.rows.forEach((row, i) => {
+    const offset = i === from ? dy : shiftDirection(i, from, drag.to) * drag.step;
+    row.style.transform = `translateY(${offset}px)`;
+  });
+}
+
+function autoScroll() {
+  if (!press?.drag) return;
+  const list = $("#snippets-list");
+  const rect = list.getBoundingClientRect();
+  const step =
+    press.lastY < rect.top + AUTOSCROLL_EDGE_PX ? -AUTOSCROLL_STEP_PX : press.lastY > rect.bottom - AUTOSCROLL_EDGE_PX ? AUTOSCROLL_STEP_PX : 0;
+  if (step !== 0) {
+    const before = list.scrollTop;
+    list.scrollTop += step;
+    if (list.scrollTop !== before) updateDrag();
+  }
+  press.drag.raf = requestAnimationFrame(autoScroll);
+}
+
+function beginDrag() {
+  if (!press || press.drag) return;
+  clearTimeout(press.timer);
+  const list = $("#snippets-list");
+  const rows = [...list.children] as HTMLElement[];
+  const rects = rows.map((row) => row.getBoundingClientRect());
+  const origin = rects[press.from]!;
+  press.drag = {
+    rows,
+    mids: rects.map((rect) => rect.top + rect.height / 2),
+    step: rects.length > 1 ? rects[1]!.top - rects[0]!.top : 0,
+    minDy: rects[0]!.top - origin.top,
+    maxDy: rects.at(-1)!.top - origin.top,
+    startY: press.downY,
+    startScroll: list.scrollTop,
+    to: press.from,
+    raf: requestAnimationFrame(autoScroll),
+  };
+  list.classList.add("is-reordering");
+  press.row.classList.add("is-dragging");
+  try {
+    navigator.vibrate?.(LONG_PRESS_VIBRATION_MS);
+  } catch {}
+  updateDrag();
+}
+
+function onRowPointerDown(e: PointerEvent, from: number) {
+  if (press || (e.pointerType === "mouse" && e.button !== 0)) return;
+  const target = e.target as Element;
+  if (target.closest(".snippet-remove-btn")) return;
+  e.preventDefault();
+  const row = e.currentTarget as HTMLElement;
+  row.setPointerCapture(e.pointerId);
+  press = {
+    row,
+    from,
+    pointerId: e.pointerId,
+    isMouse: e.pointerType === "mouse",
+    downX: e.clientX,
+    downY: e.clientY,
+    lastY: e.clientY,
+    timer: undefined,
+    drag: undefined,
+  };
+  if (target.closest(".snippet-grip")) beginDrag();
+  else press.timer = setTimeout(beginDrag, LONG_PRESS_MS);
+}
+
+function onRowPointerMove(e: PointerEvent) {
+  if (e.pointerId !== press?.pointerId) return;
+  press.lastY = e.clientY;
+  if (press.drag) {
+    updateDrag();
+    return;
+  }
+  const moved = Math.hypot(e.clientX - press.downX, e.clientY - press.downY);
+  if (press.isMouse) {
+    if (moved > MOUSE_SLOP_PX) beginDrag();
+  } else if (moved > TOUCH_SLOP_PX) {
+    clearPress();
+  }
+}
+
+function onRowPointerEnd(e: PointerEvent) {
+  if (e.pointerId !== press?.pointerId) return;
+  const { from, drag } = press;
+  clearPress();
+  if (!drag) return;
+  if (e.type === "pointerup" && drag.to !== from) saveSnippets(moveItem(loadSnippets(), from, drag.to));
+  renderSnippetsSheet();
 }
 
 async function addSnippet(): Promise<boolean> {
@@ -36,6 +176,7 @@ async function addSnippet(): Promise<boolean> {
 }
 
 export function renderSnippetsSheet(resetEdit = false) {
+  clearPress();
   if (resetEdit) editMode = false;
   const snippets = loadSnippets();
   if (snippets.length === 0) editMode = false;
@@ -61,7 +202,14 @@ export function renderSnippetsSheet(resetEdit = false) {
       if (editMode) {
         return h(
           "div",
-          { className: "snippet-row is-editing" },
+          {
+            className: "snippet-row is-editing",
+            onpointerdown: (e: PointerEvent) => onRowPointerDown(e, index),
+            onpointermove: onRowPointerMove,
+            onpointerup: onRowPointerEnd,
+            onpointercancel: onRowPointerEnd,
+          },
+          h("span", { className: "snippet-grip", "aria-hidden": "true" }),
           body,
           h(
             "button",
@@ -104,6 +252,17 @@ export function renderSnippetsSheet(resetEdit = false) {
 export function setUpSnippetsSheet() {
   const editBtn = $("#snippets-edit-btn");
   const addBtn = $("#snippets-add-btn");
+  const list = $("#snippets-list");
+  list.addEventListener(
+    "touchmove",
+    (e) => {
+      if (press?.drag) e.preventDefault();
+    },
+    { passive: false },
+  );
+  list.addEventListener("contextmenu", (e) => {
+    if (press) e.preventDefault();
+  });
   editBtn.addEventListener("pointerdown", (e) => e.preventDefault());
   addBtn.addEventListener("pointerdown", (e) => e.preventDefault());
   editBtn.addEventListener("click", () => {
