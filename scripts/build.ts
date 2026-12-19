@@ -138,7 +138,7 @@ function pngChunk(type: string, data: Uint8Array): Buffer {
   return out;
 }
 
-function encodeRgbaPng(width: number, height: number, rgba: Uint8Array): Buffer {
+export function encodeRgbaPng(width: number, height: number, rgba: Uint8Array): Buffer {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(height, 4);
@@ -194,15 +194,15 @@ async function shipPwaIcon(root: string, dist: string, iconWorkDir: string, name
   const png = join(root, `web/${name}-${LARGE_ICON_PX}.png`);
   if (await isOutdated(png, svg)) await renderSvgWithQuickLook(iconWorkDir, svg, png, name, monochrome);
   if (!(await exists(png))) return;
+  const rawPng = await Bun.file(png).bytes();
   await Promise.all(
     sizes.map(async (size) => {
       const out = join(dist, `${name}-${size}.png`);
       if (size === LARGE_ICON_PX) {
-        await cp(png, out);
+        await Bun.write(out, rawPng);
         return;
       }
-      await $`sips -z ${size} ${size} ${png} --out ${out}`.quiet().nothrow();
-      if (!(await exists(out))) await cp(png, out);
+      await new Bun.Image(rawPng).resize(size, size).png().write(out);
     }),
   );
 }

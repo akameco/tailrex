@@ -68,6 +68,18 @@ function runCaptured(cmd: string[], cwd: string) {
   };
 }
 
+export async function writeTarGz(stageDir: string, tarballPath: string): Promise<void> {
+  const paths: string[] = [];
+  for await (const rel of new Bun.Glob("**/*").scan({ cwd: stageDir, onlyFiles: true, dot: true })) {
+    paths.push(rel);
+  }
+  paths.sort();
+  const entries = Object.fromEntries(
+    await Promise.all(paths.map(async (rel) => [rel, await Bun.file(join(stageDir, rel)).bytes()] as const)),
+  );
+  await Bun.Archive.write(tarballPath, entries, { compress: "gzip" });
+}
+
 export async function createReleaseArtifacts(
   options: {
     root?: string;
@@ -96,11 +108,7 @@ export async function createReleaseArtifacts(
     await rm(outDir, { recursive: true, force: true });
     await mkdir(outDir, { recursive: true });
 
-    const tarProc = Bun.spawnSync(["tar", "-czf", tarballPath, "-C", stageDir, "."], {
-      stdout: "inherit",
-      stderr: "inherit",
-    });
-    if (tarProc.exitCode !== 0) throw new Error("tar failed while creating release archive");
+    await writeTarGz(stageDir, tarballPath);
 
     const sha256 = await sha256Hex(tarballPath);
     await writeFile(checksumsPath, `${sha256}  ${tarballName}\n`, "utf8");

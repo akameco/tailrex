@@ -19,6 +19,7 @@ export const notFound = () => textResponse(404, "not found");
 export const NO_STORE = { "cache-control": "no-store" };
 
 const DEFAULT_MAX_JSON_BYTES = 64 * 1024;
+const utf8Decoder = new TextDecoder();
 
 export async function readJson(req: Request, maxBytes = DEFAULT_MAX_JSON_BYTES): Promise<unknown> {
   const declared = req.headers.get("content-length");
@@ -50,7 +51,7 @@ export async function readJson(req: Request, maxBytes = DEFAULT_MAX_JSON_BYTES):
   }
   if (total === 0) return null;
   try {
-    return JSON.parse(Buffer.concat(chunks, total).toString("utf8"));
+    return JSON.parse(utf8Decoder.decode(Bun.concatArrayBuffers(chunks)));
   } catch {
     return null;
   }
