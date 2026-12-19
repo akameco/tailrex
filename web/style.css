@@ -1963,7 +1963,44 @@ button {
   text-align: left;
 
   &.is-editing {
+    padding-left: 4px;
     padding-right: 6px;
+    gap: 4px;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+}
+
+.snippets-list.is-reordering .snippet-row {
+  transition: transform 0.16s ease;
+
+  &.is-dragging {
+    position: relative;
+    z-index: 1;
+    transition: none;
+    background: rgb(52 58 78);
+    box-shadow: 0 8px 20px -4px rgb(0 0 0 / 0.55);
+  }
+}
+
+.snippet-grip {
+  width: 22px;
+  height: 26px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  cursor: grab;
+  touch-action: none;
+
+  &::before {
+    content: "";
+    width: 10px;
+    height: 15px;
+    background: radial-gradient(circle, currentColor 1.1px, transparent 1.5px) 0 0 / 5px 5px;
+    opacity: 0.8;
   }
 }
 
