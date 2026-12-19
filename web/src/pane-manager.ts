@@ -527,6 +527,8 @@ export class PaneManager {
   }
 
   onVisibility(hidden: boolean): void {
+    if (hidden) this.#clearWarmTimers();
+    else if (this.#activeEntry) this.#scheduleWarmSiblings(this.#activeEntry.target);
     for (const entry of this.#cache.values()) entry.view.onVisibility(hidden);
   }
 

@@ -694,6 +694,10 @@ button {
   }
 }
 
+#app:not(.sidebar-open):not(.is-swiping-sidebar) #sidebar .dot-working {
+  animation-play-state: paused;
+}
+
 .status-line {
   flex-basis: 100%;
   display: block;

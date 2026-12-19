@@ -232,7 +232,14 @@ export function setUpSidebarView() {
     e.preventDefault();
     setSearchOpen(false);
   });
-  setInterval(() => settings.statusList && !document.hidden && renderStatusList(searchQuery), REFRESH_TIMES_MS);
+  setInterval(() => {
+    if (!settings.statusList || document.hidden) return;
+    if (!isSidebarVisible()) {
+      sidebarDirty = true;
+      return;
+    }
+    renderStatusList(searchQuery);
+  }, REFRESH_TIMES_MS);
   onSidebarOpen(() => {
     if (sidebarDirty) renderSidebar();
   });

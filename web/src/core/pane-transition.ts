@@ -7,6 +7,7 @@ export const PANE_PARALLAX_RATIO = 0.28;
 export const PANE_DIM_OPACITY = 0.28;
 export const SIDEBAR_PARALLAX_PCT = 30;
 export const MAX_CACHED_PANES = 6;
+export const MOBILE_MAX_CACHED_PANES = 4;
 export const SWIPE_COMMIT_RATIO = 0.25;
 export const SWIPE_COMMIT_VELOCITY = 0.35;
 export const SWIPE_EDGE_GUARD_PX = 20;

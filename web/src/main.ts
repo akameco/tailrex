@@ -21,7 +21,8 @@ import { setUpFileView } from "./ui/fileview";
 import { renderStatus, renderTopbar, setUpPaneMenu } from "./ui/topbar";
 import { $ } from "./dom";
 
-const HEARTBEAT_MS = 5000;
+const HEARTBEAT_MS = 30_000;
+const INTERACTION_PROBE_QUIET_MS = 5000;
 
 function renderAll() {
   renderSidebar();
@@ -52,16 +53,40 @@ function stayConnected() {
     rex.poke();
     rex.probe();
   };
+  let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
+  const stopHeartbeat = () => {
+    clearInterval(heartbeatTimer);
+    heartbeatTimer = undefined;
+  };
+  const startHeartbeat = () => {
+    if (document.hidden || heartbeatTimer !== undefined) return;
+    heartbeatTimer = setInterval(() => {
+      if (!document.hidden && navigator.onLine !== false) rex.probe({ quietForMs: HEARTBEAT_MS });
+    }, HEARTBEAT_MS);
+  };
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) rememberScreen();
+    if (document.hidden) {
+      rememberScreen();
+      stopHeartbeat();
+    }
     paneManager.onVisibility(document.hidden);
     if (!document.hidden) {
       reconnectOrProbe();
+      startHeartbeat();
       void loadTheme();
     }
   });
   addEventListener("online", reconnectOrProbe);
-  setInterval(() => document.hidden || rex.probe({ quietForMs: HEARTBEAT_MS }), HEARTBEAT_MS);
+  for (const type of ["pointerdown", "keydown"] as const) {
+    document.addEventListener(
+      type,
+      () => {
+        if (!document.hidden && navigator.onLine !== false) rex.probe({ quietForMs: INTERACTION_PROBE_QUIET_MS });
+      },
+      { capture: true, passive: true },
+    );
+  }
+  startHeartbeat();
 }
 
 localizeDocument();
