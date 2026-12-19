@@ -12,6 +12,7 @@ import { newSession } from "./actions";
 import { setUpGestures } from "./ui/gestures";
 import { renderKeybar, setUpKeybar } from "./ui/keybar";
 import { followVisualViewport, isMobileSidebarOpen, onSidebarOpen, setUpSidebar } from "./ui/layout";
+import { setUpListSwipeBack } from "./ui/list-swipe";
 import { hidePaneMinimap } from "./ui/pane-minimap";
 import { toast } from "./ui/overlay";
 import { setUpSelection } from "./ui/selection";
@@ -109,6 +110,7 @@ void loadTheme();
 
 setUpSidebar();
 setUpSidebarView();
+setUpListSwipeBack();
 onSidebarOpen(() => hidePaneMinimap());
 $("#new-session").addEventListener("click", () => void newSession());
 $("#scroll-bottom").addEventListener("click", () => app.view?.scrollToBottom());

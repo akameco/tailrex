@@ -15,6 +15,8 @@ export const SWIPE_AXIS_LOCK_RATIO = 1.4;
 export type TransitionDirection = "forward" | "backward" | "none";
 export type SwipeDecision = "prev" | "next" | "cancel";
 export type ListSwipeDecision = "list" | "cancel";
+export type PaneReturnSwipeDecision = "pane" | "cancel";
+export type PaneReturnSwipeStart = "wait" | "swipe" | "ignore";
 
 export const paneKey = (sessionId: string, blockId: string): string => `${sessionId}:${blockId}`;
 
@@ -147,6 +149,23 @@ export function decideListSwipe(offsetPx: number, velocityPxPerMs: number, width
   const threshold = Math.max(1, widthPx) * SWIPE_COMMIT_RATIO;
   if (offsetPx > 0 && (offsetPx >= threshold || velocityPxPerMs >= SWIPE_COMMIT_VELOCITY)) {
     return "list";
+  }
+  return "cancel";
+}
+
+export function lockPaneReturnSwipe(dx: number, dy: number, slopPx: number): PaneReturnSwipeStart {
+  if (Math.hypot(dx, dy) < slopPx) return "wait";
+  return dx < 0 && Math.abs(dx) > Math.abs(dy) * SWIPE_AXIS_LOCK_RATIO ? "swipe" : "ignore";
+}
+
+export function listProgressDuringPaneReturn(offsetPx: number, widthPx: number): number {
+  return Math.min(1, Math.max(0, 1 + offsetPx / Math.max(1, widthPx)));
+}
+
+export function decidePaneReturnSwipe(offsetPx: number, velocityPxPerMs: number, widthPx: number): PaneReturnSwipeDecision {
+  const threshold = Math.max(1, widthPx) * SWIPE_COMMIT_RATIO;
+  if (offsetPx < 0 && (-offsetPx >= threshold || -velocityPxPerMs >= SWIPE_COMMIT_VELOCITY)) {
+    return "pane";
   }
   return "cancel";
 }

@@ -80,14 +80,14 @@ export function setSidebarSwipeProgress(progress: number | null) {
   $("#scrim").style.opacity = String(frame.scrimOpacity);
 }
 
-export function finishSidebarSwipe(commit: boolean, fromProgress: number) {
+export function finishSidebarSwipe(listOpen: boolean, fromProgress: number) {
   const seq = ++sidebarSwipeSeq;
   cancelSidebarSettle();
 
   const from = computeListSwipeFrame(fromProgress);
-  const to = computeListSwipeFrame(commit ? 1 : 0);
+  const to = computeListSwipeFrame(listOpen ? 1 : 0);
 
-  if (commit) {
+  if (listOpen && !isMobileSidebarOpen()) {
     $("#ime").blur();
     toggleSidebar(true);
     $("#app").classList.add("sidebar-open");
@@ -95,6 +95,8 @@ export function finishSidebarSwipe(commit: boolean, fromProgress: number) {
       $("#sidebar").inert = false;
       $("#main").inert = true;
     }
+  } else if (!listOpen && isMobileSidebarOpen()) {
+    closeSidebarOnMobile();
   }
 
   const appEl = $("#app");
@@ -106,13 +108,13 @@ export function finishSidebarSwipe(commit: boolean, fromProgress: number) {
     return;
   }
 
-  settleTargetOpen = commit;
+  settleTargetOpen = listOpen;
   appEl.classList.add("is-swiping-sidebar");
   mainEl.style.transform = "";
   sidebarEl.style.transform = "";
   scrimEl.style.opacity = "";
 
-  const duration = settleDurationMs(commit ? 1 - from.progress : from.progress);
+  const duration = settleDurationMs(listOpen ? 1 - from.progress : from.progress);
   const timing: KeyframeAnimationOptions = { duration, easing: PANE_TRANSITION_EASING, fill: "both" };
   const anims = [
     mainEl.animate(

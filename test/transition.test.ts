@@ -4,7 +4,10 @@ import {
   computeListSwipeFrame,
   computeTransitionDirection,
   decideListSwipe,
+  decidePaneReturnSwipe,
   decideSwipe,
+  listProgressDuringPaneReturn,
+  lockPaneReturnSwipe,
   PANE_TRANSITION_MS,
   pickWarmTargets,
   rubberBandOffset,
@@ -619,6 +622,23 @@ describe("pane-transition pure helpers", () => {
       sidebarTranslatePct: 0,
       scrimOpacity: 0,
     });
+  });
+
+  test("a leftward swipe on the list returns to the pane", () => {
+    expect(lockPaneReturnSwipe(-6, 2, 10)).toBe("wait");
+    expect(lockPaneReturnSwipe(-30, 5, 10)).toBe("swipe");
+    expect(lockPaneReturnSwipe(-30, 25, 10)).toBe("ignore");
+    expect(lockPaneReturnSwipe(30, 0, 10)).toBe("ignore");
+
+    expect(listProgressDuringPaneReturn(0, 320)).toBe(1);
+    expect(listProgressDuringPaneReturn(-160, 320)).toBe(0.5);
+    expect(listProgressDuringPaneReturn(-400, 320)).toBe(0);
+    expect(listProgressDuringPaneReturn(40, 320)).toBe(1);
+
+    expect(decidePaneReturnSwipe(-100, 0, 320)).toBe("pane");
+    expect(decidePaneReturnSwipe(-20, -0.5, 320)).toBe("pane");
+    expect(decidePaneReturnSwipe(-20, -0.1, 320)).toBe("cancel");
+    expect(decidePaneReturnSwipe(100, 0.8, 320)).toBe("cancel");
   });
 });
 
