@@ -119,7 +119,7 @@ export class InputController {
     this.field.setSelectionRange(1, 1);
   }
 
-  commitComposition() {
+  commitComposition(keepKeyboard = true) {
     if (!this.#composing) return;
     const text = this.#compositionText;
     this.#composing = false;
@@ -127,7 +127,8 @@ export class InputController {
     this.onComposition(null);
     if (text) this.typeText(text);
     this.#keepSentinel();
-    this.focus();
+    if (keepKeyboard) this.focus();
+    else this.field.blur();
   }
 
   focus() {

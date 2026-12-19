@@ -554,12 +554,12 @@ function buildPages(texts: [string, string, string, string]): { main: KeyDef[]; 
         hint: "⇧",
         popup: "⇧↵",
         run: () => {
-          input.commitComposition();
+          input.commitComposition(keyboardVisible());
           input.pressKey("enter", "shift");
         },
       },
       tap: () => {
-        input.commitComposition();
+        input.commitComposition(keyboardVisible());
         input.pressKey("enter");
       },
     },
