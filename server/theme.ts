@@ -1,10 +1,11 @@
-import { existsSync } from "node:fs";
 import { formatHexColor, normalizeTheme, parseHexColor, type TerminalTheme } from "../web/src/core/theme";
+import { decodeXmlEntities } from "./fs-utils";
 
 const BUILTIN_THEMES_PATH = "/Applications/Rex.app/Contents/Resources/SuperUI_SuperDesignTokens.bundle/Contents/Resources/themes.json";
 const DEFAULT_DARK_THEME_ID = "silver-point-dark";
 const DEFAULT_LIGHT_THEME_ID = "silver-point-light";
 const COMMAND_TIMEOUT_MS = 2_000;
+const THEME_CACHE_TTL_MS = 2_000;
 
 export type RexPreferences = {
   appearance?: string;
@@ -13,7 +14,9 @@ export type RexPreferences = {
   customThemes?: unknown[];
 };
 
-let cachedBuiltinThemes: unknown[] | null = null;
+let cachedBuiltinThemes: { mtimeMs: number; themes: unknown[] } | null = null;
+let cachedMacTheme: { at: number; theme: TerminalTheme | null } | null = null;
+let inflightMacTheme: Promise<TerminalTheme | null> | null = null;
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
@@ -88,15 +91,6 @@ export function themeFromBuiltinEntry(entry: unknown): TerminalTheme | null {
   return extractPaletteTheme(source, obj.appearance);
 }
 
-function decodeXmlEntities(text: string): string {
-  return text
-    .replaceAll("&lt;", "<")
-    .replaceAll("&gt;", ">")
-    .replaceAll("&quot;", '"')
-    .replaceAll("&apos;", "'")
-    .replaceAll("&amp;", "&");
-}
-
 function extractPlistValue(xml: string, key: string): { tag: "string" | "data"; body: string } | null {
   const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const pattern = new RegExp(`<key>\\s*${escaped}\\s*</key>\\s*<(string|data)>([\\s\\S]*?)</\\1>`);
@@ -168,12 +162,13 @@ async function runCommand(cmd: string[], stdin?: string): Promise<string | null>
 }
 
 async function loadBuiltinThemes(): Promise<unknown[]> {
-  if (cachedBuiltinThemes !== null) return cachedBuiltinThemes;
-  if (!existsSync(BUILTIN_THEMES_PATH)) return [];
   try {
-    const parsed: unknown = await Bun.file(BUILTIN_THEMES_PATH).json();
+    const file = Bun.file(BUILTIN_THEMES_PATH);
+    const { mtimeMs } = await file.stat();
+    if (cachedBuiltinThemes && cachedBuiltinThemes.mtimeMs === mtimeMs) return cachedBuiltinThemes.themes;
+    const parsed: unknown = await file.json();
     if (Array.isArray(parsed)) {
-      cachedBuiltinThemes = parsed;
+      cachedBuiltinThemes = { mtimeMs, themes: parsed };
       return parsed;
     }
   } catch {}
@@ -185,17 +180,36 @@ async function isMacDarkMode(): Promise<boolean> {
   return out?.trim().toLowerCase() === "dark";
 }
 
-export async function readMacRexTheme(): Promise<TerminalTheme | null> {
-  if (process.platform !== "darwin") return null;
+async function fetchMacRexTheme(): Promise<TerminalTheme | null> {
   try {
     const exported = await runCommand(["defaults", "export", "com.superlogical.rex", "-"]);
     if (!exported) return null;
     const xml = await runCommand(["plutil", "-convert", "xml1", "-o", "-", "-"], exported);
     if (!xml) return null;
     const prefs = parseRexPreferencesXml(xml);
-    const [darkMode, builtinThemes] = await Promise.all([isMacDarkMode(), loadBuiltinThemes()]);
+    const needsDarkMode = prefs.appearance !== "dark" && prefs.appearance !== "light";
+    const [darkMode, builtinThemes] = await Promise.all([
+      needsDarkMode ? isMacDarkMode() : Promise.resolve(false),
+      loadBuiltinThemes(),
+    ]);
     return resolveMacRexTheme(prefs, darkMode, builtinThemes);
   } catch {
     return null;
   }
+}
+
+export async function readMacRexTheme(): Promise<TerminalTheme | null> {
+  if (process.platform !== "darwin") return null;
+  if (cachedMacTheme && Date.now() - cachedMacTheme.at < THEME_CACHE_TTL_MS) {
+    return cachedMacTheme.theme;
+  }
+  inflightMacTheme ??= fetchMacRexTheme()
+    .then((theme) => {
+      cachedMacTheme = { at: Date.now(), theme };
+      return theme;
+    })
+    .finally(() => {
+      inflightMacTheme = null;
+    });
+  return inflightMacTheme;
 }

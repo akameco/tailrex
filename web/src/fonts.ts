@@ -28,4 +28,16 @@ export function loadFont(id: string) {
   return pending;
 }
 
-export const fontReadySoon = (id: string) => Promise.race([loadFont(id), new Promise<void>((resolve) => setTimeout(resolve, WAIT_FOR_FONT_MS))]);
+export async function fontReadySoon(id: string): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      loadFont(id),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, WAIT_FOR_FONT_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}

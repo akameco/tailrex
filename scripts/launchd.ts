@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { resolveStateDir } from "../server/config";
+import { decodeXmlEntities } from "../server/fs-utils";
 
 export const LAUNCHD_LABEL = "dev.rex-web.server";
 const USAGE = "usage: bun scripts/launchd.ts install|uninstall|restart";
@@ -67,13 +68,7 @@ export const escapeXml = (text: string) =>
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&apos;");
 
-export const unescapeXml = (text: string) =>
-  text
-    .replace(/&apos;/g, "'")
-    .replace(/&quot;/g, '"')
-    .replace(/&gt;/g, ">")
-    .replace(/&lt;/g, "<")
-    .replace(/&amp;/g, "&");
+export const unescapeXml = decodeXmlEntities;
 
 function brewPrefixOf(path: string | undefined): string | null {
   if (!path) return null;
@@ -202,6 +197,7 @@ export function installLaunchAgent(options: LaunchdOptions = {}): string {
   mkdirSync(stateDir, { recursive: true, mode: OWNER_ONLY_DIR });
   mkdirSync(dirname(plist), { recursive: true });
   writeFileSync(plist, agentPlist({ ...options, stateDir }), { mode: OWNER_READ_WRITE });
+  chmodSync(plist, OWNER_READ_WRITE);
   launchctlSucceeds("bootout", service);
   waitUntilUnloaded(service);
   if (!bootstrapWithRetries(domain, plist)) {

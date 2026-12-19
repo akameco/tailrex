@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { join, relative } from "node:path";
 
 export const WASM_MAGIC = [0x00, 0x61, 0x73, 0x6d] as const;
@@ -28,14 +28,7 @@ export function checkZigVersion(raw: string, min = MIN_ZIG_VERSION): boolean {
 
 async function collectFiles(dir: string): Promise<string[]> {
   if (!existsSync(dir)) return [];
-  const entries = await readdir(dir, { withFileTypes: true });
-  const files: string[] = [];
-  for (const entry of entries) {
-    const fullPath = join(dir, entry.name);
-    if (entry.isDirectory()) files.push(...(await collectFiles(fullPath)));
-    else if (entry.isFile()) files.push(fullPath);
-  }
-  return files;
+  return Array.fromAsync(new Bun.Glob("**/*").scan({ cwd: dir, absolute: true, onlyFiles: true }));
 }
 
 export async function computeVtHash(vtDir: string): Promise<string> {
@@ -45,10 +38,11 @@ export async function computeVtHash(vtDir: string): Promise<string> {
     .map((filePath) => ({ filePath, rel: relative(vtDir, filePath).replace(/\\/g, "/") }))
     .sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
 
+  const contents = await Promise.all(sorted.map((item) => Bun.file(item.filePath).bytes()));
   const hash = new Bun.CryptoHasher("sha256");
-  for (const item of sorted) {
-    hash.update(`${item.rel}\0`);
-    hash.update(await readFile(item.filePath));
+  for (let i = 0; i < sorted.length; i++) {
+    hash.update(`${sorted[i]!.rel}\0`);
+    hash.update(contents[i]!);
     hash.update("\0");
   }
   return hash.digest("hex");
@@ -61,12 +55,12 @@ export async function isVtUpToDate(vtDir: string): Promise<boolean> {
   const wasmPath = wasmOutputPath(vtDir);
   const hashPath = wasmHashPath(vtDir);
   if (!existsSync(wasmPath) || !existsSync(hashPath)) return false;
-  const [wasmBytes, recordedHash, currentHash] = await Promise.all([
-    readFile(wasmPath),
-    readFile(hashPath, "utf8").then((text) => text.trim()),
+  const [wasmHeader, recordedHash, currentHash] = await Promise.all([
+    Bun.file(wasmPath).slice(0, WASM_MAGIC.length).bytes(),
+    Bun.file(hashPath).text().then((text) => text.trim()),
     computeVtHash(vtDir),
   ]);
-  return hasWasmMagic(wasmBytes) && recordedHash === currentHash;
+  return hasWasmMagic(wasmHeader) && recordedHash === currentHash;
 }
 
 function readInstalledZigVersion(): string | null {
@@ -109,13 +103,13 @@ export async function buildVtIfNeeded(
   if (proc.exitCode !== 0) throw new Error("zig build failed");
 
   const wasmPath = wasmOutputPath(vtDir);
-  if (!existsSync(wasmPath) || !hasWasmMagic(await readFile(wasmPath))) {
+  if (!existsSync(wasmPath) || !hasWasmMagic(await Bun.file(wasmPath).slice(0, WASM_MAGIC.length).bytes())) {
     throw new Error(`invalid wasm output at ${wasmPath}`);
   }
 
   const hashPath = wasmHashPath(vtDir);
   await mkdir(join(vtDir, "zig-out/bin"), { recursive: true });
-  await writeFile(hashPath, `${await computeVtHash(vtDir)}\n`, "utf8");
+  await Bun.write(hashPath, `${await computeVtHash(vtDir)}\n`);
   return "built";
 }
 

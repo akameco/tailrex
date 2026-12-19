@@ -16,6 +16,8 @@ declare const self: ServiceWorkerGlobalScope;
 const INDEX = "./index.html";
 const SHELL = ["./", INDEX, "./app.js", "./style.css", "./rexvt.wasm", "./manifest.webmanifest", "./icon.svg", "./icon-192.png", "./icon-badge-96.png"];
 const REFRESH_AT_MOST_EVERY_MS = 30_000;
+const FETCH_TIMEOUT_MS = 10_000;
+const ASSET_TIMEOUT_MS = 20_000;
 const TEST_NOTIFICATION_TAG = "rex-web-test";
 const ANSWER_FAILED_TAG = "rex-web-answer";
 const ICON = "./icon-192.png";
@@ -28,13 +30,19 @@ const japanese = () => self.navigator.language.toLowerCase().startsWith("ja");
 type Published = { version: string; response: Response };
 
 async function latestVersion(): Promise<Published | null> {
-  const response = await fetch(inScope(VERSION_FILE), { cache: "no-store" }).catch(() => null);
+  const response = await fetch(inScope(VERSION_FILE), {
+    cache: "no-store",
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+  }).catch(() => null);
   const version = await versionIn(response?.clone());
   return response && version ? { version, response } : null;
 }
 
 async function downloaded(path: string | URL) {
-  const response = await fetch(inScope(String(path)), { cache: "reload" });
+  const response = await fetch(inScope(String(path)), {
+    cache: "reload",
+    signal: AbortSignal.timeout(ASSET_TIMEOUT_MS),
+  });
   if (!response.ok) throw new Error(`${path}: ${response.status}`);
   return new Response(await response.blob(), { headers: response.headers });
 }
@@ -78,9 +86,9 @@ async function storeShell(latest: Published) {
 async function dropUnusedCaches() {
   const open = new Set((await self.clients.matchAll({ type: "window", includeUncontrolled: true })).map((client) => client.id));
   for (const id of shellOfClient.keys()) if (!open.has(id)) shellOfClient.delete(id);
-  const someShellUnknown = [...open].some((id) => !shellOfClient.has(id));
-  const kept = new Set([SHARE_CACHE, CURRENT_SHELL_CACHE, await shellInUse(), ...shellOfClient.values()]);
-  const unused = (await caches.keys()).filter((name) => !kept.has(name) && !(someShellUnknown && isShellCache(name)));
+  const someShellUnknown = !open.isSubsetOf(shellOfClient);
+  const kept = new Set([SHARE_CACHE, CURRENT_SHELL_CACHE, (await shellInUse()) ?? "", ...shellOfClient.values()]);
+  const unused = [...new Set(await caches.keys()).difference(kept)].filter((name) => !(someShellUnknown && isShellCache(name)));
   await Promise.all(unused.map((name) => caches.delete(name)));
 }
 
@@ -166,10 +174,10 @@ async function keepShared(request: Request) {
   return Response.redirect(inScope(SHARE_LANDING).href, SEE_OTHER);
 }
 
-async function networkFirst(request: Request, cache: Cache | null) {
+async function networkFirst(event: FetchEvent, request: Request, cache: Cache | null) {
   try {
     const response = await fetch(request);
-    if (response.ok && cache) void cache.put(request, response.clone());
+    if (response.ok && cache) event.waitUntil(cache.put(request, response.clone()));
     return response;
   } catch {
     return (await caches.match(request)) ?? Response.error();
@@ -194,10 +202,10 @@ async function shellFirst(event: FetchEvent) {
   const opensApp = request.mode === "navigate" && new URL(request.url).pathname === inScope("./").pathname;
   const shell = (!opensApp && shellOfClient.get(event.clientId)) || (await shellInUse());
   event.waitUntil(refreshShell());
-  if (!shell) return networkFirst(request, null);
+  if (!shell) return networkFirst(event, request, null);
   if (opensApp && event.resultingClientId) shellOfClient.set(event.resultingClientId, shell);
   const cache = await caches.open(shell);
-  return (await cache.match(opensApp ? inScope(INDEX) : request)) ?? networkFirst(request, cache);
+  return (await cache.match(opensApp ? inScope(INDEX) : request)) ?? networkFirst(event, request, cache);
 }
 
 type NotificationButton = { action: string; title: string };
@@ -254,6 +262,7 @@ async function postAnswer(token: string, action: string): Promise<AnswerResult> 
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ token, action }),
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     return response.ok ? await response.json() : { ok: false };
   } catch {
@@ -290,10 +299,11 @@ function paneUrl({ sessionId, windowId, blockId }: PaneLink) {
 }
 
 async function openPane(link: PaneLink) {
-  const [open] = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  const open = clients.find((c) => c.focused) ?? clients.find((c) => c.visibilityState === "visible") ?? clients[0];
   if (!open) return self.clients.openWindow(paneUrl(link).href);
   if (link.sessionId) open.postMessage({ type: "open", ...link });
-  return open.focus();
+  return open.focus().catch(() => self.clients.openWindow(paneUrl(link).href));
 }
 
 self.addEventListener("notificationclick", (event) => {

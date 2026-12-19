@@ -186,8 +186,13 @@ export class RexControl {
     this.#stopProbe();
     clearTimeout(this.#reconnectTimer);
     this.#reconnectTimer = undefined;
-    this.#ws?.close(1000);
+    this.#abandon = null;
+    for (const { reject } of this.#pending.values()) reject(new Error("connection closed"));
+    this.#pending.clear();
+    const ws = this.#ws;
     this.#ws = null;
+    if (this.state !== "closed") this.#setState("closed");
+    ws?.close(1000);
   }
 
   call<T = any>(method: string, payload?: unknown): Promise<T> {
@@ -227,13 +232,35 @@ export type RexMessage =
 
 const ESC = 0x1b;
 const STRING_TERMINATOR_FINAL = 0x5c;
-const REX_APC_PREFIX = [ESC, 0x5f, ...new TextEncoder().encode("rex1;")];
+const REX_APC_PREFIX = Uint8Array.from([ESC, 0x5f, ...new TextEncoder().encode("rex1;")]);
+const STRING_TERMINATOR = Uint8Array.of(ESC, STRING_TERMINATOR_FINAL);
+const EMPTY_BYTES = new Uint8Array(0);
 const MAX_APC_BYTES = 256 * 1024;
+const utf8Decoder = new TextDecoder();
+
+function concatBytes(chunks: readonly Uint8Array[], totalBytes: number): Uint8Array {
+  if (chunks.length === 1) return chunks[0]!;
+  const out = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return out;
+}
+
+export function buildTicketHello(ticket: string): Uint8Array<ArrayBuffer> {
+  const hello = new Uint8Array(1 + TICKET_BYTES);
+  hello[0] = DataFrame.hello;
+  hello.set(Uint8Array.fromBase64(ticket, { alphabet: "base64url" }).subarray(0, TICKET_BYTES), 1);
+  return hello;
+}
 
 export class ApcFilter {
-  #held: number[] = [];
+  #held: Uint8Array = EMPTY_BYTES;
   #insideApc = false;
-  #apcBody: number[] = [];
+  #apcChunks: Uint8Array[] = [];
+  #apcBytes = 0;
 
   constructor(
     private readonly nonce: string,
@@ -242,60 +269,118 @@ export class ApcFilter {
   ) {}
 
   push(chunk: Uint8Array): void {
-    const output: number[] = [];
-    const bytes = this.#held.length ? Uint8Array.from([...this.#held, ...chunk]) : chunk;
-    this.#held = [];
+    if (!chunk.length) return;
+    if (this.#held.length === 0 && !this.#insideApc && chunk.indexOf(ESC) === -1) {
+      this.onOutput(chunk);
+      return;
+    }
+
+    const bytes = this.#held.length ? concatBytes([this.#held, chunk], this.#held.length + chunk.length) : chunk;
+    this.#held = EMPTY_BYTES;
+    const outputChunks: Uint8Array[] = [];
+    let outputBytes = 0;
+    const emitPlain = (slice: Uint8Array) => {
+      if (!slice.length) return;
+      outputChunks.push(slice);
+      outputBytes += slice.length;
+    };
+    const flushOutput = () => {
+      if (!outputBytes) return;
+      this.onOutput(concatBytes(outputChunks, outputBytes));
+      outputChunks.length = 0;
+      outputBytes = 0;
+    };
+
     let i = 0;
     while (i < bytes.length) {
       if (this.#insideApc) {
-        const byte = bytes[i]!;
-        if (byte === ESC && i + 1 >= bytes.length) {
-          this.#held = [ESC];
+        const nextEsc = bytes.indexOf(ESC, i);
+        if (nextEsc < 0) {
+          const tail = bytes.subarray(i);
+          this.#apcChunks.push(tail);
+          this.#apcBytes += tail.length;
+          if (this.#apcBytes >= MAX_APC_BYTES) {
+            this.#insideApc = false;
+            emitPlain(REX_APC_PREFIX);
+            for (const c of this.#apcChunks) emitPlain(c);
+            this.#apcChunks = [];
+            this.#apcBytes = 0;
+          }
           break;
         }
-        if (byte === ESC && bytes[i + 1] === STRING_TERMINATOR_FINAL) {
-          if (output.length) this.onOutput(Uint8Array.from(output.splice(0)));
-          this.#finishApc(output);
+        if (nextEsc > i) {
+          const seg = bytes.subarray(i, nextEsc);
+          this.#apcChunks.push(seg);
+          this.#apcBytes += seg.length;
+          i = nextEsc;
+          if (this.#apcBytes >= MAX_APC_BYTES) {
+            this.#insideApc = false;
+            emitPlain(REX_APC_PREFIX);
+            for (const c of this.#apcChunks) emitPlain(c);
+            this.#apcChunks = [];
+            this.#apcBytes = 0;
+            continue;
+          }
+        }
+        if (i + 1 >= bytes.length) {
+          this.#held = Uint8Array.of(ESC);
+          break;
+        }
+        if (bytes[i + 1] === STRING_TERMINATOR_FINAL) {
+          flushOutput();
+          const bodyBytes = concatBytes(this.#apcChunks, this.#apcBytes);
+          this.#insideApc = false;
+          this.#apcChunks = [];
+          this.#apcBytes = 0;
+          const body = utf8Decoder.decode(bodyBytes);
+          const separator = body.indexOf(";");
+          const nonce = separator >= 0 ? body.slice(0, separator) : "";
+          const message = nonce === this.nonce ? parseJson(body.slice(separator + 1)) : null;
+          if (message) {
+            this.onMessage(message);
+          } else {
+            emitPlain(REX_APC_PREFIX);
+            emitPlain(bodyBytes);
+            emitPlain(STRING_TERMINATOR);
+          }
           i += 2;
           continue;
         }
-        this.#apcBody.push(byte);
-        if (this.#apcBody.length >= MAX_APC_BYTES) {
+        const escSlice = bytes.subarray(i, i + 1);
+        this.#apcChunks.push(escSlice);
+        this.#apcBytes += 1;
+        if (this.#apcBytes >= MAX_APC_BYTES) {
           this.#insideApc = false;
-          output.push(...REX_APC_PREFIX, ...this.#apcBody.splice(0));
+          emitPlain(REX_APC_PREFIX);
+          for (const c of this.#apcChunks) emitPlain(c);
+          this.#apcChunks = [];
+          this.#apcBytes = 0;
         }
         i++;
         continue;
       }
+
       const nextEsc = bytes.indexOf(ESC, i);
       const plainEnd = nextEsc < 0 ? bytes.length : nextEsc;
-      for (let k = i; k < plainEnd; k++) output.push(bytes[k]!);
+      emitPlain(bytes.subarray(i, plainEnd));
       i = plainEnd;
       if (i >= bytes.length) break;
 
       const matched = matchingPrefixLength(bytes, i);
       if (matched === REX_APC_PREFIX.length) {
         this.#insideApc = true;
-        this.#apcBody = [];
+        this.#apcChunks = [];
+        this.#apcBytes = 0;
         i += matched;
       } else if (i + matched >= bytes.length) {
-        this.#held = [...bytes.subarray(i)];
+        this.#held = bytes.slice(i);
         break;
       } else {
-        output.push(bytes[i++]!);
+        emitPlain(bytes.subarray(i, i + 1));
+        i++;
       }
     }
-    if (output.length) this.onOutput(Uint8Array.from(output));
-  }
-
-  #finishApc(output: number[]) {
-    this.#insideApc = false;
-    const body = new TextDecoder().decode(Uint8Array.from(this.#apcBody));
-    const separator = body.indexOf(";");
-    const nonce = separator >= 0 ? body.slice(0, separator) : "";
-    const message = nonce === this.nonce ? parseJson(body.slice(separator + 1)) : null;
-    if (message) return this.onMessage(message);
-    output.push(...REX_APC_PREFIX, ...this.#apcBody, ESC, STRING_TERMINATOR_FINAL);
+    flushOutput();
   }
 }
 
@@ -328,10 +413,7 @@ export class DataStream {
   ) {}
 
   open(ticket: string) {
-    const hello = new Uint8Array(1 + TICKET_BYTES);
-    hello[0] = DataFrame.hello;
-    hello.set(Uint8Array.fromBase64(ticket, { alphabet: "base64url" }).subarray(0, TICKET_BYTES), 1);
-    this.#connect(hello);
+    this.#connect(buildTicketHello(ticket));
   }
 
   #connect(handshake: Uint8Array<ArrayBuffer>) {

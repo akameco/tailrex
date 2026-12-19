@@ -25,12 +25,23 @@ import { $ } from "./dom";
 const HEARTBEAT_MS = 30_000;
 const INTERACTION_PROBE_QUIET_MS = 5000;
 
+let renderScheduled = false;
+
 function renderAll() {
+  renderScheduled = false;
   if (app.current && !isMobileSidebarOpen() && !document.hidden) markDoneSeen(app.current.blockId);
   renderSidebar();
   renderTopbar();
   renderStatus();
   renderSettings();
+}
+
+function scheduleRender() {
+  if (renderScheduled) return;
+  renderScheduled = true;
+  queueMicrotask(() => {
+    if (renderScheduled) renderAll();
+  });
 }
 
 function stayConnected() {
@@ -48,7 +59,7 @@ function stayConnected() {
   });
   store.subscribe(() => {
     reconcile();
-    renderAll();
+    scheduleRender();
   });
   rex.onStall(() => paneManager.restartStreams());
   const reconnectOrProbe = () => {

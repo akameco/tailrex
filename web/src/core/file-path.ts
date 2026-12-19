@@ -116,8 +116,7 @@ export const KNOWN_EXTENSIONLESS_FILES: ReadonlySet<string> = new Set([
 
 const TOKEN_CANDIDATE = /[^\s<>"'`|│()[\]{}「」『』（）【】《》〈〉,;、。]+/g;
 export const LINK_DELIMITER_CHAR = /[\s<>"'`|│()[\]{}「」『』（）【】《》〈〉,;、。]/;
-const TRAILING_PUNCTUATION = new Set([".", ",", ";", ":", "!", "?", "'", '"', "、", "。", "・"]);
-const LEADING_PUNCTUATION = new Set([".", ",", ";", ":", "!", "?", "'", '"', "、", "。", "・"]);
+const EDGE_PUNCTUATION = new Set([".", ",", ";", ":", "!", "?", "'", '"', "、", "。", "・"]);
 const CONTROL_CHARS = /[\x00-\x1f\x7f]/;
 const DIGITS_AND_SLASHES = /^[\d/]+$/;
 const EXTENSION_IN_NAME = /[^./]\.([A-Za-z0-9]{1,12})$/;
@@ -191,10 +190,10 @@ function trimToken(raw: string): { text: string; offset: number } {
     const ch = raw[start]!;
     // Keep ./ and ../ prefixes intact when trimming leading punctuation
     if (ch === "." && (raw.startsWith("./", start) || raw.startsWith("../", start))) break;
-    if (!LEADING_PUNCTUATION.has(ch)) break;
+    if (!EDGE_PUNCTUATION.has(ch)) break;
     start += 1;
   }
-  while (end > start && TRAILING_PUNCTUATION.has(raw[end - 1]!)) {
+  while (end > start && EDGE_PUNCTUATION.has(raw[end - 1]!)) {
     end -= 1;
   }
   return { text: raw.slice(start, end), offset: start };

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { ReflowView } from "../web/src/reflow-view";
 import { VtTerminal, frameToText, loadVtModule } from "../web/src/vt";
 
 const wasmPath = join(import.meta.dir, "../vt/zig-out/bin/rexvt.wasm");
@@ -63,4 +64,48 @@ test.skipIf(!existsSync(wasmPath))("dispose is idempotent and guards subsequent 
   expect(term.scrollbackRows()).toBe(0);
   expect(term.formatVt()).toEqual(new Uint8Array(0));
   expect(term.isModeOn(1000)).toBe(false);
+});
+
+test.skipIf(!existsSync(wasmPath))("render double-buffer stays consistent across consecutive calls", async () => {
+  const term = await vt();
+  term.initBlank(20, 4);
+  term.write(enc.encode("alpha\r\nbeta"));
+  const frameA = term.render()!;
+  const textA = frameToText(frameA);
+  const frameB = term.render()!;
+  const textB = frameToText(frameB);
+  expect(textA).toBe(textB);
+  expect(textA.startsWith("alpha\nbeta")).toBe(true);
+  term.write(enc.encode("\r\ngamma"));
+  expect(frameToText(term.render()!)).toContain("gamma");
+  term.dispose();
+});
+
+test.skipIf(!existsSync(wasmPath))("ReflowView caches formatted output on scroll and cleans up on dispose", async () => {
+  const mod = await loadVtModule(async () => (await Bun.file(wasmPath).arrayBuffer()) as ArrayBuffer);
+  const source = await VtTerminal.create(mod);
+  source.initBlank(40, 5);
+  for (let i = 0; i < 40; i++) source.write(enc.encode(`line ${i} ${"x".repeat(25)}\r\n`));
+
+  let formatCalls = 0;
+  const origFormat = source.formatVt.bind(source);
+  source.formatVt = () => {
+    formatCalls += 1;
+    return origFormat();
+  };
+
+  const view = new ReflowView(mod);
+  const frame1 = await view.build(source, { cols: 14, rows: 5 });
+  expect(frame1).not.toBeNull();
+  expect(formatCalls).toBe(1);
+
+  view.scroll(-3);
+  const frame2 = await view.build(source, { cols: 14, rows: 5 });
+  expect(frame2).not.toBeNull();
+  expect(formatCalls).toBe(1);
+  expect(frameToText(frame2!)).not.toBe(frameToText(frame1!));
+
+  view.dispose();
+  expect(await view.build(source, { cols: 14, rows: 5 })).toBeNull();
+  source.dispose();
 });

@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, open, unlink } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { badRequest, jsonResponse, textResponse } from "./http";
 
@@ -49,17 +49,18 @@ export const firstFreePath = (dir: string, name: string) => candidatePaths(dir, 
 
 const isAlreadyExists = (error: unknown) => Error.isError(error) && (error as NodeJS.ErrnoException).code === "EEXIST";
 
-async function writeWithoutOverwriting(dir: string, name: string, bytes: Uint8Array): Promise<string> {
+async function openUniqueFile(dir: string, name: string) {
   await mkdir(dir, { recursive: true, mode: OWNER_ONLY_DIR });
-  for (let attempt = 0; ; attempt++) {
-    const path = firstFreePath(dir, name);
+  let attempt = 0;
+  for (const path of candidatePaths(dir, name)) {
     try {
-      await writeFile(path, bytes, { flag: FAIL_IF_EXISTS, mode: OWNER_ONLY_FILE });
-      return path;
+      const handle = await open(path, FAIL_IF_EXISTS, OWNER_ONLY_FILE);
+      return { path, handle };
     } catch (error) {
-      if (!isAlreadyExists(error) || attempt > MAX_NAME_COLLISION_RETRIES) throw error;
+      if (!isAlreadyExists(error) || attempt++ > MAX_NAME_COLLISION_RETRIES) throw error;
     }
   }
+  throw new Error("unreachable");
 }
 
 function requestedName(req: Request): string {
@@ -70,12 +71,27 @@ function requestedName(req: Request): string {
   }
 }
 
-async function readBoundedBytes(req: Request, limit: number): Promise<Uint8Array | null> {
-  const body = req.body;
-  if (!body) return new Uint8Array(0);
+async function streamToUniqueFile(
+  dir: string,
+  name: string,
+  body: ReadableStream<Uint8Array> | null,
+  limit: number,
+): Promise<{ path: string; bytes: number } | null> {
+  const { path, handle } = await openUniqueFile(dir, name);
+  if (!body) {
+    await handle.close();
+    return { path, bytes: 0 };
+  }
   const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
   let total = 0;
+  let closed = false;
+  const closeAndCleanup = async () => {
+    if (!closed) {
+      closed = true;
+      await handle.close().catch(() => {});
+    }
+    await unlink(path).catch(() => {});
+  };
   try {
     for (;;) {
       const { done, value } = await reader.read();
@@ -83,21 +99,22 @@ async function readBoundedBytes(req: Request, limit: number): Promise<Uint8Array
       if (!value?.byteLength) continue;
       total += value.byteLength;
       if (total > limit) {
-        await reader.cancel();
+        await reader.cancel().catch(() => {});
+        await closeAndCleanup();
         return null;
       }
-      chunks.push(value);
+      await handle.write(value);
     }
+    closed = true;
+    await handle.close();
+    return { path, bytes: total };
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    await closeAndCleanup();
+    throw error;
   } finally {
     reader.releaseLock();
   }
-  const result = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    result.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return result;
 }
 
 export async function upload(req: Request): Promise<Response> {
@@ -108,9 +125,8 @@ export async function upload(req: Request): Promise<Response> {
   if (!Number.isFinite(declaredBytes)) return lengthRequired();
   if (declaredBytes < 0 || !Number.isInteger(declaredBytes)) return badRequest("invalid content-length");
   if (declaredBytes > limit) return tooLarge();
-  const bytes = await readBoundedBytes(req, limit);
-  if (bytes === null) return tooLarge();
-  const path = await writeWithoutOverwriting(uploadDir(), shellSafeFileName(requestedName(req)), bytes);
-  console.log(`upload: ${path} (${bytes.byteLength} bytes)`);
-  return jsonResponse({ path });
+  const saved = await streamToUniqueFile(uploadDir(), shellSafeFileName(requestedName(req)), req.body, limit);
+  if (saved === null) return tooLarge();
+  console.log(`upload: ${saved.path} (${saved.bytes} bytes)`);
+  return jsonResponse({ path: saved.path });
 }

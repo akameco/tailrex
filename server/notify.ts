@@ -1,11 +1,12 @@
-import { $ } from "bun";
-import { chmod, mkdir, rename, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { findActivePortTarget, type ActivePortTarget } from "../web/src/core/ports";
 import { readNewestText } from "../web/src/core/tail";
 import { RexControl } from "../web/src/rex";
 import { Store, pickStatus, type ProgramStatus } from "../web/src/store";
+import { OWNER_ONLY_DIR, writeOwnerOnlyFile } from "./fs-utils";
 import {
+  GENERIC_BLOCK_LABELS,
   cleanNotificationTitle,
   displayProgramName,
   extractTerminalSnippet,
@@ -51,9 +52,9 @@ const DEFAULT_MAC_IDLE_SECS = 60;
 const PUSH_TTL_SECONDS = 600;
 const SUBSCRIPTION_GONE_STATUSES = new Set([404, 410]);
 const VAPID_SUBJECT = "mailto:rex-web@localhost";
-const OWNER_ONLY_DIR = 0o700;
-const OWNER_READ_WRITE = 0o600;
 const NANOSECONDS_PER_SECOND = 1e9;
+const IOREG_TIMEOUT_MS = 2_000;
+const MAC_IDLE_CACHE_TTL_MS = 1_500;
 
 const MESSAGES = {
   ja: {
@@ -99,14 +100,23 @@ export function parseHidIdleSeconds(ioregOutput: string): number | null {
 
 export async function macIdleSeconds(): Promise<number | null> {
   try {
-    return parseHidIdleSeconds(await $`/usr/sbin/ioreg -c IOHIDSystem -d 4 -r -k HIDIdleTime`.quiet().nothrow().text());
+    const proc = Bun.spawn(["/usr/sbin/ioreg", "-c", "IOHIDSystem", "-d", "4", "-r", "-k", "HIDIdleTime"], {
+      stdout: "pipe",
+      stderr: "ignore",
+    });
+    const timer = setTimeout(() => proc.kill(), IOREG_TIMEOUT_MS);
+    try {
+      const [exitCode, text] = await Promise.all([proc.exited, new Response(proc.stdout).text()]);
+      return exitCode === 0 ? parseHidIdleSeconds(text) : null;
+    } finally {
+      clearTimeout(timer);
+    }
   } catch {
     return null;
   }
 }
 
 const SNIPPET_READ_BYTES = 16_384;
-const GENERIC_BLOCK_LABELS = /^(shell|zsh|bash|fish|sh)$/i;
 
 export type PromptNotice = {
   reason: NotifyReason;
@@ -264,7 +274,7 @@ class SubscriptionFile {
 
   #save() {
     const snapshot = JSON.stringify([...this.#byEndpoint.values()], null, 2);
-    const next = this.#saveChain.then(() => writeOwnerOnly(this.path, snapshot));
+    const next = this.#saveChain.then(() => writeOwnerOnlyFile(this.path, snapshot));
     this.#saveChain = next.catch(() => {});
     return next;
   }
@@ -295,13 +305,6 @@ class DelayedReports {
   }
 }
 
-async function writeOwnerOnly(path: string, content: string) {
-  const tmpPath = `${path}.${crypto.randomUUID()}.tmp`;
-  await writeFile(tmpPath, content, { mode: OWNER_READ_WRITE });
-  await chmod(tmpPath, OWNER_READ_WRITE);
-  await rename(tmpPath, path);
-}
-
 function isVapidKeys(value: unknown): value is VapidKeys {
   return (
     typeof value === "object" &&
@@ -323,7 +326,7 @@ async function loadOrCreateVapidKeys(stateDir: string): Promise<VapidKeys> {
     if (isVapidKeys(parsed)) return parsed;
   }
   const keys = await generateVapidKeys();
-  await writeOwnerOnly(path, JSON.stringify(keys));
+  await writeOwnerOnlyFile(path, JSON.stringify(keys));
   return keys;
 }
 
@@ -360,8 +363,25 @@ export async function startNotifier(options: {
     await Promise.all(subscriptions.select(onlyEndpoint).map((subscription) => pushTo(subscription, compose(langOf(subscription.lang)))));
   }
 
+  let cachedIdle: { at: number; value: number | null } | null = null;
+  let inflightIdle: Promise<number | null> | null = null;
+
   async function isMacInUse() {
-    const idle = await macIdleSeconds();
+    const now = Date.now();
+    let idle: number | null;
+    if (cachedIdle && now - cachedIdle.at < MAC_IDLE_CACHE_TTL_MS) {
+      idle = cachedIdle.value;
+    } else {
+      inflightIdle ??= macIdleSeconds()
+        .then((value) => {
+          cachedIdle = { at: Date.now(), value };
+          return value;
+        })
+        .finally(() => {
+          inflightIdle = null;
+        });
+      idle = await inflightIdle;
+    }
     return idle !== null && idle < macInUseWithinSeconds;
   }
 
@@ -420,11 +440,10 @@ export async function startNotifier(options: {
   store.subscribe(() => {
     const current = store.status;
     const loadingBaseline = Date.now() < baselineUntil;
-    for (const blockId of new Set(previous.keys()).union(new Set(current.keys()))) {
-      const reason = loadingBaseline ? null : reasonToNotify(previous.get(blockId), current.get(blockId));
-      const backToWork = current.get(blockId)?.status === "working";
+    for (const [blockId, next] of current) {
+      const reason = loadingBaseline ? null : reasonToNotify(previous.get(blockId), next);
       if (reason) delayedReports.schedule(blockId, () => void report(blockId, reason));
-      else if (backToWork) delayedReports.cancel(blockId);
+      else if (next.status === "working") delayedReports.cancel(blockId);
     }
     previous = new Map(current);
   });
@@ -478,6 +497,7 @@ export async function startNotifier(options: {
     refreshPorts: (sessionId) => store.refreshPortsForSession(sessionId),
     close() {
       delayedReports.cancelAll();
+      store.dispose();
       rex.close();
     },
   };

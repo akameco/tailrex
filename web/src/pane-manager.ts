@@ -297,146 +297,46 @@ export class PaneManager {
 
     if (decision === "next" && s.next) {
       const p = Math.min(1, Math.max(0, -dx / s.width));
-      const duration = settleDurationMs(1 - p);
       const seq = ++this.#switchSeq;
       if (s.prev) this.#hideSlot(s.prev.slot, s.prev.dim);
       this.#commitSwipeTarget(s.active, s.next);
-      void this.#settleSwipe(
-        [
-          {
-            entry: s.active,
-            fromX: `${-PANE_PARALLAX_RATIO * 100 * p}%`,
-            toX: `${-PANE_PARALLAX_RATIO * 100}%`,
-            fromDim: PANE_DIM_OPACITY * p,
-            toDim: PANE_DIM_OPACITY,
-            elevated: false,
-            zIndex: "1",
-          },
-          {
-            entry: s.next,
-            fromX: `${(1 - p) * 100}%`,
-            toX: "0%",
-            fromDim: 0,
-            toDim: 0,
-            elevated: true,
-            zIndex: "2",
-          },
-        ],
-        duration,
-        () => {
-          if (seq !== this.#switchSeq) return;
-          this.#hideSlot(s.active.slot, s.active.dim);
-          this.#showSlot(s.next!.slot, s.next!.dim);
-          this.#scheduleWarmSiblings(s.next!.target);
-        },
-      );
+      this.#settleParallaxPair(s.active, s.next, p, 1, settleDurationMs(1 - p), seq, () => {
+        this.#hideSlot(s.active.slot, s.active.dim);
+        this.#showSlot(s.next!.slot, s.next!.dim);
+        this.#scheduleWarmSiblings(s.next!.target);
+      });
       return;
     }
 
     if (decision === "prev" && s.prev) {
       const p = Math.min(1, Math.max(0, dx / s.width));
-      const duration = settleDurationMs(1 - p);
       const seq = ++this.#switchSeq;
       if (s.next) this.#hideSlot(s.next.slot, s.next.dim);
       this.#commitSwipeTarget(s.active, s.prev);
-      void this.#settleSwipe(
-        [
-          {
-            entry: s.prev,
-            fromX: `${-PANE_PARALLAX_RATIO * 100 * (1 - p)}%`,
-            toX: "0%",
-            fromDim: PANE_DIM_OPACITY * (1 - p),
-            toDim: 0,
-            elevated: false,
-            zIndex: "1",
-          },
-          {
-            entry: s.active,
-            fromX: `${p * 100}%`,
-            toX: "100%",
-            fromDim: 0,
-            toDim: 0,
-            elevated: true,
-            zIndex: "2",
-          },
-        ],
-        duration,
-        () => {
-          if (seq !== this.#switchSeq) return;
-          this.#hideSlot(s.active.slot, s.active.dim);
-          this.#showSlot(s.prev!.slot, s.prev!.dim);
-          this.#scheduleWarmSiblings(s.prev!.target);
-        },
-      );
+      this.#settleParallaxPair(s.prev, s.active, 1 - p, 0, settleDurationMs(1 - p), seq, () => {
+        this.#hideSlot(s.active.slot, s.active.dim);
+        this.#showSlot(s.prev!.slot, s.prev!.dim);
+        this.#scheduleWarmSiblings(s.prev!.target);
+      });
       return;
     }
 
     const seq = this.#switchSeq;
     if (dx < 0 && s.next) {
       const p = Math.min(1, Math.max(0, -dx / s.width));
-      const duration = settleDurationMs(p);
-      void this.#settleSwipe(
-        [
-          {
-            entry: s.active,
-            fromX: `${-PANE_PARALLAX_RATIO * 100 * p}%`,
-            toX: "0%",
-            fromDim: PANE_DIM_OPACITY * p,
-            toDim: 0,
-            elevated: false,
-            zIndex: "1",
-          },
-          {
-            entry: s.next,
-            fromX: `${(1 - p) * 100}%`,
-            toX: "100%",
-            fromDim: 0,
-            toDim: 0,
-            elevated: true,
-            zIndex: "2",
-          },
-        ],
-        duration,
-        () => {
-          if (seq !== this.#switchSeq) return;
-          this.#hideSlot(s.next!.slot, s.next!.dim);
-          this.#showSlot(s.active.slot, s.active.dim);
-        },
-      );
+      this.#settleParallaxPair(s.active, s.next, p, 0, settleDurationMs(p), seq, () => {
+        this.#hideSlot(s.next!.slot, s.next!.dim);
+        this.#showSlot(s.active.slot, s.active.dim);
+      });
       return;
     }
 
     if (dx > 0 && s.prev) {
       const p = Math.min(1, Math.max(0, dx / s.width));
-      const duration = settleDurationMs(p);
-      void this.#settleSwipe(
-        [
-          {
-            entry: s.prev,
-            fromX: `${-PANE_PARALLAX_RATIO * 100 * (1 - p)}%`,
-            toX: `${-PANE_PARALLAX_RATIO * 100}%`,
-            fromDim: PANE_DIM_OPACITY * (1 - p),
-            toDim: PANE_DIM_OPACITY,
-            elevated: false,
-            zIndex: "1",
-          },
-          {
-            entry: s.active,
-            fromX: `${p * 100}%`,
-            toX: "0%",
-            fromDim: 0,
-            toDim: 0,
-            elevated: true,
-            zIndex: "2",
-          },
-        ],
-        duration,
-        () => {
-          if (seq !== this.#switchSeq) return;
-          this.#hideSlot(s.prev!.slot, s.prev!.dim);
-          this.#showSlot(s.active.slot, s.active.dim);
-        },
-      );
+      this.#settleParallaxPair(s.prev, s.active, 1 - p, 1, settleDurationMs(p), seq, () => {
+        this.#hideSlot(s.prev!.slot, s.prev!.dim);
+        this.#showSlot(s.active.slot, s.active.dim);
+      });
       return;
     }
 
@@ -534,6 +434,10 @@ export class PaneManager {
 
   refreshTheme(theme: TerminalTheme): void {
     for (const entry of this.#cache.values()) entry.view.refreshTheme?.(theme);
+  }
+
+  [Symbol.dispose](): void {
+    this.disposeAll();
   }
 
   disposeAll(): void {
@@ -770,6 +674,43 @@ export class PaneManager {
     if (seq !== this.#switchSeq) return;
     this.#hideSlot(prevEntry.slot, prevEntry.dim);
     this.#showSlot(nextEntry.slot, nextEntry.dim);
+  }
+
+  #settleParallaxPair(
+    underlay: PaneEntry,
+    overlay: PaneEntry,
+    fromProgress: number,
+    toProgress: number,
+    durationMs: number,
+    seq: number,
+    onDone: () => void,
+  ): void {
+    void this.#settleSwipe(
+      [
+        {
+          entry: underlay,
+          fromX: `${-PANE_PARALLAX_RATIO * 100 * fromProgress}%`,
+          toX: `${-PANE_PARALLAX_RATIO * 100 * toProgress}%`,
+          fromDim: PANE_DIM_OPACITY * fromProgress,
+          toDim: PANE_DIM_OPACITY * toProgress,
+          elevated: false,
+          zIndex: "1",
+        },
+        {
+          entry: overlay,
+          fromX: `${(1 - fromProgress) * 100}%`,
+          toX: `${(1 - toProgress) * 100}%`,
+          fromDim: 0,
+          toDim: 0,
+          elevated: true,
+          zIndex: "2",
+        },
+      ],
+      durationMs,
+      () => {
+        if (seq === this.#switchSeq) onDone();
+      },
+    );
   }
 
   async #settleSwipe(

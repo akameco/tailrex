@@ -25,6 +25,8 @@ type Drag = {
   startScroll: number;
   to: number;
   raf: number;
+  listTop: number;
+  listBottom: number;
 };
 
 type Press = {
@@ -41,9 +43,13 @@ type Press = {
 
 let editMode = false;
 let press: Press | undefined;
+let cachedSnippets: string[] | null = null;
 
-const loadSnippets = () => readJson("snippets", isStringArray) ?? [...DEFAULT_SNIPPETS];
-const saveSnippets = (snippets: string[]) => writeJson("snippets", snippets);
+const loadSnippets = () => (cachedSnippets ??= readJson("snippets", isStringArray) ?? [...DEFAULT_SNIPPETS]);
+const saveSnippets = (snippets: string[]) => {
+  cachedSnippets = [...snippets];
+  writeJson("snippets", snippets);
+};
 
 function sendSnippet(text: string) {
   sink.text(text);
@@ -79,9 +85,12 @@ function updateDrag() {
 function autoScroll() {
   if (!press?.drag) return;
   const list = $("#snippets-list");
-  const rect = list.getBoundingClientRect();
   const step =
-    press.lastY < rect.top + AUTOSCROLL_EDGE_PX ? -AUTOSCROLL_STEP_PX : press.lastY > rect.bottom - AUTOSCROLL_EDGE_PX ? AUTOSCROLL_STEP_PX : 0;
+    press.lastY < press.drag.listTop + AUTOSCROLL_EDGE_PX
+      ? -AUTOSCROLL_STEP_PX
+      : press.lastY > press.drag.listBottom - AUTOSCROLL_EDGE_PX
+        ? AUTOSCROLL_STEP_PX
+        : 0;
   if (step !== 0) {
     const before = list.scrollTop;
     list.scrollTop += step;
@@ -97,6 +106,7 @@ function beginDrag() {
   const rows = [...list.children] as HTMLElement[];
   const rects = rows.map((row) => row.getBoundingClientRect());
   const origin = rects[press.from]!;
+  const listRect = list.getBoundingClientRect();
   press.drag = {
     rows,
     mids: rects.map((rect) => rect.top + rect.height / 2),
@@ -107,6 +117,8 @@ function beginDrag() {
     startScroll: list.scrollTop,
     to: press.from,
     raf: requestAnimationFrame(autoScroll),
+    listTop: listRect.top,
+    listBottom: listRect.bottom,
   };
   list.classList.add("is-reordering");
   press.row.classList.add("is-dragging");

@@ -127,7 +127,9 @@ const TOOL_SHAPES: Record<ToolId, readonly SvgElementSpec[]> = {
   ],
 };
 
-export function toolIcon(toolId: ToolId): SVGSVGElement {
+const ICON_TEMPLATES = new Map<ToolId, SVGSVGElement>();
+
+function buildToolIconTemplate(toolId: ToolId): SVGSVGElement {
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("class", "tool-svg");
@@ -139,6 +141,15 @@ export function toolIcon(toolId: ToolId): SVGSVGElement {
     svg.append(node);
   }
   return svg;
+}
+
+export function toolIcon(toolId: ToolId): SVGSVGElement {
+  let template = ICON_TEMPLATES.get(toolId);
+  if (!template) {
+    template = buildToolIconTemplate(toolId);
+    ICON_TEMPLATES.set(toolId, template);
+  }
+  return template.cloneNode(true) as SVGSVGElement;
 }
 
 export function toolBadge(toolId: ToolId, status?: ProgramStatus | null, extraTitle?: string): HTMLElement {

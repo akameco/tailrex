@@ -52,7 +52,7 @@ let currentRawPath = "";
 let currentLine: number | null = null;
 let textWrapped = true;
 let activePre: HTMLPreElement | null = null;
-let loadingView: { fill: HTMLElement; detail: HTMLElement } | null = null;
+let loadingView: { progress: HTMLProgressElement; detail: HTMLElement } | null = null;
 let imageController: ImageController | null = null;
 
 type DismissSession = {
@@ -268,21 +268,20 @@ function renderLoading(received = 0, total = 0) {
     total > 0 ? `${formatByteSize(received)} / ${formatByteSize(total)}` : t("準備しています…", "Preparing…");
   const pct = total > 0 ? Math.min(100, Math.round((received / total) * 100)) : 0;
   if (loadingView) {
-    loadingView.fill.style.width = `${pct}%`;
+    loadingView.progress.value = pct;
     loadingView.detail.textContent = detailText;
     return;
   }
-  const fill = h("div", { className: "fileview-progress-fill" });
-  fill.style.width = `${pct}%`;
+  const progress = h("progress", { className: "fileview-progress", max: 100, value: pct });
   const detail = h("p", { className: "fileview-state-detail" }, detailText);
-  loadingView = { fill, detail };
+  loadingView = { progress, detail };
   bodyEl().replaceChildren(
     h(
       "div",
       { className: "fileview-state" },
       h("div", { className: "fileview-spinner", "aria-hidden": "true" }),
       h("p", { className: "fileview-state-title" }, t("読み込み中…", "Loading…")),
-      h("div", { className: "fileview-progress" }, fill),
+      progress,
       detail,
     ),
   );
@@ -366,11 +365,25 @@ function mountImageViewer(file: DownloadedFile, mime: string) {
     badgeTimer = setTimeout(() => zoomBadge.classList.remove("is-visible"), ZOOM_BADGE_HIDE_MS);
   };
 
+  let cachedBounds: { stageW: number; stageH: number; baseW: number; baseH: number } | null = null;
+  const measureBounds = () => {
+    const bounds = {
+      stageW: stage.clientWidth,
+      stageH: stage.clientHeight,
+      baseW: frame.offsetWidth || img.offsetWidth,
+      baseH: frame.offsetHeight || img.offsetHeight,
+    };
+    if (bounds.stageW > 0 && bounds.baseW > 0) cachedBounds = bounds;
+    return bounds;
+  };
+  const resizeObserver = new ResizeObserver(() => {
+    cachedBounds = null;
+  });
+  resizeObserver.observe(stage);
+  resizeObserver.observe(frame);
+
   const clampPan = (nextScale: number, nextTx: number, nextTy: number) => {
-    const stageW = stage.clientWidth;
-    const stageH = stage.clientHeight;
-    const baseW = frame.offsetWidth || img.offsetWidth;
-    const baseH = frame.offsetHeight || img.offsetHeight;
+    const { stageW, stageH, baseW, baseH } = cachedBounds ?? measureBounds();
     const maxX = Math.max(0, (baseW * nextScale - stageW) / 2);
     const maxY = Math.max(0, (baseH * nextScale - stageH) / 2);
     return {
@@ -558,11 +571,12 @@ function mountImageViewer(file: DownloadedFile, mime: string) {
     }
   };
 
-  stage.addEventListener("pointerdown", onPointerDown);
-  stage.addEventListener("pointermove", onPointerMove);
-  stage.addEventListener("pointerup", onPointerUpOrCancel);
-  stage.addEventListener("pointercancel", onPointerUpOrCancel);
-  stage.addEventListener("wheel", onWheel, { passive: false });
+  const ac = new AbortController();
+  stage.addEventListener("pointerdown", onPointerDown, { signal: ac.signal });
+  stage.addEventListener("pointermove", onPointerMove, { signal: ac.signal });
+  stage.addEventListener("pointerup", onPointerUpOrCancel, { signal: ac.signal });
+  stage.addEventListener("pointercancel", onPointerUpOrCancel, { signal: ac.signal });
+  stage.addEventListener("wheel", onWheel, { passive: false, signal: ac.signal });
 
   bodyEl().replaceChildren(stage);
 
@@ -574,11 +588,8 @@ function mountImageViewer(file: DownloadedFile, mime: string) {
     dispose() {
       clearTimeout(badgeTimer);
       clearTimeout(singleTapTimer);
-      stage.removeEventListener("pointerdown", onPointerDown);
-      stage.removeEventListener("pointermove", onPointerMove);
-      stage.removeEventListener("pointerup", onPointerUpOrCancel);
-      stage.removeEventListener("pointercancel", onPointerUpOrCancel);
-      stage.removeEventListener("wheel", onWheel);
+      resizeObserver.disconnect();
+      ac.abort();
     },
   };
 }
@@ -808,12 +819,34 @@ export function setUpFileView() {
     button.addEventListener("pointerdown", (e) => e.preventDefault());
   }
   setUpHeaderDismiss();
-  fileView().addEventListener("close", () => {
+  const dialog = fileView();
+  let closeCleanupTimer: ReturnType<typeof setTimeout> | undefined;
+  let closeListener: ((e: TransitionEvent) => void) | undefined;
+  const finishClose = (closeGen: number) => {
+    clearTimeout(closeCleanupTimer);
+    closeCleanupTimer = undefined;
+    if (closeListener) {
+      dialog.removeEventListener("transitionend", closeListener);
+      closeListener = undefined;
+    }
+    if (closeGen !== loadGeneration || dialog.open) return;
     cleanupState();
     dockEl().hidden = true;
     wrapBtn().hidden = true;
     zoomBtn().hidden = true;
     bodyEl().replaceChildren();
+  };
+  dialog.addEventListener("close", () => {
+    activeAbort?.abort();
+    activeAbort = null;
     getSelection()?.removeAllRanges();
+    const closeGen = loadGeneration;
+    clearTimeout(closeCleanupTimer);
+    if (closeListener) dialog.removeEventListener("transitionend", closeListener);
+    closeListener = (e) => {
+      if (e.target === dialog) finishClose(closeGen);
+    };
+    dialog.addEventListener("transitionend", closeListener);
+    closeCleanupTimer = setTimeout(() => finishClose(closeGen), 320);
   });
 }

@@ -18,19 +18,28 @@ import { syncPaneMinimapIfVisible } from "./pane-minimap";
 import { blockName, blockTool, statusOf, windowHeadline, windowName, windowStatus, windowTool } from "./status";
 import { toolBadge, toolIcon } from "./tool-icons";
 
+let renderedTitleKey = "";
+
 function renderTitle(session: SessionEntry | undefined, window: WindowView | undefined, windowIndex: number) {
   const sessionName = session?.label ?? "Rex";
   if (!window) {
+    const key = `${sessionName}\0`;
+    if (key === renderedTitleKey) return;
+    renderedTitleKey = key;
     $("#title").replaceChildren(h("span", { className: "title-primary" }, sessionName));
     return;
   }
   const activeTool = app.current?.blockId ? blockTool(app.current.blockId) : windowTool(window);
+  const title = windowName(window, windowIndex);
+  const key = `${sessionName}\0${window.window_id}\0${title}\0${activeTool}`;
+  if (key === renderedTitleKey) return;
+  renderedTitleKey = key;
   $("#title").replaceChildren(
     h(
       "span",
       { className: "title-heading" },
       toolIcon(activeTool),
-      h("span", { className: "title-primary" }, windowName(window, windowIndex)),
+      h("span", { className: "title-primary" }, title),
     ),
     h("span", { className: "title-sep" }, " / "),
     h("span", { className: "title-secondary" }, sessionName),
@@ -39,6 +48,7 @@ function renderTitle(session: SessionEntry | undefined, window: WindowView | und
 
 let renderedTabKey = "";
 let renderedPaneKey = "";
+let swipePillCache: { key: string; fromLeft: number; fromWidth: number; toLeft: number; toWidth: number } | null = null;
 let nextAttentionTarget: AttentionPane | null = null;
 const badgeKey = (tool: string, status: ProgramStatus | null | undefined) => `${tool}:${status?.status ?? ""}`;
 
@@ -112,21 +122,24 @@ function syncPillIndicator(buttonsHost: HTMLElement, indicator: HTMLElement, act
   const apply = () => {
     const width = activeBtn.offsetWidth;
     if (!width) return;
-    indicator.style.width = `${width}px`;
-    indicator.style.transform = `translateX(${activeBtn.offsetLeft}px)`;
+    const left = activeBtn.offsetLeft;
     const scroller = buttonsHost.parentElement;
+    let nextScrollLeft: number | null = null;
     if (scroller && scroller.scrollWidth > scroller.clientWidth) {
       const padding = buttonsHost.offsetLeft;
-      const nextScrollLeft = computeContainerScrollLeft({
-        itemLeft: padding + activeBtn.offsetLeft,
-        itemWidth: activeBtn.offsetWidth,
+      const computed = computeContainerScrollLeft({
+        itemLeft: padding + left,
+        itemWidth: width,
         containerScrollLeft: scroller.scrollLeft,
         containerClientWidth: scroller.clientWidth,
         containerScrollWidth: scroller.scrollWidth,
         padding,
       });
-      if (nextScrollLeft !== scroller.scrollLeft) scroller.scrollLeft = nextScrollLeft;
+      if (computed !== scroller.scrollLeft) nextScrollLeft = computed;
     }
+    indicator.style.width = `${width}px`;
+    indicator.style.transform = `translateX(${left}px)`;
+    if (scroller && nextScrollLeft !== null) scroller.scrollLeft = nextScrollLeft;
   };
   if (activeBtn.offsetWidth > 0) apply();
   else requestAnimationFrame(apply);
@@ -136,22 +149,31 @@ export function setPanePillSwipeProgress(state: SwipeProgress | null) {
   const buttonsHost = $("#pane-pill-buttons");
   const indicator = $("#pane-pill-indicator");
   if (!state) {
+    swipePillCache = null;
     indicator.classList.remove("is-dragging");
     const activeIndex = [...buttonsHost.children].findIndex((el) => el.classList.contains("current"));
     syncPillIndicator(buttonsHost, indicator, Math.max(0, activeIndex));
     return;
   }
-  const children = [...buttonsHost.children] as HTMLElement[];
-  const fromBtn = children.find((el) => el.dataset.blockId === state.fromBlockId);
-  if (!fromBtn || !fromBtn.offsetWidth) return;
-  const toBtn = state.toBlockId ? children.find((el) => el.dataset.blockId === state.toBlockId) : undefined;
-  const fromLeft = fromBtn.offsetLeft;
-  const fromWidth = fromBtn.offsetWidth;
-  const toLeft = toBtn ? toBtn.offsetLeft : fromLeft;
-  const toWidth = toBtn ? toBtn.offsetWidth : fromWidth;
+  const cacheKey = `${renderedPaneKey}:${state.fromBlockId}:${state.toBlockId ?? ""}`;
+  let metrics = swipePillCache;
+  if (!metrics || metrics.key !== cacheKey) {
+    const children = [...buttonsHost.children] as HTMLElement[];
+    const fromBtn = children.find((el) => el.dataset.blockId === state.fromBlockId);
+    if (!fromBtn || !fromBtn.offsetWidth) return;
+    const toBtn = state.toBlockId ? children.find((el) => el.dataset.blockId === state.toBlockId) : undefined;
+    metrics = {
+      key: cacheKey,
+      fromLeft: fromBtn.offsetLeft,
+      fromWidth: fromBtn.offsetWidth,
+      toLeft: toBtn ? toBtn.offsetLeft : fromBtn.offsetLeft,
+      toWidth: toBtn ? toBtn.offsetWidth : fromBtn.offsetWidth,
+    };
+    swipePillCache = metrics;
+  }
   indicator.classList.add("is-dragging");
-  indicator.style.width = `${fromWidth + (toWidth - fromWidth) * state.progress}px`;
-  indicator.style.transform = `translateX(${fromLeft + (toLeft - fromLeft) * state.progress}px)`;
+  indicator.style.width = `${metrics.fromWidth + (metrics.toWidth - metrics.fromWidth) * state.progress}px`;
+  indicator.style.transform = `translateX(${metrics.fromLeft + (metrics.toLeft - metrics.fromLeft) * state.progress}px)`;
 }
 
 function windowStackTools(win: WindowView): ToolId[] {
@@ -333,6 +355,7 @@ function renderBottomDock(session: SessionEntry | undefined, window: WindowView 
   paneControls.hidden = !hasMultiplePanes;
   if (!window || !hasMultiplePanes) {
     renderedPaneKey = "";
+    swipePillCache = null;
     return;
   }
   const buttonsHost = $("#pane-pill-buttons");
@@ -522,7 +545,6 @@ export function setUpPaneMenu() {
     const isOpen = (e as ToggleEvent).newState === "open";
     tabTrigger.setAttribute("aria-expanded", String(isOpen));
     if (!isOpen) return;
-    positionDockPopover(tabPopover, tabTrigger, "left", 292);
     const session = app.current ? store.session(app.current.sessionId) : undefined;
     const windows = session?.view?.windows ?? [];
     const activeIndex = Math.max(0, windows.findIndex((w) => w.window_id === app.current?.windowId));
@@ -538,7 +560,6 @@ export function setUpPaneMenu() {
   attachPopover.addEventListener("toggle", (e) => {
     const isOpen = (e as ToggleEvent).newState === "open";
     attachTrigger.setAttribute("aria-expanded", String(isOpen));
-    if (isOpen) positionDockPopover(attachPopover, attachTrigger, "right", 296);
   });
 
   snippetsPopover.addEventListener("beforetoggle", (e) => {
@@ -550,8 +571,7 @@ export function setUpPaneMenu() {
   snippetsPopover.addEventListener("toggle", (e) => {
     const isOpen = (e as ToggleEvent).newState === "open";
     snippetsTrigger.setAttribute("aria-expanded", String(isOpen));
-    if (isOpen) positionDockPopover(snippetsPopover, snippetsTrigger, "right", 296);
-    else renderSnippetsSheet(true);
+    if (!isOpen) renderSnippetsSheet(true);
   });
 
   onViewportChange(positionOpenSheets);
@@ -577,36 +597,43 @@ export function setUpPaneMenu() {
   let scrubStartX = 0;
   let scrubbing = false;
   let suppressNextPillClick = false;
+  let scrubTargets: { blockId: string; left: number; right: number; mid: number }[] | null = null;
   const selectPaneAtClientX = (clientX: number) => {
     const session = app.current ? store.session(app.current.sessionId) : undefined;
     const window = session?.view?.windows.find((w) => w.window_id === app.current?.windowId);
     if (!session || !window) return;
-    const buttons = [...$("#pane-pill-buttons").children] as HTMLElement[];
-    if (!buttons.length) return;
-    let best = buttons[0]!;
+    if (!scrubTargets) {
+      scrubTargets = ([...$("#pane-pill-buttons").children] as HTMLElement[]).flatMap((btn) => {
+        const blockId = btn.dataset.blockId;
+        if (!blockId) return [];
+        const rect = btn.getBoundingClientRect();
+        return [{ blockId, left: rect.left, right: rect.right, mid: (rect.left + rect.right) / 2 }];
+      });
+    }
+    if (!scrubTargets.length) return;
+    let best = scrubTargets[0]!;
     let bestDist = Infinity;
-    for (const btn of buttons) {
-      const rect = btn.getBoundingClientRect();
-      if (clientX >= rect.left && clientX <= rect.right) {
-        best = btn;
+    for (const target of scrubTargets) {
+      if (clientX >= target.left && clientX <= target.right) {
+        best = target;
         break;
       }
-      const dist = Math.abs(clientX - (rect.left + rect.right) / 2);
+      const dist = Math.abs(clientX - target.mid);
       if (dist < bestDist) {
         bestDist = dist;
-        best = btn;
+        best = target;
       }
     }
-    const blockId = best.dataset.blockId;
-    if (blockId && blockId !== app.current?.blockId) {
+    if (best.blockId !== app.current?.blockId) {
       try {
         navigator.vibrate?.(6);
       } catch {}
-      select(session.session_id, window.window_id, blockId, { focusOnMac: true });
+      select(session.session_id, window.window_id, best.blockId, { focusOnMac: true });
     }
   };
   pillWrap.addEventListener("pointerdown", (e) => {
     suppressNextPillClick = false;
+    scrubTargets = null;
     if (e.pointerType === "mouse" && e.button !== 0) return;
     scrubPointerId = e.pointerId;
     scrubStartX = e.clientX;
@@ -628,6 +655,7 @@ export function setUpPaneMenu() {
     if (scrubbing) suppressNextPillClick = true;
     scrubPointerId = null;
     scrubbing = false;
+    scrubTargets = null;
     try {
       if (pillWrap.hasPointerCapture(e.pointerId)) pillWrap.releasePointerCapture(e.pointerId);
     } catch {}

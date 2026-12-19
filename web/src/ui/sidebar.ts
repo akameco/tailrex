@@ -15,6 +15,7 @@ import { toolBadge } from "./tool-icons";
 
 let searchQuery = "";
 let sidebarDirty = false;
+const reducedMotionQuery = matchMedia("(prefers-reduced-motion: reduce)");
 
 const TAP_SLOP_PX = 12;
 const TAP_MAX_MS = 500;
@@ -254,7 +255,7 @@ export function renderSidebar() {
 }
 
 function animateListSwitch() {
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (reducedMotionQuery.matches) return;
   const list = $("#session-list");
   list.animate?.(
     [
@@ -271,6 +272,7 @@ function setSearchOpen(open: boolean) {
   const button = $("#sidebar-search-btn");
   bar.classList.toggle("is-open", open);
   bar.setAttribute("aria-hidden", String(!open));
+  bar.inert = !open;
   button.ariaPressed = String(open);
   if (open) {
     input.focus();

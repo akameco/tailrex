@@ -31,6 +31,9 @@ typedef struct {
   uint8_t *clip; // last clipboard write, until rv_take_clipboard takes it
   size_t clip_len;
   bool clip_pending;
+  uint32_t last_bg;
+  uint32_t last_fg;
+  bool has_last_colors;
 } RV;
 
 static uint32_t rgb(GhosttyColorRgb c) {
@@ -60,7 +63,7 @@ static bool ensure_cap(RV *rv, size_t words, size_t used_words) {
   uint32_t *buf = ghostty_wasm_alloc(cap * sizeof(uint32_t));
   if (!buf) return false;
   if (rv->buf) {
-    for (size_t i = 0; i < used_words; i++) buf[i] = rv->buf[i];
+    if (used_words) __builtin_memcpy(buf, rv->buf, used_words * sizeof(uint32_t));
     ghostty_wasm_free(rv->buf, rv->cap * sizeof(uint32_t));
   }
   rv->buf = buf;
@@ -98,7 +101,7 @@ static void on_clipboard_write(GhosttyTerminal term, void *userdata, const Ghost
       reply.result = GHOSTTY_CLIPBOARD_WRITE_RESULT_IO_ERROR;
       break;
     }
-    for (size_t j = 0; j < data.len; j++) copy[j] = data.ptr[j];
+    if (data.len) __builtin_memcpy(copy, data.ptr, data.len);
     free_clip(rv);
     rv->clip = copy;
     rv->clip_len = data.len;
@@ -171,6 +174,10 @@ EXPORT int rv_init_blank(RV *rv, uint16_t cols, uint16_t rows) {
 
 EXPORT void rv_write(RV *rv, const uint8_t *data, size_t len) {
   if (rv->term) ghostty_terminal_vt_write(rv->term, data, len);
+}
+
+EXPORT int rv_has_clipboard(RV *rv) {
+  return rv && rv->clip_pending ? 1 : 0;
 }
 
 // The text of the latest clipboard write since the last call, or NULL.
@@ -248,6 +255,10 @@ EXPORT uint32_t *rv_render(RV *rv) {
   h[7] = rgb(colors.foreground);
   h[8] = rgb(colors.cursor) | (colors.cursor_has_value ? HAS_COLOR : 0);
   h[10] = viewport_active ? 1u : 0u;
+  h[11] = h[12] = h[13] = h[14] = h[15] = 0;
+  rv->last_bg = h[6];
+  rv->last_fg = h[7];
+  rv->has_last_colors = true;
 
   size_t pool = HEADER_WORDS + ncells * CELL_WORDS; // next free word
   uint32_t cps[32];
@@ -375,7 +386,25 @@ EXPORT int rv_set_theme(RV *rv, uint32_t fg, uint32_t bg, uint32_t cursor, const
     }
     ghostty_terminal_set(rv->term, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, pal);
   }
+  rv->has_last_colors = false;
   return GHOSTTY_SUCCESS;
+}
+
+EXPORT int rv_colors(RV *rv, uint32_t *out) {
+  if (!rv || !rv->term || !out) return 0;
+  GhosttyColorRgb bg, fg;
+  if (ghostty_terminal_get(rv->term, GHOSTTY_TERMINAL_DATA_COLOR_BACKGROUND, &bg) == GHOSTTY_SUCCESS &&
+      ghostty_terminal_get(rv->term, GHOSTTY_TERMINAL_DATA_COLOR_FOREGROUND, &fg) == GHOSTTY_SUCCESS) {
+    out[0] = rgb(bg);
+    out[1] = rgb(fg);
+    return 1;
+  }
+  if (rv->has_last_colors) {
+    out[0] = rv->last_bg;
+    out[1] = rv->last_fg;
+    return 1;
+  }
+  return 0;
 }
 
 EXPORT int rv_has_default_colors(RV *rv) {

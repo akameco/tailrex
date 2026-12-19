@@ -1,4 +1,4 @@
-import { orderedBlocks, type WindowView } from "../store";
+import { orderedBlocks, type WindowView } from "./model";
 
 const GENERATED_WINDOW_LABEL = /^Window [0-9a-f]{8}$/;
 

@@ -43,17 +43,13 @@ function phoneUsed() {
 }
 
 async function macIdleSeconds(): Promise<number | null> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
-    const response = await fetch("./api/mac-idle", { cache: "no-store", signal: controller.signal });
+    const response = await fetch("./api/mac-idle", { cache: "no-store", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
     if (!response.ok) return null;
     const { idle } = (await response.json()) as { idle?: unknown };
     return typeof idle === "number" ? idle : null;
   } catch {
     return null;
-  } finally {
-    clearTimeout(timer);
   }
 }
 

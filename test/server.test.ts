@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { lstatSync, mkdtempSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { agentPlist, escapeXml } from "../scripts/launchd";
@@ -15,9 +15,11 @@ import {
   type PromptNotice,
 } from "../server/notify";
 import { extractTerminalSnippet } from "../server/notify-content";
+import { readJson } from "../server/http";
 import { parseEndpoint, parsePromptAnswer, parseSubscription } from "../server/push-requests";
 import { clientCloseCode, firstProtocol } from "../server/relay";
 import { rexSocketUrl } from "../server/rexsocket";
+import { parsePort, resolveDistDir } from "../server/server";
 import { contentTypeOf, parseFrameOrigins, securityHeaders, serveDirectory, servedPath } from "../server/static";
 import { firstFreePath, shellSafeFileName } from "../server/upload";
 
@@ -427,6 +429,68 @@ describe("static files", () => {
   test("frame origins that could widen the policy are dropped", () => {
     expect(parseFrameOrigins(" chrome-extension://abc , http://localhost:5173,*,https://x.dev/path,'none',https://a b")).toEqual(["chrome-extension://abc", "http://localhost:5173"]);
     expect(parseFrameOrigins("")).toEqual([]);
+  });
+
+  test("negotiates zstd and gzip compression, Vary, compressed ETags, weak 304, and immutable font caching", async () => {
+    const dir = tempDir("rex-web-compress-");
+    const appText = "console.log('hello');\n".repeat(80);
+    writeFileSync(join(dir, "app.js"), appText);
+    mkdirSync(join(dir, "fonts"), { recursive: true });
+    writeFileSync(join(dir, "fonts", "mono.woff2"), "wOF2");
+    const handler = serveDirectory(dir);
+
+    const zstdRes = await handler(new Request("http://127.0.0.1/app.js", { headers: { "accept-encoding": "gzip, zstd" } }));
+    expect(zstdRes.status).toBe(200);
+    expect(zstdRes.headers.get("content-encoding")).toBe("zstd");
+    expect(zstdRes.headers.get("vary")).toBe("Accept-Encoding");
+    const zstdEtag = zstdRes.headers.get("etag")!;
+    expect(zstdEtag).toMatch(/^"\d+-\d+-zst"$/);
+    const zstdBytes = new Uint8Array(await zstdRes.arrayBuffer());
+    expect(Buffer.from(Bun.zstdDecompressSync(zstdBytes)).toString("utf8")).toBe(appText);
+
+    const weak304 = await handler(
+      new Request("http://127.0.0.1/app.js", {
+        headers: { "accept-encoding": "zstd", "if-none-match": `W/${zstdEtag}` },
+      }),
+    );
+    expect(weak304.status).toBe(304);
+
+    const gzipRes = await handler(new Request("http://127.0.0.1/app.js", { headers: { "accept-encoding": "gzip" } }));
+    expect(gzipRes.status).toBe(200);
+    expect(gzipRes.headers.get("content-encoding")).toBe("gzip");
+    expect(gzipRes.headers.get("etag")).toMatch(/^"\d+-\d+-gz"$/);
+
+    const fontRes = await handler(new Request("http://127.0.0.1/fonts/mono.woff2", { headers: { "accept-encoding": "zstd, gzip" } }));
+    expect(fontRes.status).toBe(200);
+    expect(fontRes.headers.get("content-encoding")).toBeNull();
+    expect(fontRes.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+  });
+});
+
+describe("http & server helpers", () => {
+  test("readJson enforces streamed byte cap", async () => {
+    const oversized = new Request("http://127.0.0.1/api/test", {
+      method: "POST",
+      body: JSON.stringify({ data: "x".repeat(200) }),
+    });
+    expect(await readJson(oversized, 64)).toBeNull();
+
+    const valid = new Request("http://127.0.0.1/api/test", {
+      method: "POST",
+      body: JSON.stringify({ ok: true }),
+    });
+    expect(await readJson(valid, 64)).toEqual({ ok: true });
+  });
+
+  test("parsePort reports the failing environment variable name and resolveDistDir respects overrides", () => {
+    expect(parsePort("REX_WEB_PORT", undefined, 7298)).toBe(7298);
+    expect(() => parsePort("REX_WEB_PREVIEW_PORT", "70000", 7299)).toThrow("invalid REX_WEB_PREVIEW_PORT: 70000");
+    expect(resolveDistDir("/app/server", { REX_WEB_DIST_DIR: " /custom/dist " })).toBe("/custom/dist");
+  });
+
+  test("extractTerminalSnippet strips ANSI, APC, and charset sequences", () => {
+    const screen = "\x1b_rex1;1;{\"type\":\"ping\"}\x1b\\\x1b(B\x1b[32mbuild finished cleanly\x1b[0m";
+    expect(extractTerminalSnippet(screen, "done")).toBe("build finished cleanly");
   });
 });
 

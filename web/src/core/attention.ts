@@ -1,5 +1,4 @@
-import type { PaneTarget } from "../app";
-import { orderedBlocks, type ProgramStatus, type SessionEntry } from "../store";
+import { orderedBlocks, type PaneTarget, type ProgramStatus, type SessionEntry } from "./model";
 
 export type AttentionKind = "blocked" | "error";
 

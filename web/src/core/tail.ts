@@ -3,13 +3,16 @@ export type BlockMethod = (method: string, args: Record<string, unknown>) => Pro
 export const NEWEST_TEXT_BYTES = 800_000;
 const FIRST_PART_BYTES = 4096;
 const PART_BYTES = 960_000;
-const REPLACED_LEADING_BYTES = /^�{1,3}/;
+const REPLACED_LEADING_BYTES = /^\uFFFD{1,3}/;
 
-const utf8Length = (text: string) => new TextEncoder().encode(text).length;
+const utf8Encoder = new TextEncoder();
+const REPLACEMENT_EXTRA_BYTES = utf8Encoder.encode("\uFFFD").length - 1;
+
+const utf8Length = (text: string) => utf8Encoder.encode(text).length;
 
 export function bytesRead(data: string, startedInsideCharacter: boolean) {
   const replacedBytes = startedInsideCharacter ? (data.match(REPLACED_LEADING_BYTES)?.[0].length ?? 0) : 0;
-  return utf8Length(data) - replacedBytes * (utf8Length("�") - 1);
+  return utf8Length(data) - replacedBytes * REPLACEMENT_EXTRA_BYTES;
 }
 
 const dropFirstLine = (text: string) => text.slice(text.indexOf("\n") + 1);

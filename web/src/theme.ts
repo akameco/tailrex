@@ -2,6 +2,7 @@ import { DEFAULT_THEME, isSameTheme, normalizeTheme, type TerminalTheme } from "
 import { readJson, writeJson } from "./settings";
 
 const THEME_LOAD_TIMEOUT_MS = 500;
+const THEME_FETCH_TIMEOUT_MS = 5_000;
 
 let serverTheme: TerminalTheme | null = null;
 let learnedTheme: TerminalTheme | null = readJson("theme", (v): v is TerminalTheme => normalizeTheme(v) !== null);
@@ -37,7 +38,7 @@ export function loadTheme(): Promise<TerminalTheme> {
   if (activeLoad) return activeLoad;
   const run = (async () => {
     try {
-      const response = await fetch("./api/theme", { cache: "no-store" });
+      const response = await fetch("./api/theme", { cache: "no-store", signal: AbortSignal.timeout(THEME_FETCH_TIMEOUT_MS) });
       if (response.ok) {
         const data = (await response.json()) as { theme?: unknown };
         const next = normalizeTheme(data?.theme);
@@ -58,5 +59,15 @@ export function loadTheme(): Promise<TerminalTheme> {
 
 export async function whenThemeLoaded(): Promise<void> {
   const pending = initialLoad ?? loadTheme().then(() => {});
-  await Promise.race([pending, new Promise<void>((resolve) => setTimeout(resolve, THEME_LOAD_TIMEOUT_MS))]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      pending,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, THEME_LOAD_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }

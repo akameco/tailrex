@@ -15,8 +15,14 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 
 let hideTimer: ReturnType<typeof setTimeout> | undefined;
 let swiping = false;
+let cachedHost: HTMLElement | null = null;
+let cachedSvg: SVGSVGElement | null = null;
+let cachedBaseGroup: SVGGElement | null = null;
+let cachedActiveGroup: SVGGElement | null = null;
+let cachedBaseKey = "";
+let activeRectPool: SVGRectElement[] = [];
 
-const getHost = () => document.querySelector<HTMLElement>("#pane-minimap");
+const getHost = () => (cachedHost?.isConnected ? cachedHost : (cachedHost = document.querySelector<HTMLElement>("#pane-minimap")));
 
 function clearHideTimer() {
   clearTimeout(hideTimer);
@@ -31,31 +37,65 @@ function scheduleHide(delayMs: number) {
   }, delayMs);
 }
 
-function svgRect(rect: MinimapSvgRect, className: string, opacity?: number): SVGRectElement {
-  const node = document.createElementNS(SVG_NS, "rect");
-  node.setAttribute("class", className);
+function applyRectGeometry(node: SVGRectElement, rect: MinimapSvgRect) {
   node.setAttribute("x", String(rect.x));
   node.setAttribute("y", String(rect.y));
   node.setAttribute("width", String(rect.w));
   node.setAttribute("height", String(rect.h));
   node.setAttribute("rx", String(rect.rx));
-  if (opacity !== undefined && opacity < 1) node.setAttribute("opacity", String(opacity));
-  return node;
 }
 
 function renderSvg(host: HTMLElement, rects: readonly MinimapSvgRect[]) {
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("class", "pane-minimap-svg");
-  svg.setAttribute("viewBox", `0 0 ${MINIMAP_WIDTH} ${MINIMAP_HEIGHT}`);
-  svg.setAttribute("aria-hidden", "true");
-
-  for (const rect of rects) {
-    svg.append(svgRect(rect, "pane-minimap-cell"));
-    if (rect.activeOpacity > 0) {
-      svg.append(svgRect(rect, "pane-minimap-cell-active", rect.activeOpacity));
-    }
+  if (!cachedSvg || !cachedBaseGroup || !cachedActiveGroup) {
+    cachedSvg = document.createElementNS(SVG_NS, "svg");
+    cachedSvg.setAttribute("class", "pane-minimap-svg");
+    cachedSvg.setAttribute("viewBox", `0 0 ${MINIMAP_WIDTH} ${MINIMAP_HEIGHT}`);
+    cachedSvg.setAttribute("aria-hidden", "true");
+    cachedBaseGroup = document.createElementNS(SVG_NS, "g");
+    cachedActiveGroup = document.createElementNS(SVG_NS, "g");
+    cachedSvg.append(cachedBaseGroup, cachedActiveGroup);
+    cachedBaseKey = "";
   }
-  host.replaceChildren(svg);
+
+  let baseKey = `${rects.length}`;
+  for (const rect of rects) baseKey += `:${rect.x},${rect.y},${rect.w},${rect.h},${rect.rx}`;
+
+  if (baseKey !== cachedBaseKey) {
+    cachedBaseKey = baseKey;
+    const baseNodes: SVGRectElement[] = [];
+    for (const rect of rects) {
+      const node = document.createElementNS(SVG_NS, "rect");
+      node.setAttribute("class", "pane-minimap-cell");
+      applyRectGeometry(node, rect);
+      baseNodes.push(node);
+    }
+    cachedBaseGroup.replaceChildren(...baseNodes);
+  }
+
+  let activeCount = 0;
+  for (const rect of rects) {
+    if (rect.activeOpacity <= 0) continue;
+    let node = activeRectPool[activeCount];
+    if (!node) {
+      node = document.createElementNS(SVG_NS, "rect");
+      node.setAttribute("class", "pane-minimap-cell-active");
+      activeRectPool[activeCount] = node;
+      cachedActiveGroup.append(node);
+    } else if (node.parentNode !== cachedActiveGroup) {
+      cachedActiveGroup.append(node);
+    }
+    applyRectGeometry(node, rect);
+    if (rect.activeOpacity < 1) node.setAttribute("opacity", String(rect.activeOpacity));
+    else node.removeAttribute("opacity");
+    activeCount++;
+  }
+  while (cachedActiveGroup.childElementCount > activeCount) {
+    cachedActiveGroup.lastElementChild?.remove();
+  }
+
+  if (host.firstChild !== cachedSvg || host.childElementCount !== 1) {
+    host.replaceChildren(cachedSvg);
+  }
 }
 
 function drawMinimap(window: WindowView | undefined, options: MinimapRectOptions): boolean {

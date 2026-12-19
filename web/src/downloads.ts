@@ -64,6 +64,7 @@ export async function downloadFile(
 
   const bytes = await downloadBytes(DATA_URL, meta.ticket, {
     maxBytes: MAX_DOWNLOAD_BYTES,
+    expectedBytes: meta.size,
     signal: options.signal,
     onProgress: (received) => options.onProgress?.(received, meta.size),
   });

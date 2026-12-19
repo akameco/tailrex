@@ -18,4 +18,40 @@ export const notFound = () => textResponse(404, "not found");
 
 export const NO_STORE = { "cache-control": "no-store" };
 
-export const readJson = (req: Request): Promise<unknown> => req.json().catch(() => null);
+const DEFAULT_MAX_JSON_BYTES = 64 * 1024;
+
+export async function readJson(req: Request, maxBytes = DEFAULT_MAX_JSON_BYTES): Promise<unknown> {
+  const declared = req.headers.get("content-length");
+  if (declared !== null) {
+    const len = Number(declared);
+    if (Number.isFinite(len) && len > maxBytes) return null;
+  }
+  const body = req.body;
+  if (!body) return req.json().catch(() => null);
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value?.byteLength) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return null;
+  } finally {
+    reader.releaseLock();
+  }
+  if (total === 0) return null;
+  try {
+    return JSON.parse(Buffer.concat(chunks, total).toString("utf8"));
+  } catch {
+    return null;
+  }
+}

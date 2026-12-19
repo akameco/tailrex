@@ -67,7 +67,10 @@ export class TerminalView {
   #active: boolean;
   #dirty = false;
   #status = "ready";
-  #firstFrameResolvers: Array<(ready: boolean) => void> = [];
+  #firstFrame = Promise.withResolvers<boolean>();
+  #firstFrameSettled = false;
+  #boxWidth = 0;
+  #lastBg: number | null = null;
   #mounted = false;
   #opening = false;
   #disposed = false;
@@ -81,12 +84,18 @@ export class TerminalView {
     this.sessionId = options.sessionId;
     this.blockId = options.blockId;
     this.#box = options.container;
+    this.#boxWidth = this.#box.clientWidth;
     this.#active = options.active ?? true;
     this.#renderer = new Renderer(this.#canvas, options.fontSize, options.fontFamily);
     this.#zoom = new CanvasZoom(this.#canvas, this.#box, (level) => this.#onZoomLevel(level));
     this.#fit = new BlockFit(this, options.fit, () => this.#measureFit());
     this.#fit.background = !this.#active;
-    this.#resizeObserver = new ResizeObserver(() => this.#onBoxResize());
+    this.#resizeObserver = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (entry) this.#boxWidth = entry.contentRect.width;
+      else this.#boxWidth = this.#box.clientWidth;
+      this.#onBoxResize();
+    });
     this.#resizeObserver.observe(this.#box);
     void this.open();
   }
@@ -113,8 +122,9 @@ export class TerminalView {
   }
 
   #resolveFirstFrame(ready: boolean) {
-    const resolvers = this.#firstFrameResolvers.splice(0);
-    for (const resolve of resolvers) resolve(ready);
+    if (this.#firstFrameSettled) return;
+    this.#firstFrameSettled = true;
+    this.#firstFrame.resolve(ready);
   }
 
   #onBoxResize() {
@@ -184,8 +194,14 @@ export class TerminalView {
   }
 
   set focused(focused: boolean) {
+    if (this.#renderer.focused === focused) return;
     this.#renderer.focused = focused;
-    this.#redrawAll();
+    if (this.#lastFrame?.cursor.visible) {
+      this.#renderer.invalidateRow(this.#lastFrame.cursor.y);
+      this.#schedule();
+    } else {
+      this.#redrawAll();
+    }
   }
 
   cellAt(clientX: number, clientY: number) {
@@ -291,6 +307,7 @@ export class TerminalView {
     this.#vt?.dispose();
     this.#vt = null;
     this.#stream = null;
+    this.#lastBg = null;
     this.#hasServerTheme = false;
     this.#receivedExternalTheme = false;
     this.#appliedFallback = false;
@@ -442,8 +459,11 @@ export class TerminalView {
   #show(frame: Frame) {
     this.#lastFrame = frame;
     this.#dirty = false;
-    this.#renderer.draw(frame, this.#box.clientWidth);
-    this.options.onBackgroundColor?.(rgbCss(frame.bg));
+    this.#renderer.draw(frame, this.#boxWidth || this.#box.clientWidth);
+    if (this.#lastBg !== frame.bg) {
+      this.#lastBg = frame.bg;
+      this.options.onBackgroundColor?.(rgbCss(frame.bg));
+    }
     if (!this.#mounted) {
       this.#mounted = true;
       this.#box.replaceChildren(this.#canvas);
@@ -484,22 +504,20 @@ export class TerminalView {
     if (this.#dirty && this.#vt?.restored) this.drawNow();
   }
 
-  waitForFirstFrame(timeoutMs: number): Promise<boolean> {
-    if (this.#mounted) return Promise.resolve(true);
-    if (this.#disposed) return Promise.resolve(false);
-    return new Promise<boolean>((resolve) => {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const done = (ready: boolean) => {
-        clearTimeout(timer);
-        resolve(ready);
-      };
-      this.#firstFrameResolvers.push(done);
-      timer = setTimeout(() => {
-        const idx = this.#firstFrameResolvers.indexOf(done);
-        if (idx >= 0) this.#firstFrameResolvers.splice(idx, 1);
-        resolve(false);
-      }, timeoutMs);
-    });
+  async waitForFirstFrame(timeoutMs: number): Promise<boolean> {
+    if (this.#mounted) return true;
+    if (this.#disposed) return false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        this.#firstFrame.promise,
+        new Promise<boolean>((resolve) => {
+          timer = setTimeout(() => resolve(false), timeoutMs);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   setReflow(on: boolean) {

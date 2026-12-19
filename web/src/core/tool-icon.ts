@@ -1,4 +1,5 @@
-import type { BlockProcess, ProcessEntry } from "../store";
+import { extractProcessBaseName } from "./math";
+import type { BlockProcess, ProcessEntry } from "./model";
 
 export type ToolId =
   | "claude"
@@ -126,10 +127,7 @@ const PACKAGE_HINTS: readonly [string, ToolId][] = [
 ];
 
 function extractBaseName(raw: string): string {
-  const firstArg = raw.trim().split(/\s+/)[0] ?? "";
-  const slashIndex = Math.max(firstArg.lastIndexOf("/"), firstArg.lastIndexOf("\\"));
-  const base = slashIndex >= 0 ? firstArg.slice(slashIndex + 1) : firstArg;
-  return base.replace(/^-+/, "").replace(SCRIPT_EXTENSIONS, "");
+  return extractProcessBaseName(raw, SCRIPT_EXTENSIONS);
 }
 
 function matchExactAlias(token: string): ToolId | null {

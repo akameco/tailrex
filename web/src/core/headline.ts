@@ -1,4 +1,4 @@
-import type { ProgramStatus } from "../store";
+import type { ProgramStatus } from "./model";
 
 const HEADLINE_RANK: Partial<Record<string, number>> = { blocked: 3, error: 2, done: 1 };
 export const DONE_STAYS_NEWS_MS = 60 * 60_000;

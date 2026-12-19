@@ -1,8 +1,8 @@
 import type { ServerWebSocket, WebSocketHandler } from "bun";
 import { isValidTcpPort, type ActivePortTarget } from "../web/src/core/ports";
 import { createGuards } from "./access";
-import { NO_STORE, badRequest, jsonResponse } from "./http";
-import { clientCloseCode } from "./relay";
+import { NO_STORE, badRequest } from "./http";
+import { MAX_RELAY_FRAME_BYTES, WS_CLOSE_GOING_AWAY, WsRelay, createUpstreamWebSocket } from "./ws-relay";
 
 export const DEFAULT_PREVIEW_PORT = 7299;
 export const DEFAULT_PREVIEW_HTTPS_PORT = 7444;
@@ -19,6 +19,7 @@ export type PreviewRelayData = {
   targetUrl: string;
   hostHeader: string;
   originHeader: string;
+  cookieHeader: string | null;
   protocols: string[];
   who: string;
 };
@@ -44,19 +45,7 @@ export type PreviewServiceDeps = {
   refreshPorts: (sessionId?: string) => Promise<void>;
 };
 
-type Frame = string | Uint8Array<ArrayBuffer>;
-type BunClientWebSocket = WebSocket & { terminate(): void };
-type BunWebSocketConstructor = new (
-  url: string,
-  options?: { protocols?: string[]; headers?: Record<string, string> },
-) => BunClientWebSocket;
-
-const MAX_FRAME_BYTES = 4 * 1024 * 1024;
-const MAX_QUEUED_FRAMES = 256;
-const MAX_QUEUED_BYTES = MAX_FRAME_BYTES;
-const NORMAL_CLOSURE = 1000;
-const POLICY_VIOLATION = 1008;
-const GOING_AWAY = 1001;
+const PREVIEW_IDLE_TIMEOUT_SECONDS = 120;
 
 const HOP_BY_HOP_HEADERS = new Set([
   "connection",
@@ -224,92 +213,38 @@ function htmlPage(status: number, title: string, ja: string, en: string): Respon
   });
 }
 
-class PreviewWebSocketRelay {
-  #waitingForOpen: Frame[] = [];
-  #queuedBytes = 0;
-
-  constructor(
-    readonly client: ServerWebSocket<PreviewRelayData>,
-    readonly upstream: BunClientWebSocket,
-  ) {
-    upstream.binaryType = "arraybuffer";
-    upstream.addEventListener("open", () => this.#flush(), { once: true });
-    upstream.addEventListener("message", (event) => this.#toClient(event.data));
-    upstream.addEventListener("close", (event) => this.#closeClient(clientCloseCode(event.code), event.reason));
-    upstream.addEventListener("error", () => {});
-  }
-
-  toUpstream(frame: Frame) {
-    if (this.upstream.readyState === WebSocket.OPEN) {
-      this.upstream.send(frame);
-      return;
-    }
-    if (this.upstream.readyState !== WebSocket.CONNECTING) return;
-    const frameBytes = typeof frame === "string" ? Buffer.byteLength(frame) : frame.byteLength;
-    if (this.#waitingForOpen.length >= MAX_QUEUED_FRAMES || this.#queuedBytes + frameBytes > MAX_QUEUED_BYTES) {
-      this.#waitingForOpen = [];
-      this.#queuedBytes = 0;
-      this.upstream.terminate();
-      this.#closeClient(POLICY_VIOLATION, "queue overflow");
-      return;
-    }
-    this.#waitingForOpen.push(frame);
-    this.#queuedBytes += frameBytes;
-  }
-
-  close(code: number) {
-    if (code === NORMAL_CLOSURE || code === GOING_AWAY) {
-      if (this.upstream.readyState === WebSocket.OPEN) this.upstream.close(code);
-      else this.upstream.terminate();
-    } else {
-      this.upstream.terminate();
-    }
-  }
-
-  #flush() {
-    for (const frame of this.#waitingForOpen) this.upstream.send(frame);
-    this.#waitingForOpen = [];
-    this.#queuedBytes = 0;
-  }
-
-  #toClient(data: string | ArrayBuffer) {
-    if (this.client.readyState !== WebSocket.OPEN) return;
-    if (typeof data === "string") this.client.sendText(data);
-    else this.client.sendBinary(new Uint8Array(data));
-  }
-
-  #closeClient(code: number, reason: string) {
-    try {
-      this.client.close(code, reason);
-    } catch {
-      this.client.terminate();
-    }
-  }
-}
-
-function previewWebSocketHandler(): WebSocketHandler<PreviewRelayData> {
-  const relays = new WeakMap<ServerWebSocket<PreviewRelayData>, PreviewWebSocketRelay>();
-  const WsClient = WebSocket as unknown as BunWebSocketConstructor;
+function previewWebSocketHandler(activeRelays: Set<WsRelay<PreviewRelayData>>): WebSocketHandler<PreviewRelayData> {
+  const relays = new WeakMap<ServerWebSocket<PreviewRelayData>, WsRelay<PreviewRelayData>>();
   return {
-    maxPayloadLength: MAX_FRAME_BYTES,
+    maxPayloadLength: MAX_RELAY_FRAME_BYTES,
+    closeOnBackpressureLimit: true,
     open(client) {
-      const { targetUrl, hostHeader, originHeader, protocols } = client.data;
-      const upstream = new WsClient(targetUrl, {
+      const { targetUrl, hostHeader, originHeader, cookieHeader, protocols } = client.data;
+      const headers: Record<string, string> = {
+        Host: hostHeader,
+        Origin: originHeader,
+        ...(cookieHeader ? { Cookie: cookieHeader } : {}),
+      };
+      const upstream = createUpstreamWebSocket(targetUrl, {
         ...(protocols.length ? { protocols } : {}),
-        headers: {
-          Host: hostHeader,
-          Origin: originHeader,
-        },
+        headers,
       });
-      relays.set(client, new PreviewWebSocketRelay(client, upstream));
+      const relay: WsRelay<PreviewRelayData> = new WsRelay(client, upstream, {
+        onClose: () => activeRelays.delete(relay),
+      });
+      relays.set(client, relay);
+      activeRelays.add(relay);
     },
     message(client, message) {
-      relays.get(client)?.toUpstream(typeof message === "string" ? message : new Uint8Array(message));
+      relays.get(client)?.toUpstream(message);
     },
     close(client, code) {
       const relay = relays.get(client);
       relays.delete(client);
-      relay?.close(code);
+      if (relay) {
+        activeRelays.delete(relay);
+        relay.closeUpstream(code);
+      }
     },
   };
 }
@@ -324,6 +259,7 @@ function parseRequestedProtocols(header: string | null): string[] {
 
 export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
   const { authorized } = createGuards(deps.allowedLogins);
+  const activeRelays = new Set<WsRelay<PreviewRelayData>>();
   let current: PreviewTarget | null = null;
   let generation = 0;
 
@@ -376,6 +312,7 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
           targetUrl,
           hostHeader: `localhost:${live.port}`,
           originHeader: `http://localhost:${live.port}`,
+          cookieHeader: req.headers.get("cookie"),
           protocols,
           who,
         },
@@ -395,6 +332,7 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
         headers,
         body: hasBody ? req.body : undefined,
         redirect: "manual",
+        signal: req.signal,
       });
       const responseHeaders = rewriteDownstreamResponseHeaders(upstreamResponse.headers, live.port, previewOrigin);
       return new Response(upstreamResponse.body, {
@@ -414,8 +352,9 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
   const server = Bun.serve<PreviewRelayData>({
     hostname: deps.hostname,
     port: deps.previewPort,
+    idleTimeout: PREVIEW_IDLE_TIMEOUT_SECONDS,
     fetch: handleRequest,
-    websocket: previewWebSocketHandler(),
+    websocket: previewWebSocketHandler(activeRelays),
   });
 
   const effectivePort = server.port ?? deps.previewPort;
@@ -445,7 +384,14 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
       }
 
       const switched = !current || current.port !== target.port || current.connectHost !== target.connectHost;
-      if (switched) generation += 1;
+      if (switched) {
+        generation += 1;
+        for (const relay of [...activeRelays]) {
+          activeRelays.delete(relay);
+          relay.closeUpstream(WS_CLOSE_GOING_AWAY);
+          relay.closeClient(WS_CLOSE_GOING_AWAY, "preview switched");
+        }
+      }
       current = {
         port: target.port,
         connectHost: target.connectHost,

@@ -1,4 +1,4 @@
-import type { ProgramStatus } from "../store";
+import type { ProgramStatus } from "./model";
 
 export const STATUS_ORDER = ["blocked", "working", "error", "done"] as const;
 export type ListedStatus = (typeof STATUS_ORDER)[number];
@@ -24,7 +24,11 @@ export function groupByStatus(panes: ListedPane[]): StatusGroup[] {
   );
   return STATUS_ORDER.filter((status) => groups.has(status)).map((status) => ({
     status,
-    panes: groups.get(status)!.toSorted((a, b) => updatedAt(b) - updatedAt(a)),
+    panes: groups
+      .get(status)!
+      .map((pane) => ({ pane, time: updatedAt(pane) }))
+      .toSorted((a, b) => b.time - a.time)
+      .map(({ pane }) => pane),
   }));
 }
 

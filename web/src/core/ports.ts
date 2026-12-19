@@ -1,4 +1,5 @@
-import { windowBlocks, type SessionEntry } from "../store";
+import { extractProcessBaseName } from "./math";
+import { windowBlocks, type SessionEntry } from "./model";
 
 export type ListeningPort = {
   port: number;
@@ -171,11 +172,10 @@ export function connectHostOf(address: string): string | null {
   return trimmed;
 }
 
+const WINDOWS_EXE_EXT = /\.exe$/i;
+
 function baseNameOf(raw: string): string {
-  const firstToken = raw.trim().split(/\s+/)[0] ?? "";
-  const slashIndex = Math.max(firstToken.lastIndexOf("/"), firstToken.lastIndexOf("\\"));
-  const base = slashIndex >= 0 ? firstToken.slice(slashIndex + 1) : firstToken;
-  return base.replace(/^-+/, "").replace(/\.exe$/i, "");
+  return extractProcessBaseName(raw, WINDOWS_EXE_EXT);
 }
 
 function meaningfulParentOf(scriptPath: string): string | undefined {

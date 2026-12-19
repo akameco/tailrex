@@ -1,3 +1,5 @@
+import { computeAxisScrollOffset } from "./math";
+
 export type HorizontalScrollInput = {
   itemLeft: number;
   itemWidth: number;
@@ -19,12 +21,12 @@ export function computeContainerScrollLeft({
   containerScrollWidth,
   padding = 0,
 }: HorizontalScrollInput): number {
-  const maxScroll = Math.max(0, containerScrollWidth - containerClientWidth);
-  if (maxScroll === 0) return 0;
-  const start = itemLeft - padding;
-  const end = itemLeft + itemWidth + padding;
-  let next = containerScrollLeft;
-  if (start < containerScrollLeft) next = start;
-  else if (end > containerScrollLeft + containerClientWidth) next = end - containerClientWidth;
-  return Math.min(maxScroll, Math.max(0, next));
+  return computeAxisScrollOffset({
+    itemStart: itemLeft,
+    itemSize: itemWidth,
+    containerScroll: containerScrollLeft,
+    containerSize: containerClientWidth,
+    contentSize: containerScrollWidth,
+    padding,
+  });
 }

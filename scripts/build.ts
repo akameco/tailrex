@@ -1,12 +1,12 @@
 import { $ } from "bun";
-import { cp, mkdir, rm, stat } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateSync, inflateSync } from "node:zlib";
 import { BUNDLED_FONTS, FONT_DIR, fontFaceFiles, fontLicenseFile } from "../web/src/core/fonts";
 import { stampVersion } from "../web/src/core/shell-version";
 
-const STATIC_FILES = ["index.html", "style.css", "manifest.webmanifest", "icon.svg", "icon-maskable.svg", "icon-badge.svg"];
+const STATIC_FILES = ["index.html", "manifest.webmanifest", "icon.svg", "icon-maskable.svg", "icon-badge.svg"];
 const VERSIONED_FILES = ["index.html", "app.js", "style.css", "sw.js", "rexvt.wasm", "manifest.webmanifest", "icon-badge-96.png"];
 const PWA_ICONS: readonly { name: string; sizes: readonly number[]; monochrome?: boolean }[] = [
   { name: "icon", sizes: [512, 192] },
@@ -24,18 +24,37 @@ async function isOutdated(output: string, source: string) {
   return outputStat.mtimeMs < sourceStat.mtimeMs;
 }
 
-async function bundle(root: string, dist: string, entrypoint: string, output: string) {
+async function bundle(
+  root: string,
+  dist: string,
+  entrypoint: string,
+  output: string,
+  sourcemap: "linked" | "none" = "linked",
+) {
   const result = await Bun.build({
     entrypoints: [join(root, entrypoint)],
     outdir: dist,
     naming: output,
     target: "browser",
     minify: true,
-    sourcemap: "linked",
+    sourcemap,
   });
   if (!result.success) {
     for (const log of result.logs) console.error(log);
-    process.exit(1);
+    throw new Error(`failed to bundle ${entrypoint}`);
+  }
+}
+
+async function bundleCss(root: string, dist: string) {
+  const result = await Bun.build({
+    entrypoints: [join(root, "web/style.css")],
+    outdir: dist,
+    naming: "style.css",
+    minify: true,
+  });
+  if (!result.success) {
+    for (const log of result.logs) console.error(log);
+    throw new Error("failed to bundle web/style.css");
   }
 }
 
@@ -110,28 +129,12 @@ export function decodePng(buf: Uint8Array): DecodedPng {
   return { width, height, colorType, bpp, px };
 }
 
-const CRC_TABLE = (() => {
-  const table = new Uint32Array(256);
-  for (let n = 0; n < 256; n++) {
-    let c = n;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    table[n] = c >>> 0;
-  }
-  return table;
-})();
-
-function crc32(buf: Uint8Array): number {
-  let c = 0xffffffff;
-  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]!) & 0xff]! ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
-}
-
 function pngChunk(type: string, data: Uint8Array): Buffer {
   const out = Buffer.alloc(12 + data.length);
   out.writeUInt32BE(data.length, 0);
   out.write(type, 4, 4, "ascii");
   out.set(data, 8);
-  out.writeUInt32BE(crc32(out.subarray(4, 8 + data.length)), 8 + data.length);
+  out.writeUInt32BE(Bun.hash.crc32(out.subarray(4, 8 + data.length)), 8 + data.length);
   return out;
 }
 
@@ -191,59 +194,86 @@ async function shipPwaIcon(root: string, dist: string, iconWorkDir: string, name
   const png = join(root, `web/${name}-${LARGE_ICON_PX}.png`);
   if (await isOutdated(png, svg)) await renderSvgWithQuickLook(iconWorkDir, svg, png, name, monochrome);
   if (!(await exists(png))) return;
-  for (const size of sizes) {
-    const out = join(dist, `${name}-${size}.png`);
-    if (size === LARGE_ICON_PX) {
-      await cp(png, out);
-      continue;
-    }
-    await $`sips -z ${size} ${size} ${png} --out ${out}`.quiet().nothrow();
-    if (!(await exists(out))) await cp(png, out);
-  }
+  await Promise.all(
+    sizes.map(async (size) => {
+      const out = join(dist, `${name}-${size}.png`);
+      if (size === LARGE_ICON_PX) {
+        await cp(png, out);
+        return;
+      }
+      await $`sips -z ${size} ${size} ${png} --out ${out}`.quiet().nothrow();
+      if (!(await exists(out))) await cp(png, out);
+    }),
+  );
 }
 
 async function shipFonts(root: string, dist: string) {
   await mkdir(join(dist, FONT_DIR), { recursive: true });
-  for (const font of BUNDLED_FONTS) {
-    const source = join(root, "node_modules/@fontsource", font.id);
-    for (const { file } of fontFaceFiles(font)) await cp(join(source, "files", file), join(dist, FONT_DIR, file));
-    await cp(join(source, "LICENSE"), join(dist, FONT_DIR, fontLicenseFile(font)));
-  }
+  await Promise.all(
+    BUNDLED_FONTS.flatMap((font) => {
+      const source = join(root, "node_modules/@fontsource", font.id);
+      return [
+        ...fontFaceFiles(font).map(({ file }) => cp(join(source, "files", file), join(dist, FONT_DIR, file))),
+        cp(join(source, "LICENSE"), join(dist, FONT_DIR, fontLicenseFile(font))),
+      ];
+    }),
+  );
 }
 
 async function writeContentVersion(dist: string) {
   const hash = new Bun.CryptoHasher("sha256");
   const fonts = BUNDLED_FONTS.flatMap((font) => fontFaceFiles(font).map(({ file }) => join(FONT_DIR, file)));
-  for (const file of [...VERSIONED_FILES, ...fonts]) hash.update(await Bun.file(join(dist, file)).arrayBuffer());
+  const targets = [...VERSIONED_FILES, ...fonts];
+  const contents = await Promise.all(targets.map((file) => Bun.file(join(dist, file)).arrayBuffer()));
+  for (const buf of contents) hash.update(buf);
   const version = hash.digest("hex").slice(0, VERSION_LENGTH);
-  await Bun.write(join(dist, "version.json"), JSON.stringify({ version }));
   const index = join(dist, "index.html");
-  await Bun.write(index, stampVersion(await Bun.file(index).text(), version));
+  const indexText = await Bun.file(index).text();
+  await Promise.all([
+    Bun.write(join(dist, "version.json"), JSON.stringify({ version })),
+    Bun.write(index, stampVersion(indexText, version)),
+  ]);
 }
 
-export async function buildWeb(root = join(import.meta.dir, "..")) {
+export async function buildWeb(
+  root = join(import.meta.dir, ".."),
+  options: { sourcemap?: "linked" | "none" } = {},
+) {
   const dist = join(root, "dist");
   const wasm = join(root, "vt/zig-out/bin/rexvt.wasm");
-  const iconWorkDir = join(tmpdir(), "rex-web-icon");
+  const sourcemap = options.sourcemap ?? "linked";
 
   if (!(await exists(wasm))) {
-    console.error("vt/zig-out/bin/rexvt.wasm is missing. Run: bun run build:vt");
-    process.exit(1);
+    throw new Error("vt/zig-out/bin/rexvt.wasm is missing. Run: bun run build:vt");
   }
 
   await rm(dist, { recursive: true, force: true });
   await mkdir(dist, { recursive: true });
-  await bundle(root, dist, "web/src/main.ts", "app.js");
-  await bundle(root, dist, "web/sw/sw.ts", "sw.js");
-  await Promise.all(STATIC_FILES.map((file) => cp(join(root, "web", file), join(dist, file))));
-  await cp(wasm, join(dist, "rexvt.wasm"));
-  await shipFonts(root, dist);
-  for (const { name, sizes, monochrome } of PWA_ICONS) await shipPwaIcon(root, dist, iconWorkDir, name, sizes, monochrome);
+
+  const iconWorkDir = await mkdtemp(join(tmpdir(), "rex-web-icon-"));
+  try {
+    await Promise.all([
+      bundle(root, dist, "web/src/main.ts", "app.js", sourcemap),
+      bundle(root, dist, "web/sw/sw.ts", "sw.js", sourcemap),
+      bundleCss(root, dist),
+      ...STATIC_FILES.map((file) => cp(join(root, "web", file), join(dist, file))),
+      cp(wasm, join(dist, "rexvt.wasm")),
+      shipFonts(root, dist),
+      ...PWA_ICONS.map(({ name, sizes, monochrome }) => shipPwaIcon(root, dist, iconWorkDir, name, sizes, monochrome)),
+    ]);
+  } finally {
+    await rm(iconWorkDir, { recursive: true, force: true });
+  }
   await writeContentVersion(dist);
 
   console.log(`built ${dist}`);
 }
 
 if (import.meta.main) {
-  await buildWeb();
+  try {
+    await buildWeb();
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(1);
+  }
 }

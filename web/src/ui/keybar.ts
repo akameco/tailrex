@@ -68,7 +68,7 @@ type ActionKeyDef = {
   area: string;
   label: string;
   ariaLabel?: string;
-  popupLabel?: string;
+  popupLabel?: string | (() => string);
   icon?: keyof typeof ICONS;
   flick?: FlickSpec;
   tap: () => void;
@@ -152,14 +152,12 @@ function editTextKeys(pairIndex: 0 | 1) {
           `Leave empty to reset to "${tapFallback}" and "${flickFallback}".`,
         ),
       ),
-      h("label", { className: "kb-edit-label" }, t("タップ", "Tap")),
-      tapField,
-      h("label", { className: "kb-edit-label" }, t("上フリック", "Flick up")),
-      flickField,
+      h("label", { className: "kb-edit-label" }, h("span", {}, t("タップ", "Tap")), tapField),
+      h("label", { className: "kb-edit-label" }, h("span", {}, t("上フリック", "Flick up")), flickField),
       h(
         "div",
         { className: "dialog-actions" },
-        h("button", { type: "button", className: "btn", commandfor: "dialog", command: "close" }, t("キャンセル", "Cancel")),
+        h("button", { formnovalidate: true, value: "", className: "btn" }, t("キャンセル", "Cancel")),
         h("button", { value: "ok", className: "btn btn-primary" }, t("保存", "Save")),
       ),
     ),
@@ -260,7 +258,7 @@ function attachStandardKeyEvents(button: HTMLButtonElement, key: KeyDef) {
   const popupTextFor = (flicked: boolean): string => {
     if (key.kind === "mod") return key.label;
     if (flicked && key.flick) return key.flick.popup ?? key.flick.hint;
-    return key.popupLabel ?? key.label;
+    return (typeof key.popupLabel === "function" ? key.popupLabel() : key.popupLabel) ?? key.label;
   };
 
   button.addEventListener("pointerdown", (e) => {
@@ -474,10 +472,8 @@ function createCursorPad(): HTMLDivElement {
     downZone.classList.remove("is-pressed");
     pad.classList.add("is-scrubbing");
 
-    for (const k of step.keys) {
-      input.pressKey(k);
-      vibrate(6);
-    }
+    for (const k of step.keys) input.pressKey(k);
+    if (step.keys.length > 0) vibrate(6);
     if (step.lastDirection) {
       pad.dataset.dir = ARROW_DIR_ATTR[step.lastDirection];
       showPopup(pad, ARROW_SYMBOL[step.lastDirection], true);
@@ -507,7 +503,7 @@ function buildPages(texts: [string, string, string, string]): { main: KeyDef[]; 
       kind: "action",
       area: "kb-keyboard",
       label: t("キーボード", "Keyboard"),
-      popupLabel: keyboardOpen ? t("閉じる", "Hide") : t("入力", "Keys"),
+      popupLabel: () => (keyboardOpen ? t("閉じる", "Hide") : t("入力", "Keys")),
       icon: "keyboard",
       flick: { hint: "⋯", popup: t("拡張", "More"), run: () => goToPage(1) },
       tap: toggleSoftKeyboard,

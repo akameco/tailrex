@@ -1,4 +1,4 @@
-import { app, errorText, rex } from "./app";
+import { app, errorText, rex, store, type PaneTarget } from "./app";
 import { FILE_NAME_HEADER, SHARE_CACHE, isSharedText } from "./core/share";
 import {
   buildDeliverySteps,
@@ -21,9 +21,6 @@ import { blockName, blockTool } from "./ui/status";
 const PREVIEW_CHARS = 300;
 const WAIT_FOR_PANE_MS = 15_000;
 const PAYLOAD_TOO_LARGE = 413;
-const POLL_MS = 200;
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 class UploadError extends Error {}
 
@@ -78,10 +75,14 @@ export async function uploadFiles(files: File[]) {
   toast(uploadResultMessage(items.length, inlineCount));
 }
 
-let activePicker: HTMLInputElement | null = null;
+let activePicker: { input: HTMLInputElement; ac: AbortController } | null = null;
 
 export function pickFiles({ accept, capture, multiple = true }: FilePickerOptions = {}) {
-  activePicker?.remove();
+  if (activePicker) {
+    activePicker.ac.abort();
+    activePicker.input.remove();
+    activePicker = null;
+  }
   const picker = Object.assign(document.createElement("input"), { type: "file", multiple });
   if (accept) picker.accept = accept;
   if (capture) picker.setAttribute("capture", capture);
@@ -94,9 +95,11 @@ export function pickFiles({ accept, capture, multiple = true }: FilePickerOption
     opacity: "0",
     pointerEvents: "none",
   });
+  const ac = new AbortController();
   const cleanup = () => {
+    ac.abort();
     picker.remove();
-    if (activePicker === picker) activePicker = null;
+    if (activePicker?.input === picker) activePicker = null;
   };
   picker.addEventListener(
     "change",
@@ -105,11 +108,11 @@ export function pickFiles({ accept, capture, multiple = true }: FilePickerOption
       cleanup();
       void uploadFiles(files);
     },
-    { once: true },
+    { signal: ac.signal },
   );
-  picker.addEventListener("cancel", cleanup, { once: true });
+  picker.addEventListener("cancel", cleanup, { signal: ac.signal });
   document.body.append(picker);
-  activePicker = picker;
+  activePicker = { input: picker, ac };
   picker.click();
 }
 
@@ -252,10 +255,29 @@ async function readShared(cache: Cache, requests: readonly Request[]) {
   return { files, text };
 }
 
-async function paneIsReady() {
-  const deadline = Date.now() + WAIT_FOR_PANE_MS;
-  while ((!app.current || rex.state !== "open") && Date.now() < deadline) await sleep(POLL_MS);
-  return app.current;
+function paneIsReady(): Promise<PaneTarget | null> {
+  if (app.current && rex.state === "open") return Promise.resolve(app.current);
+  const { promise, resolve } = Promise.withResolvers<PaneTarget | null>();
+  let settled = false;
+  let unsubState = () => {};
+  let unsubStore = () => {};
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const finish = (target: PaneTarget | null) => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    unsubState();
+    unsubStore();
+    resolve(target);
+  };
+  const check = () => {
+    if (app.current && rex.state === "open") finish(app.current);
+  };
+  unsubState = rex.onState(check);
+  unsubStore = store.subscribe(check);
+  timer = setTimeout(() => finish(app.current), WAIT_FOR_PANE_MS);
+  check();
+  return promise;
 }
 
 const preview = (files: File[], text: string) =>
