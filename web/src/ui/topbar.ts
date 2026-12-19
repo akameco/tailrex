@@ -51,7 +51,7 @@ function renderTitle(
   window: WindowView | undefined,
   windowIndex: number,
 ) {
-  const sessionName = session?.label ?? "Rex";
+  const sessionName = session?.label ?? "Tailrex";
   if (!window) {
     const key = `${sessionName}\0`;
     if (key === renderedTitleKey) return;

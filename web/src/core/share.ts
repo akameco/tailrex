@@ -1,4 +1,4 @@
-export const SHARE_CACHE = "rex-web-share";
+export const SHARE_CACHE = "tailrex-share";
 export const SHARE_LANDING = "./?share=1";
 export const FILE_NAME_HEADER = "x-file-name";
 

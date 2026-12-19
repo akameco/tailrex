@@ -4,5 +4,5 @@ release/
 vt/zig-out/
 vt/zig-pkg/
 vt/.zig-cache/
-.rex-web/
+.tailrex/
 .claude/worktrees/

@@ -10,7 +10,7 @@ export const CONTROL_URL = `${websocketOrigin}/api/control`;
 export const DATA_URL = `${websocketOrigin}/api/data`;
 
 export const rex = new RexControl(CONTROL_URL, {
-  name: "rex-web",
+  name: "tailrex",
   version: "0.1.0",
   platform: "web",
 });

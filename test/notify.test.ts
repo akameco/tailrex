@@ -14,7 +14,7 @@ import {
 const sock = rexSocketPath();
 const rexIsRunning = existsSync(sock);
 const sockLinkDir = rexIsRunning
-  ? mkdtempSync(join(tmpdir(), "rex-web-notify-sock-"))
+  ? mkdtempSync(join(tmpdir(), "tailrex-notify-sock-"))
   : "";
 const url = rexIsRunning ? rexSocketUrl(sock, sockLinkDir) : (p: string) => p;
 const sleep = (ms: number) => Bun.sleep(ms);
@@ -89,15 +89,15 @@ const promptPush = () =>
 
 beforeAll(async () => {
   if (!rexIsRunning) return;
-  process.env.REX_WEB_PUSH_MAC_IDLE_SECS = "0";
+  process.env.TAILREX_PUSH_MAC_IDLE_SECS = "0";
   rex = new RexControl(url("/api/control"), {
-    name: "rex-web-test",
+    name: "tailrex-test",
     version: "0",
     platform: "other",
   });
   await rex.connect();
   const created = await rex.call<SessionCreated>("session.create", {
-    label: "rex-web-notify-test",
+    label: "tailrex-notify-test",
     initial_windows: [
       {
         window_label: "t",
@@ -116,7 +116,7 @@ beforeAll(async () => {
   await sleep(800);
   await write(`clear; ${echoKeystrokesCommand}\n`);
 
-  const stateDir = mkdtempSync(join(tmpdir(), "rex-web-notify-"));
+  const stateDir = mkdtempSync(join(tmpdir(), "tailrex-notify-"));
   notifier = await startNotifier({
     stateDir,
     controlUrl: url("/api/control"),
@@ -204,7 +204,7 @@ test.skipIf(!rexIsRunning)(
         (p) => p.blockId === blockId && String(p.title).includes("完了"),
       ),
     );
-    expect(push.title).toBe("rex-web-notify-test / t: 完了");
+    expect(push.title).toBe("tailrex-notify-test / t: 完了");
     expect(push.body).toContain("Claude Code");
     expect(push.body).toContain("デプロイが完了しました");
   },

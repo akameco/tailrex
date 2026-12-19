@@ -64,7 +64,7 @@ const MAX_PENDING_PROMPTS = 256;
 const DEFAULT_MAC_IDLE_SECS = 60;
 const PUSH_TTL_SECONDS = 600;
 const SUBSCRIPTION_GONE_STATUSES = new Set([404, 410]);
-const VAPID_SUBJECT = "mailto:rex-web@localhost";
+const VAPID_SUBJECT = "mailto:tailrex@localhost";
 const NANOSECONDS_PER_SECOND = 1e9;
 const IOREG_TIMEOUT_MS = 2_000;
 const MAC_IDLE_CACHE_TTL_MS = 1_500;
@@ -410,8 +410,8 @@ function isVapidKeys(value: unknown): value is VapidKeys {
 
 async function loadOrCreateVapidKeys(stateDir: string): Promise<VapidKeys> {
   const {
-    REX_WEB_VAPID_PUBLIC_KEY: publicKey,
-    REX_WEB_VAPID_PRIVATE_KEY: privateKey,
+    TAILREX_VAPID_PUBLIC_KEY: publicKey,
+    TAILREX_VAPID_PRIVATE_KEY: privateKey,
   } = process.env;
   if (publicKey && privateKey) return { publicKey, privateKey };
   const path = join(stateDir, "vapid.json");
@@ -438,7 +438,7 @@ export async function startNotifier(options: {
     join(options.stateDir, "push-subscriptions.json"),
   );
   const configuredIdleSecs = Number(
-    process.env.REX_WEB_PUSH_MAC_IDLE_SECS ?? DEFAULT_MAC_IDLE_SECS,
+    process.env.TAILREX_PUSH_MAC_IDLE_SECS ?? DEFAULT_MAC_IDLE_SECS,
   );
   const macInUseWithinSeconds =
     Number.isFinite(configuredIdleSecs) && configuredIdleSecs >= 0
@@ -446,7 +446,7 @@ export async function startNotifier(options: {
       : DEFAULT_MAC_IDLE_SECS;
   const rex = new RexControl(
     options.controlUrl,
-    { name: "rex-web notifier", version: "0.1.0", platform: "macos" },
+    { name: "tailrex notifier", version: "0.1.0", platform: "macos" },
     options.makeSocket,
   );
   const store = new Store(rex);
@@ -661,9 +661,9 @@ export async function startNotifier(options: {
     test: (endpoint) =>
       send(
         (lang) => ({
-          title: "rex-web",
+          title: "tailrex",
           body: MESSAGES[lang].test,
-          tag: "rex-web-test",
+          tag: "tailrex-test",
         }),
         endpoint,
       ),

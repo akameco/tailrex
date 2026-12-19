@@ -11,7 +11,7 @@ import { join, resolve } from "node:path";
 import {
   applyStateEnv,
   envFilePath,
-  isPersistableRexWebEnvKey,
+  isPersistableTailrexEnvKey,
   mergeEnvFile,
   resolveStateDir,
 } from "../server/config";
@@ -78,7 +78,7 @@ export function resolveInstallContext(
 ): InstallContext {
   const env = options.env ?? process.env;
   const appDir =
-    options.appDir ?? (env.REX_WEB_INSTALL_DIR?.trim() || import.meta.dir);
+    options.appDir ?? (env.TAILREX_INSTALL_DIR?.trim() || import.meta.dir);
   const stateDir =
     options.stateDir ?? resolveStateDir(env, options.home ?? homedir());
   return {
@@ -104,7 +104,7 @@ export function migrateLegacyState(options: {
   }
   if (options.existingPlistXml) {
     const workDir = parsePlistWorkDir(options.existingPlistXml);
-    if (workDir) candidates.push(join(workDir, ".rex-web"));
+    if (workDir) candidates.push(join(workDir, ".tailrex"));
   }
 
   const targetResolved = resolve(stateDir);
@@ -131,11 +131,11 @@ export function migrateLegacyState(options: {
     for (const [key, value] of Object.entries(
       parsePlistEnv(options.existingPlistXml),
     )) {
-      if (isPersistableRexWebEnvKey(key)) updates[key] = value;
+      if (isPersistableTailrexEnvKey(key)) updates[key] = value;
     }
   }
   for (const [key, value] of Object.entries(options.currentEnv ?? {})) {
-    if (isPersistableRexWebEnvKey(key) && value !== undefined) {
+    if (isPersistableTailrexEnvKey(key) && value !== undefined) {
       updates[key] = value;
     }
   }
@@ -188,7 +188,7 @@ function flagValue(args: readonly string[], name: string): string | undefined {
 }
 
 function checkRequirements(skipsTailscaleServe: boolean): string | null {
-  if (process.platform !== "darwin") fail("rex-web runs next to Rex on macOS.");
+  if (process.platform !== "darwin") fail("tailrex runs next to Rex on macOS.");
   const sock = rexSocketPath();
   if (existsSync(sock)) ok("Rex is running");
   else
@@ -247,7 +247,7 @@ function publishOnTailnet(
     );
   } else {
     warn(
-      `couldn't publish preview proxy on https:${previewHttpsPort} (another service may use it; set REX_WEB_PREVIEW_HTTPS_PORT to customize)`,
+      `couldn't publish preview proxy on https:${previewHttpsPort} (another service may use it; set TAILREX_PREVIEW_HTTPS_PORT to customize)`,
     );
   }
   console.log(`
@@ -266,7 +266,7 @@ async function cmdSetup(
   const legacyDirs = flagValues(args, "--legacy-dir");
   const serverEntry = join(ctx.appDir, "server.js");
 
-  console.log(bold(`rex-web setup (${ctx.buildInfo.version})\n`));
+  console.log(bold(`tailrex setup (${ctx.buildInfo.version})\n`));
   if (!existsSync(serverEntry))
     fail(`server bundle not found at ${serverEntry}`);
 
@@ -287,10 +287,10 @@ async function cmdSetup(
   }
   applyStateEnv(ctx.stateDir);
 
-  const port = process.env.REX_WEB_PORT ?? "7298";
-  const httpsPort = process.env.REX_WEB_HTTPS_PORT ?? "7443";
-  const previewPort = process.env.REX_WEB_PREVIEW_PORT ?? "7299";
-  const previewHttpsPort = process.env.REX_WEB_PREVIEW_HTTPS_PORT ?? "7444";
+  const port = process.env.TAILREX_PORT ?? "7298";
+  const httpsPort = process.env.TAILREX_HTTPS_PORT ?? "7443";
+  const previewPort = process.env.TAILREX_PREVIEW_PORT ?? "7299";
+  const previewHttpsPort = process.env.TAILREX_PREVIEW_HTTPS_PORT ?? "7444";
   const localUrl = `http://127.0.0.1:${port}`;
   const previewLocalUrl = `http://127.0.0.1:${previewPort}`;
 
@@ -325,10 +325,10 @@ async function cmdSetup(
 
 async function cmdRestart(ctx: InstallContext): Promise<never> {
   applyStateEnv(ctx.stateDir);
-  const port = process.env.REX_WEB_PORT ?? "7298";
+  const port = process.env.TAILREX_PORT ?? "7298";
   const localUrl = `http://127.0.0.1:${port}`;
   if (!restartLaunchAgent())
-    fail(`LaunchAgent ${LAUNCHD_LABEL} is not installed (run: rex-web setup)`);
+    fail(`LaunchAgent ${LAUNCHD_LABEL} is not installed (run: tailrex setup)`);
   if (!(await waitForServer(localUrl))) {
     fail(
       `the server didn't respond after restart. See ${join(ctx.stateDir, "server.log")}`,
@@ -340,17 +340,17 @@ async function cmdRestart(ctx: InstallContext): Promise<never> {
 
 async function cmdUpdate(ctx: InstallContext): Promise<never> {
   if (ctx.installMode !== "homebrew") {
-    warn("rex-web was installed from source.");
+    warn("tailrex was installed from source.");
     console.log(
       "Run `git pull && bun run setup` in your repository, or install via Homebrew.",
     );
     process.exit(1);
   }
   if (Bun.which("brew") === null) fail("Homebrew is not installed.");
-  console.log("Upgrading rex-web via Homebrew…");
+  console.log("Upgrading tailrex via Homebrew…");
   if (
-    !runSync(["brew", "upgrade", "akameco/tap/rex-web"]).ok &&
-    !runSync(["brew", "upgrade", "rex-web"]).ok
+    !runSync(["brew", "upgrade", "akameco/tap/tailrex"]).ok &&
+    !runSync(["brew", "upgrade", "tailrex"]).ok
   ) {
     fail("brew upgrade failed");
   }
@@ -363,11 +363,11 @@ async function cmdUpdate(ctx: InstallContext): Promise<never> {
 
 async function cmdDoctor(ctx: InstallContext): Promise<never> {
   applyStateEnv(ctx.stateDir);
-  const port = process.env.REX_WEB_PORT ?? "7298";
-  const httpsPort = process.env.REX_WEB_HTTPS_PORT ?? "7443";
+  const port = process.env.TAILREX_PORT ?? "7298";
+  const httpsPort = process.env.TAILREX_HTTPS_PORT ?? "7443";
   const localUrl = `http://127.0.0.1:${port}`;
 
-  console.log(bold("rex-web doctor\n"));
+  console.log(bold("tailrex doctor\n"));
   let problems = 0;
   const check = (passed: boolean, goodText: string, badText: string) => {
     if (passed) ok(goodText);
@@ -420,7 +420,7 @@ async function cmdDoctor(ctx: InstallContext): Promise<never> {
   if (existsSync(envPath)) ok(`saved env found at ${envPath}`);
 
   if (isLaunchAgentLoaded()) ok(`LaunchAgent ${LAUNCHD_LABEL} is loaded`);
-  else warn(`LaunchAgent ${LAUNCHD_LABEL} is not loaded (run: rex-web setup)`);
+  else warn(`LaunchAgent ${LAUNCHD_LABEL} is not loaded (run: tailrex setup)`);
 
   try {
     const res = await fetch(`${localUrl}/api/health`, {
@@ -444,13 +444,13 @@ async function cmdDoctor(ctx: InstallContext): Promise<never> {
       }
       if (health.authReady === false) {
         bad(
-          "allowed Tailscale logins are empty; check Tailscale login or REX_WEB_ALLOWED_LOGINS",
+          "allowed Tailscale logins are empty; check Tailscale login or TAILREX_ALLOWED_LOGINS",
         );
         problems++;
       }
       if (health.version && health.version !== ctx.buildInfo.version) {
         warn(
-          `running server is v${health.version}, installed is v${ctx.buildInfo.version} (run: rex-web restart)`,
+          `running server is v${health.version}, installed is v${ctx.buildInfo.version} (run: tailrex restart)`,
         );
       }
     } else {
@@ -493,8 +493,8 @@ function cmdLogs(ctx: InstallContext, args: readonly string[]): never {
 
 function cmdUninstall(ctx: InstallContext): never {
   applyStateEnv(ctx.stateDir);
-  const httpsPort = process.env.REX_WEB_HTTPS_PORT ?? "7443";
-  const previewHttpsPort = process.env.REX_WEB_PREVIEW_HTTPS_PORT ?? "7444";
+  const httpsPort = process.env.TAILREX_HTTPS_PORT ?? "7443";
+  const previewHttpsPort = process.env.TAILREX_PREVIEW_HTTPS_PORT ?? "7444";
   uninstallLaunchAgent();
   const tailscale = findTailscaleCli();
   if (tailscale) {
@@ -504,7 +504,7 @@ function cmdUninstall(ctx: InstallContext): never {
 
   if (ctx.installMode === "source") {
     const managedAppDir = join(ctx.stateDir, "app");
-    const managedBin = join(ctx.stateDir, "bin", "rex-web");
+    const managedBin = join(ctx.stateDir, "bin", "tailrex");
     if (
       resolve(ctx.appDir) === resolve(managedAppDir) &&
       existsSync(managedAppDir)
@@ -519,23 +519,23 @@ function cmdUninstall(ctx: InstallContext): never {
   );
   if (ctx.installMode === "homebrew") {
     console.log(
-      "To uninstall the Homebrew package too: brew uninstall rex-web",
+      "To uninstall the Homebrew package too: brew uninstall tailrex",
     );
   }
   process.exit(0);
 }
 
 function printHelp(ctx: InstallContext) {
-  console.log(`rex-web ${ctx.buildInfo.version} (${ctx.buildInfo.commit})
+  console.log(`tailrex ${ctx.buildInfo.version} (${ctx.buildInfo.commit})
 
 Usage:
-  rex-web setup [--no-serve]    Register LaunchAgent and publish on Tailscale
-  rex-web update                Upgrade via Homebrew and restart the server
-  rex-web doctor                Check Rex, bundle, LaunchAgent, server, and Tailscale
-  rex-web restart               Restart the LaunchAgent server
-  rex-web logs [-f] [-n 100]    Show server logs
-  rex-web uninstall             Stop LaunchAgent and turn off tailscale serve
-  rex-web --version             Print version`);
+  tailrex setup [--no-serve]    Register LaunchAgent and publish on Tailscale
+  tailrex update                Upgrade via Homebrew and restart the server
+  tailrex doctor                Check Rex, bundle, LaunchAgent, server, and Tailscale
+  tailrex restart               Restart the LaunchAgent server
+  tailrex logs [-f] [-n 100]    Show server logs
+  tailrex uninstall             Stop LaunchAgent and turn off tailscale serve
+  tailrex --version             Print version`);
 }
 
 export async function runCli(
@@ -546,7 +546,7 @@ export async function runCli(
   const [command = "", ...rest] = argv;
 
   if (command === "--version" || command === "-v" || command === "version") {
-    console.log(`rex-web ${ctx.buildInfo.version} (${ctx.buildInfo.commit})`);
+    console.log(`tailrex ${ctx.buildInfo.version} (${ctx.buildInfo.commit})`);
     return;
   }
   if (

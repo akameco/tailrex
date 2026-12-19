@@ -152,7 +152,7 @@ if (import.meta.main) {
   const outDir =
     outArgIndex >= 0
       ? process.argv[outArgIndex + 1]
-      : join(root, ".rex-web-app");
+      : join(root, ".tailrex-app");
   if (!outDir) {
     console.error("usage: bun scripts/build-app.ts [--compile] [--out <dir>]");
     process.exit(1);
@@ -161,7 +161,7 @@ if (import.meta.main) {
   if (process.argv.includes("--compile")) {
     await compileStandaloneServer({
       root,
-      outFile: join(outDir, "rex-web-server"),
+      outFile: join(outDir, "tailrex-server"),
     });
   }
   console.log(

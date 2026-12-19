@@ -323,7 +323,7 @@ describe("extractTerminalSnippet", () => {
       "─────────────────────────────────────────────",
       "❯ ",
       "─────────────────────────────────────────────",
-      "  rex-web (main) | Opus 5.5 | ctx:40% | $7…",
+      "  tailrex (main) | Opus 5.5 | ctx:40% | $7…",
     ].join("\n");
 
     expect(extractTerminalSnippet(screen, "done")).toBe(
@@ -354,16 +354,16 @@ describe("extractTerminalSnippet", () => {
     const screen = [
       "次のステップ（必要に応じて）",
       "",
-      "• rex-web setup を実行すると既存の設定が移行されます。",
+      "• tailrex setup を実行すると既存の設定が移行されます。",
       "",
       "────────────────────────────────────────────────",
       ">",
       "────────────────────────────────────────────────",
-      "rex-web (main) | Orchestrator (Neon) [idle] | ct",
+      "tailrex (main) | Orchestrator (Neon) [idle] | ct",
     ].join("\n");
 
     expect(extractTerminalSnippet(screen, "done")).toBe(
-      "次のステップ（必要に応じて） • rex-web setup を実行すると既存の設定が移行されます。",
+      "次のステップ（必要に応じて） • tailrex setup を実行すると既存の設定が移行されます。",
     );
   });
 
@@ -432,7 +432,7 @@ describe("pending prompts", () => {
 
 describe("subscription persistence", () => {
   test("recovers from corrupt subscription files and serializes concurrent writes", async () => {
-    const stateDir = tempDir("rex-web-sub-");
+    const stateDir = tempDir("tailrex-sub-");
     writeFileSync(join(stateDir, "push-subscriptions.json"), "{corrupt json");
     const dummySocket = () => ({ close() {} }) as unknown as WebSocket;
     const notifier = await startNotifier({
@@ -540,7 +540,7 @@ describe("relay", () => {
 
 describe("rex socket", () => {
   test("a socket path with spaces is reached through a link", () => {
-    const stateDir = tempDir("rex-web-sock-");
+    const stateDir = tempDir("tailrex-sock-");
     const socketPath = join(tempDir("rex web "), "server.sock");
     expect(rexSocketUrl(socketPath, stateDir)("/api/control")).toBe(
       `ws+unix://${stateDir}/rex.sock:/api/control`,
@@ -549,7 +549,7 @@ describe("rex socket", () => {
   });
 
   test("a stale or dangling link is replaced", () => {
-    const stateDir = tempDir("rex-web-sock-");
+    const stateDir = tempDir("tailrex-sock-");
     symlinkSync(join(stateDir, "gone"), join(stateDir, "rex.sock"));
     const socketPath = join(tempDir("rex web "), "server.sock");
     rexSocketUrl(socketPath, stateDir);
@@ -583,7 +583,7 @@ describe("static files", () => {
   });
 
   test("other sites may not frame the app and security headers are applied", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "rex-web-static-"));
+    const dir = mkdtempSync(join(tmpdir(), "tailrex-static-"));
     writeFileSync(join(dir, "index.html"), "<!doctype html>");
     const handler = serveDirectory(dir);
     const response = await handler(new Request("http://127.0.0.1/"));
@@ -638,7 +638,7 @@ describe("static files", () => {
   });
 
   test("negotiates zstd and gzip compression, Vary, compressed ETags, weak 304, and immutable font caching", async () => {
-    const dir = tempDir("rex-web-compress-");
+    const dir = tempDir("tailrex-compress-");
     const appText = "console.log('hello');\n".repeat(80);
     writeFileSync(join(dir, "app.js"), appText);
     mkdirSync(join(dir, "fonts"), { recursive: true });
@@ -766,12 +766,12 @@ describe("http & server helpers", () => {
   });
 
   test("parsePort reports the failing environment variable name and resolveDistDir respects overrides", () => {
-    expect(parsePort("REX_WEB_PORT", undefined, 7298)).toBe(7298);
-    expect(() => parsePort("REX_WEB_PREVIEW_PORT", "70000", 7299)).toThrow(
-      "invalid REX_WEB_PREVIEW_PORT: 70000",
+    expect(parsePort("TAILREX_PORT", undefined, 7298)).toBe(7298);
+    expect(() => parsePort("TAILREX_PREVIEW_PORT", "70000", 7299)).toThrow(
+      "invalid TAILREX_PREVIEW_PORT: 70000",
     );
     expect(
-      resolveDistDir("/app/server", { REX_WEB_DIST_DIR: " /custom/dist " }),
+      resolveDistDir("/app/server", { TAILREX_DIST_DIR: " /custom/dist " }),
     ).toBe("/custom/dist");
   });
 
@@ -785,21 +785,21 @@ describe("http & server helpers", () => {
 });
 
 describe("launchd", () => {
-  test("escapes all XML special characters and carries REX_WEB_* variables", () => {
+  test("escapes all XML special characters and carries TAILREX_* variables", () => {
     expect(escapeXml(`a&b<c>d"e'f`)).toBe("a&amp;b&lt;c&gt;d&quot;e&apos;f");
     const plist = agentPlist({
       execPath: "/usr/local/bin/bun",
       workDir: "/tmp/rex&web",
       logPath: "/tmp/rex'log",
       env: {
-        REX_WEB_PORT: "7298",
-        REX_WEB_ALLOWED_LOGINS: "a<b@example.com",
+        TAILREX_PORT: "7298",
+        TAILREX_ALLOWED_LOGINS: "a<b@example.com",
         OTHER_VAR: "ignored",
       },
     });
-    expect(plist).toContain("<key>REX_WEB_PORT</key><string>7298</string>");
+    expect(plist).toContain("<key>TAILREX_PORT</key><string>7298</string>");
     expect(plist).toContain(
-      "<key>REX_WEB_ALLOWED_LOGINS</key><string>a&lt;b@example.com</string>",
+      "<key>TAILREX_ALLOWED_LOGINS</key><string>a&lt;b@example.com</string>",
     );
     expect(plist).not.toContain("OTHER_VAR");
   });

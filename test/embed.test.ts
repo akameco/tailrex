@@ -5,31 +5,31 @@ test("a send message needs its type and text; files must be Files", () => {
   const file = new File(["x"], "shot.png");
   expect(
     parseSend({
-      type: "rex-web:send",
+      type: "tailrex:send",
       id: 1,
       text: "hi",
       files: [file],
       enter: true,
     }),
   ).toEqual({
-    type: "rex-web:send",
+    type: "tailrex:send",
     id: 1,
     text: "hi",
     files: [file],
     enter: true,
   });
-  expect(parseSend({ type: "rex-web:send", text: "hi" })).toEqual({
-    type: "rex-web:send",
+  expect(parseSend({ type: "tailrex:send", text: "hi" })).toEqual({
+    type: "tailrex:send",
     id: undefined,
     text: "hi",
     files: [],
     enter: false,
   });
   expect(
-    parseSend({ type: "rex-web:send", text: "hi", files: ["/etc/passwd"] }),
+    parseSend({ type: "tailrex:send", text: "hi", files: ["/etc/passwd"] }),
   ).toBeNull();
   expect(parseSend({ type: "other", text: "hi" })).toBeNull();
-  expect(parseSend({ type: "rex-web:send" })).toBeNull();
+  expect(parseSend({ type: "tailrex:send" })).toBeNull();
   expect(parseSend(null)).toBeNull();
 });
 

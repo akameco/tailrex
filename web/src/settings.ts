@@ -1,6 +1,6 @@
 import { DEFAULT_FONT, isFontChoice } from "./core/fonts";
 
-const PREFIX = "rex-web.";
+const PREFIX = "tailrex.";
 
 export const storageKey = (name: string) => PREFIX + name;
 const read = (name: string) =>

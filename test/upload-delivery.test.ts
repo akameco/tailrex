@@ -126,13 +126,13 @@ describe("buildDeliverySteps", () => {
     for (const tool of ["claude", "codex", "antigravity"] as const) {
       expect(
         buildDeliverySteps(tool, [
-          { kind: "image-path", path: "/tmp/rex-web/shot.png" },
-          { kind: "image-path", path: "/tmp/rex-web/スクショ.png" },
+          { kind: "image-path", path: "/tmp/tailrex/shot.png" },
+          { kind: "image-path", path: "/tmp/tailrex/スクショ.png" },
         ]),
       ).toEqual([
-        { kind: "paste", text: "/tmp/rex-web/shot.png" },
+        { kind: "paste", text: "/tmp/tailrex/shot.png" },
         { kind: "text", text: " " },
-        { kind: "paste", text: "/tmp/rex-web/スクショ.png" },
+        { kind: "paste", text: "/tmp/tailrex/スクショ.png" },
         { kind: "text", text: " " },
       ]);
     }
@@ -141,16 +141,16 @@ describe("buildDeliverySteps", () => {
   test("pastes inline log contents and mixed uploads cleanly for AI TUI panes", () => {
     expect(
       buildDeliverySteps("claude", [
-        { kind: "image-path", path: "/tmp/rex-web/スクショ.png" },
+        { kind: "image-path", path: "/tmp/tailrex/スクショ.png" },
         { kind: "inline-text", text: "line1\nline2" },
-        { kind: "file-path", path: "/tmp/rex-web/large archive.bin" },
+        { kind: "file-path", path: "/tmp/tailrex/large archive.bin" },
       ]),
     ).toEqual([
-      { kind: "paste", text: "/tmp/rex-web/スクショ.png" },
+      { kind: "paste", text: "/tmp/tailrex/スクショ.png" },
       { kind: "text", text: " " },
       { kind: "paste", text: "line1\nline2" },
       { kind: "text", text: " " },
-      { kind: "paste", text: "'/tmp/rex-web/large archive.bin'" },
+      { kind: "paste", text: "'/tmp/tailrex/large archive.bin'" },
       { kind: "text", text: " " },
     ]);
   });
@@ -159,13 +159,13 @@ describe("buildDeliverySteps", () => {
     expect(buildDeliverySteps("shell", [])).toEqual([]);
     expect(
       buildDeliverySteps("shell", [
-        { kind: "image-path", path: "/tmp/rex-web/shot.png" },
-        { kind: "file-path", path: "/tmp/rex-web/my log.txt" },
+        { kind: "image-path", path: "/tmp/tailrex/shot.png" },
+        { kind: "file-path", path: "/tmp/tailrex/my log.txt" },
       ]),
     ).toEqual([
       {
         kind: "paste",
-        text: "/tmp/rex-web/shot.png '/tmp/rex-web/my log.txt' ",
+        text: "/tmp/tailrex/shot.png '/tmp/tailrex/my log.txt' ",
       },
     ]);
   });

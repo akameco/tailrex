@@ -173,12 +173,12 @@ describe("detectTool", () => {
             pid: 3,
             name: "zsh",
             argv0: "-zsh",
-            cwd: "/Users/me/dev/rex-web",
+            cwd: "/Users/me/dev/tailrex",
           },
         },
         "shell",
       ),
-    ).toBe("rex-web");
+    ).toBe("tailrex");
     expect(
       processFallbackLabel(
         { foreground: { pid: 4, name: "zsh", argv0: "-zsh" } },

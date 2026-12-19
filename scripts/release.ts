@@ -37,7 +37,7 @@ export function parseReleaseArgs(args: readonly string[]): ReleaseCliOptions {
   return {
     version: flagValue(args, "--version"),
     outDir: flagValue(args, "--out"),
-    repoSlug: flagValue(args, "--repo") ?? "akameco/rex-web",
+    repoSlug: flagValue(args, "--repo") ?? "akameco/tailrex",
     tapRepo: flagValue(args, "--tap") ?? "akameco/homebrew-tap",
     localFormula: args.includes("--local-formula"),
     publish: args.includes("--publish"),
@@ -109,19 +109,19 @@ export async function createReleaseArtifacts(
   const root = options.root ?? join(import.meta.dir, "..");
   const outDir = resolve(root, options.outDir ?? "release");
   const version = resolvePackageVersion(root, options.version);
-  const repoSlug = options.repoSlug ?? "akameco/rex-web";
-  const tarballName = `rex-web-v${version}.tar.gz`;
+  const repoSlug = options.repoSlug ?? "akameco/tailrex";
+  const tarballName = `tailrex-v${version}.tar.gz`;
   const tarballPath = join(outDir, tarballName);
   const checksumsPath = join(outDir, "SHA256SUMS.txt");
-  const formulaPath = join(outDir, "rex-web.rb");
+  const formulaPath = join(outDir, "tailrex.rb");
   const localFormulaPath = options.localFormula
-    ? join(outDir, "rex-web-local.rb")
+    ? join(outDir, "tailrex-local.rb")
     : undefined;
 
   await buildVtIfNeeded(join(root, "vt"));
   await buildWeb(root);
 
-  const stageDir = join(tmpdir(), `rex-web-release-${crypto.randomUUID()}`);
+  const stageDir = join(tmpdir(), `tailrex-release-${crypto.randomUUID()}`);
   try {
     const info = await buildAppBundle({ root, outDir: stageDir, version });
     await rm(outDir, { recursive: true, force: true });
@@ -216,7 +216,7 @@ export function planPublishSteps(options: {
       },
       {
         id: "tap-push",
-        description: `Update Formula/rex-web.rb from ${options.formulaPath} and push v${options.version}`,
+        description: `Update Formula/tailrex.rb from ${options.formulaPath} and push v${options.version}`,
         cmd: ["git", "push"],
       },
     );
@@ -229,7 +229,7 @@ export async function publishRelease(
   options: Partial<ReleaseCliOptions> & { root?: string } = {},
 ) {
   const root = options.root ?? join(import.meta.dir, "..");
-  const repoSlug = options.repoSlug ?? "akameco/rex-web";
+  const repoSlug = options.repoSlug ?? "akameco/tailrex";
   const tapRepo = options.tapRepo ?? "akameco/homebrew-tap";
   const dryRun = Boolean(options.dryRun);
   const skipCheck = Boolean(options.skipCheck);
@@ -337,27 +337,27 @@ export async function publishRelease(
   }
 
   if (!skipTap) {
-    const tapDir = join(tmpdir(), `rex-web-tap-${crypto.randomUUID()}`);
+    const tapDir = join(tmpdir(), `tailrex-tap-${crypto.randomUUID()}`);
     try {
       runChecked(["gh", "repo", "clone", tapRepo, tapDir], root);
       const formulaDir = join(tapDir, "Formula");
       await mkdir(formulaDir, { recursive: true });
-      const destFormula = join(formulaDir, "rex-web.rb");
+      const destFormula = join(formulaDir, "tailrex.rb");
       await cp(artifacts.formulaPath, destFormula);
 
       const dirtyTap = runCaptured(
-        ["git", "status", "--porcelain", "Formula/rex-web.rb"],
+        ["git", "status", "--porcelain", "Formula/tailrex.rb"],
         tapDir,
       );
       if (dirtyTap.out.trim().length > 0 || !existsSync(destFormula)) {
-        runChecked(["git", "add", "Formula/rex-web.rb"], tapDir);
+        runChecked(["git", "add", "Formula/tailrex.rb"], tapDir);
         runChecked(
-          ["git", "commit", "-m", `rex-web ${artifacts.info.version}`],
+          ["git", "commit", "-m", `tailrex ${artifacts.info.version}`],
           tapDir,
         );
         runChecked(["git", "push"], tapDir);
       } else {
-        console.log(`${tapRepo} Formula/rex-web.rb is already up to date.`);
+        console.log(`${tapRepo} Formula/tailrex.rb is already up to date.`);
       }
     } finally {
       await rm(tapDir, { recursive: true, force: true });

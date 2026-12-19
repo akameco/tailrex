@@ -4,28 +4,28 @@ import { join } from "node:path";
 import { OWNER_ONLY_DIR, writeOwnerOnlyFileSync } from "./fs-utils";
 
 export const PERSISTED_ENV_EXCLUDES = new Set([
-  "REX_WEB_STATE_DIR",
-  "REX_WEB_APP_DIR",
-  "REX_WEB_AUTO_RESTART",
-  "REX_WEB_DIST_DIR",
-  "REX_WEB_INSTALL_DIR",
-  "REX_WEB_BUN_BIN",
+  "TAILREX_STATE_DIR",
+  "TAILREX_APP_DIR",
+  "TAILREX_AUTO_RESTART",
+  "TAILREX_DIST_DIR",
+  "TAILREX_INSTALL_DIR",
+  "TAILREX_BUN_BIN",
 ]);
 
-export const defaultStateDir = (home = homedir()) => join(home, ".rex-web");
+export const defaultStateDir = (home = homedir()) => join(home, ".tailrex");
 
 export function resolveStateDir(
   env: Record<string, string | undefined> = process.env,
   home = homedir(),
 ): string {
-  const configured = env.REX_WEB_STATE_DIR?.trim();
+  const configured = env.TAILREX_STATE_DIR?.trim();
   return configured ? configured : defaultStateDir(home);
 }
 
 export const envFilePath = (stateDir: string) => join(stateDir, "env");
 
-export const isPersistableRexWebEnvKey = (key: string) =>
-  key.startsWith("REX_WEB_") && !PERSISTED_ENV_EXCLUDES.has(key);
+export const isPersistableTailrexEnvKey = (key: string) =>
+  key.startsWith("TAILREX_") && !PERSISTED_ENV_EXCLUDES.has(key);
 
 function unwrapQuotes(raw: string): string {
   const trimmed = raw.trim();
@@ -98,12 +98,12 @@ export function mergeEnvFile(
   const current = fileExists ? readEnvFile(stateDir) : {};
   const next: Record<string, string> = {};
   for (const [key, value] of Object.entries(current)) {
-    if (isPersistableRexWebEnvKey(key) && value !== "") next[key] = value;
+    if (isPersistableTailrexEnvKey(key) && value !== "") next[key] = value;
   }
 
   let changed = false;
   for (const [key, value] of Object.entries(updates)) {
-    if (!isPersistableRexWebEnvKey(key) || value === undefined) continue;
+    if (!isPersistableTailrexEnvKey(key) || value === undefined) continue;
     if (value === "") {
       if (key in next) {
         delete next[key];
@@ -127,7 +127,7 @@ export function applyStateEnv(
   const stored = readEnvFile(stateDir);
   const applied: Record<string, string> = {};
   for (const [key, value] of Object.entries(stored)) {
-    if (!isPersistableRexWebEnvKey(key)) continue;
+    if (!isPersistableTailrexEnvKey(key)) continue;
     if (targetEnv[key] === undefined) {
       targetEnv[key] = value;
       applied[key] = value;

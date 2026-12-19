@@ -2,7 +2,7 @@
   <img src="web/icon.svg" width="112" height="112" alt="">
 </p>
 
-<h1 align="center">rex-web</h1>
+<h1 align="center">tailrex</h1>
 
 <p align="center">
   Use your Mac's <a href="https://superlogical.com">Rex</a> sessions from your Android phone's browser.
@@ -31,31 +31,31 @@ First, start Rex on your Mac, and install [Tailscale](https://tailscale.com) on 
 Then paste this into Claude Code, Codex, Antigravity, or another agent:
 
 ```
-Set up https://github.com/akameco/rex-web on this Mac
+Set up https://github.com/akameco/tailrex on this Mac
 ```
 
 The agent runs these steps:
 
 ```sh
-brew install akameco/tap/rex-web
-rex-web setup
+brew install akameco/tap/tailrex
+tailrex setup
 ```
 
-`rex-web setup` keeps the server running with a LaunchAgent, publishes it on your tailnet with `tailscale serve`, and prints the URL. Because Homebrew installs a prebuilt bundle, setup takes only a few seconds.
+`tailrex setup` keeps the server running with a LaunchAgent, publishes it on your tailnet with `tailscale serve`, and prints the URL. Because Homebrew installs a prebuilt bundle, setup takes only a few seconds.
 
 Open the printed URL in Chrome on your phone and choose **Add to Home screen** from the menu. This step happens on your phone, so you do it yourself, not the agent.
 
 ### Updating and management
 
 ```sh
-brew upgrade rex-web   # or rex-web update
-rex-web doctor         # check installation and health
-rex-web restart        # restart the server
-rex-web logs -f        # follow server logs
-rex-web uninstall      # stop the LaunchAgent and tailscale serve (keeps ~/.rex-web/)
+brew upgrade tailrex   # or tailrex update
+tailrex doctor         # check installation and health
+tailrex restart        # restart the server
+tailrex logs -f        # follow server logs
+tailrex uninstall      # stop the LaunchAgent and tailscale serve (keeps ~/.tailrex/)
 ```
 
-When `brew upgrade rex-web` (or Homebrew auto-update) installs a new version, the running server automatically switches over within a minute. Run `rex-web restart` to apply it right away.
+When `brew upgrade tailrex` (or Homebrew auto-update) installs a new version, the running server automatically switches over within a minute. Run `tailrex restart` to apply it right away.
 
 ## Features
 
@@ -76,51 +76,51 @@ When `brew upgrade rex-web` (or Homebrew auto-update) installs a new version, th
 Phone (PWA / Browser)
    │  https://<mac>.<tailnet>.ts.net:7443     tailscale serve (tailnet only, TLS)
    ▼
-rex-web server (127.0.0.1:7298, bun)
+tailrex server (127.0.0.1:7298, bun)
    ├─ the app (dist/)
    ├─ /api/control, /api/data  →  WebSocket relay to Rex's Unix socket
    ├─ /api/push/*               →  Web Push for waiting panes
    ├─ /api/preview/select       →  allowlisted dev-server preview target selection
-   └─ /api/upload               →  /tmp/rex-web
+   └─ /api/upload               →  /tmp/tailrex
 
    │  https://<mac>.<tailnet>.ts.net:7444     tailscale serve (separate origin)
    ▼
-rex-web preview proxy (127.0.0.1:7299, bun)  →  listening dev server in Rex
+tailrex preview proxy (127.0.0.1:7299, bun)  →  listening dev server in Rex
 ```
 
 The browser restores each pane from Rex's Ghostty snapshot, then feeds the live byte stream into libghostty-vt to draw on a canvas.
 
 ## Security
 
-Anyone who can open rex-web gets a shell on your Mac, so access is locked down by default:
+Anyone who can open tailrex gets a shell on your Mac, so access is locked down by default:
 
 - The server listens on `127.0.0.1` only. `tailscale serve` exposes it over HTTPS inside your tailnet, never to the internet (do not use `tailscale funnel`).
-- Connections via Tailscale are accepted only from allowed `Tailscale-User-Login` accounts — by default, the Mac's own Tailscale user. Set `REX_WEB_ALLOWED_LOGINS` (comma-separated) to change it.
+- Connections via Tailscale are accepted only from allowed `Tailscale-User-Login` accounts — by default, the Mac's own Tailscale user. Set `TAILREX_ALLOWED_LOGINS` (comma-separated) to change it.
 - WebSockets and state-changing requests are accepted only from the app's own origin; other websites cannot drive your terminal.
-- Static files send strict Content-Security-Policy, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `frame-ancestors 'self'`. Only origins listed in `REX_WEB_FRAME_ORIGINS` may frame the app and send input into the active pane, so list only pages you trust (such as your own side-panel extension).
+- Static files send strict Content-Security-Policy, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `frame-ancestors 'self'`. Only origins listed in `TAILREX_FRAME_ORIGINS` may frame the app and send input into the active pane, so list only pages you trust (such as your own side-panel extension).
 - Notification action buttons use one-time tokens that expire after 30 minutes and refuse to act if the prompt has changed.
-- Push notification payloads are end-to-end encrypted to your phone so the push service cannot read them. VAPID keys and push subscriptions are stored in `~/.rex-web/` with mode `0600` unless `REX_WEB_VAPID_PUBLIC_KEY` and `REX_WEB_VAPID_PRIVATE_KEY` are set.
+- Push notification payloads are end-to-end encrypted to your phone so the push service cannot read them. VAPID keys and push subscriptions are stored in `~/.tailrex/` with mode `0600` unless `TAILREX_VAPID_PUBLIC_KEY` and `TAILREX_VAPID_PRIVATE_KEY` are set.
 
 ## Configuration
 
-Passing `REX_WEB_*` environment variables when running `rex-web setup` saves them to `~/.rex-web/env` (mode `0600`) so they persist across upgrades and restarts. If you edit `~/.rex-web/env` directly, run `rex-web restart` to apply changes.
+Passing `TAILREX_*` environment variables when running `tailrex setup` saves them to `~/.tailrex/env` (mode `0600`) so they persist across upgrades and restarts. If you edit `~/.tailrex/env` directly, run `tailrex restart` to apply changes.
 
 | Variable                     | Default               | Description                                                                                                              |
 | ---------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `REX_WEB_PORT`               | `7298`                | Local listening port                                                                                                     |
-| `REX_WEB_HTTPS_PORT`         | `7443`                | Port for `tailscale serve` (used during setup)                                                                           |
-| `REX_WEB_PREVIEW_PORT`       | `7299`                | Local listening port for the dev-server preview proxy                                                                    |
-| `REX_WEB_PREVIEW_HTTPS_PORT` | `7444`                | `tailscale serve` HTTPS port for the dev-server preview proxy (used during setup and URL generation)                     |
-| `REX_WEB_ALLOWED_LOGINS`     | Mac's Tailscale login | Comma-separated allowed Tailscale logins                                                                                 |
-| `REX_WEB_PUSH_MAC_IDLE_SECS` | `60`                  | Suppress push notifications if the Mac was active within this many seconds                                               |
-| `REX_WEB_UPLOAD_DIR`         | `/tmp/rex-web`        | Directory where uploaded files are saved                                                                                 |
-| `REX_WEB_UPLOAD_MAX_MB`      | `100`                 | Maximum upload size in MiB                                                                                               |
-| `REX_WEB_FRAME_ORIGINS`      | (none)                | Comma-separated origins allowed to frame the app and send text/files via `postMessage` (e.g., `chrome-extension://<ID>`) |
+| `TAILREX_PORT`               | `7298`                | Local listening port                                                                                                     |
+| `TAILREX_HTTPS_PORT`         | `7443`                | Port for `tailscale serve` (used during setup)                                                                           |
+| `TAILREX_PREVIEW_PORT`       | `7299`                | Local listening port for the dev-server preview proxy                                                                    |
+| `TAILREX_PREVIEW_HTTPS_PORT` | `7444`                | `tailscale serve` HTTPS port for the dev-server preview proxy (used during setup and URL generation)                     |
+| `TAILREX_ALLOWED_LOGINS`     | Mac's Tailscale login | Comma-separated allowed Tailscale logins                                                                                 |
+| `TAILREX_PUSH_MAC_IDLE_SECS` | `60`                  | Suppress push notifications if the Mac was active within this many seconds                                               |
+| `TAILREX_UPLOAD_DIR`         | `/tmp/tailrex`        | Directory where uploaded files are saved                                                                                 |
+| `TAILREX_UPLOAD_MAX_MB`      | `100`                 | Maximum upload size in MiB                                                                                               |
+| `TAILREX_FRAME_ORIGINS`      | (none)                | Comma-separated origins allowed to frame the app and send text/files via `postMessage` (e.g., `chrome-extension://<ID>`) |
 
 ## Notes
 
 - When **Show the chosen tab on the Mac too** is enabled in settings, selecting a tab or pane on your phone also switches the active tab in Rex on your Mac.
-- Ghostty's snapshot format does not yet guarantee cross-version compatibility. If rendering breaks after updating Rex, upgrade to a rex-web release built against the matching `ghostty` version in `vt/build.zig.zon`.
+- Ghostty's snapshot format does not yet guarantee cross-version compatibility. If rendering breaks after updating Rex, upgrade to a tailrex release built against the matching `ghostty` version in `vt/build.zig.zon`.
 
 ## Development
 
@@ -128,7 +128,7 @@ Instructions for setting up from source, building, running tests, and exploring 
 
 ## Credits
 
-Terminal emulation uses [Ghostty](https://github.com/ghostty-org/ghostty)'s libghostty-vt (MIT, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). Rex is made by Superlogical; this project is not affiliated with it.
+Terminal emulation uses [Ghostty](https://github.com/ghostty-org/ghostty)'s libghostty-vt (MIT, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). Rex is made by Superlogical, and Tailscale is a trademark of Tailscale Inc.; this project is not affiliated with either.
 
 ## License
 

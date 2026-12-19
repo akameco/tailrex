@@ -1,10 +1,10 @@
 export const VERSION_FILE = "./version.json";
-export const VERSION_META = "rex-web-version";
+export const VERSION_META = "tailrex-version";
 export const REFRESH_SHELL = "refresh-shell";
 export const SHELL_UPDATED = "shell-updated";
 
-export const CURRENT_SHELL_CACHE = "rex-web-current";
-const SHELL_CACHE_PREFIX = "rex-web-shell-";
+export const CURRENT_SHELL_CACHE = "tailrex-current";
+const SHELL_CACHE_PREFIX = "tailrex-shell-";
 const POLICY_HEADERS = ["content-security-policy", "x-frame-options"];
 
 export const shellCacheName = (version: string) =>

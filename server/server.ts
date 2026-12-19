@@ -39,7 +39,7 @@ export function resolveDistDir(
   baseDir = defaultBaseDir(),
   env: Record<string, string | undefined> = process.env,
 ): string {
-  const configured = env.REX_WEB_DIST_DIR?.trim();
+  const configured = env.TAILREX_DIST_DIR?.trim();
   if (configured) return configured;
   const localDist = join(baseDir, "dist");
   return existsSync(localDist) ? localDist : join(baseDir, "..", "dist");
@@ -66,25 +66,25 @@ export async function startServer() {
     fallbackToPackage: true,
   });
   const distDir = resolveDistDir();
-  const port = parsePort("REX_WEB_PORT", process.env.REX_WEB_PORT, 7298);
+  const port = parsePort("TAILREX_PORT", process.env.TAILREX_PORT, 7298);
   const previewPort = parsePort(
-    "REX_WEB_PREVIEW_PORT",
-    process.env.REX_WEB_PREVIEW_PORT,
+    "TAILREX_PREVIEW_PORT",
+    process.env.TAILREX_PREVIEW_PORT,
     DEFAULT_PREVIEW_PORT,
   );
   const previewHttpsPort = parsePort(
-    "REX_WEB_PREVIEW_HTTPS_PORT",
-    process.env.REX_WEB_PREVIEW_HTTPS_PORT,
+    "TAILREX_PREVIEW_HTTPS_PORT",
+    process.env.TAILREX_PREVIEW_HTTPS_PORT,
     DEFAULT_PREVIEW_HTTPS_PORT,
   );
-  const hostname = process.env.REX_WEB_HOST ?? "127.0.0.1";
+  const hostname = process.env.TAILREX_HOST ?? "127.0.0.1";
 
   const upstream = rexSocketUrl(rexSocketPath(), stateDir);
   const notifier = await startNotifier({
     stateDir,
     controlUrl: upstream("/api/control"),
   });
-  const explicitLogins = process.env.REX_WEB_ALLOWED_LOGINS;
+  const explicitLogins = process.env.TAILREX_ALLOWED_LOGINS;
   const allowedLogins = parseLogins(
     explicitLogins ?? (await tailscaleSelfLogin()) ?? "",
   );
@@ -96,7 +96,7 @@ export async function startServer() {
   // Pages allowed to frame the app and to send it input with postMessage,
   // such as chrome-extension://<id> for a side panel.
   const frameOrigins = parseFrameOrigins(
-    process.env.REX_WEB_FRAME_ORIGINS ?? "",
+    process.env.TAILREX_FRAME_ORIGINS ?? "",
   );
   const excludedPorts = new Set([port, previewPort].filter((p) => p > 0));
   const preview = startPreviewServer({
@@ -248,15 +248,15 @@ export async function startServer() {
   }
 
   const installWatcher =
-    process.env.REX_WEB_AUTO_RESTART === "1" && process.env.REX_WEB_APP_DIR
+    process.env.TAILREX_AUTO_RESTART === "1" && process.env.TAILREX_APP_DIR
       ? watchInstallLink(
-          process.env.REX_WEB_APP_DIR,
+          process.env.TAILREX_APP_DIR,
           () => {
-            console.log("rex-web updated on disk; restarting...");
+            console.log("tailrex updated on disk; restarting...");
             void shutdown();
           },
           {
-            intervalMs: Number(process.env.REX_WEB_RESTART_CHECK_MS) || 60_000,
+            intervalMs: Number(process.env.TAILREX_RESTART_CHECK_MS) || 60_000,
           },
         )
       : null;
@@ -266,7 +266,7 @@ export async function startServer() {
   process.on("SIGTERM", onSignal);
 
   console.log(
-    `rex-web ${buildInfo.version} (${buildInfo.commit}) on http://${server.hostname}:${server.port}`,
+    `tailrex ${buildInfo.version} (${buildInfo.commit}) on http://${server.hostname}:${server.port}`,
   );
   if (preview) {
     console.log(

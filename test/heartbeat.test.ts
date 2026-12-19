@@ -155,7 +155,7 @@ test("the build stamps the version into index.html", () => {
     "abc123",
   );
   expect(html).toContain(
-    '<meta name="rex-web-version" content="abc123" />\n    <title>Rex</title>',
+    '<meta name="tailrex-version" content="abc123" />\n    <title>Rex</title>',
   );
   expect(() => stampVersion("<head></head>", "abc123")).toThrow();
 });

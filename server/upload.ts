@@ -3,14 +3,14 @@ import { mkdir, open, unlink } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { badRequest, jsonResponse, textResponse } from "./http";
 
-export const uploadDir = () => process.env.REX_WEB_UPLOAD_DIR ?? "/tmp/rex-web";
+export const uploadDir = () => process.env.TAILREX_UPLOAD_DIR ?? "/tmp/tailrex";
 
 const DEFAULT_MAX_UPLOAD_MB = 100;
 const BYTES_PER_MIB = 1024 * 1024;
 
 export function maxUploadBytes(): number {
   const configuredMb = Number(
-    process.env.REX_WEB_UPLOAD_MAX_MB ?? DEFAULT_MAX_UPLOAD_MB,
+    process.env.TAILREX_UPLOAD_MAX_MB ?? DEFAULT_MAX_UPLOAD_MB,
   );
   const validMb =
     Number.isFinite(configuredMb) && configuredMb > 0

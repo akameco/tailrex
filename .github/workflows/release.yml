@@ -54,7 +54,7 @@ jobs:
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
           VERSION="${{ steps.meta.outputs.version }}"
-          TARBALL="release/rex-web-v${VERSION}.tar.gz"
+          TARBALL="release/tailrex-v${VERSION}.tar.gz"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$TARBALL" release/SHA256SUMS.txt --clobber
           else
@@ -73,12 +73,12 @@ jobs:
         if: ${{ secrets.HOMEBREW_TAP_TOKEN != '' }}
         run: |
           mkdir -p homebrew-tap/Formula
-          cp release/rex-web.rb homebrew-tap/Formula/rex-web.rb
+          cp release/tailrex.rb homebrew-tap/Formula/tailrex.rb
           cd homebrew-tap
-          if ! git diff --quiet Formula/rex-web.rb || [ -n "$(git status --porcelain Formula/rex-web.rb)" ]; then
+          if ! git diff --quiet Formula/tailrex.rb || [ -n "$(git status --porcelain Formula/tailrex.rb)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add Formula/rex-web.rb
-            git commit -m "rex-web ${{ steps.meta.outputs.version }}"
+            git add Formula/tailrex.rb
+            git commit -m "tailrex ${{ steps.meta.outputs.version }}"
             git push
           fi

@@ -34,8 +34,8 @@ const SHELL = [
 const REFRESH_AT_MOST_EVERY_MS = 30_000;
 const FETCH_TIMEOUT_MS = 10_000;
 const ASSET_TIMEOUT_MS = 20_000;
-const TEST_NOTIFICATION_TAG = "rex-web-test";
-const ANSWER_FAILED_TAG = "rex-web-answer";
+const TEST_NOTIFICATION_TAG = "tailrex-test";
+const ANSWER_FAILED_TAG = "tailrex-answer";
 const ICON = "./icon-192.png";
 const BADGE = "./icon-badge-96.png";
 const SEE_OTHER = 303;
@@ -337,7 +337,7 @@ self.addEventListener("push", (event) => {
         blockId: payload.blockId,
         token: payload.token,
       };
-      await self.registration.showNotification(payload.title || "Rex", {
+      await self.registration.showNotification(payload.title || "Tailrex", {
         body: payload.body || "",
         tag: payload.tag,
         renotify: true,
@@ -382,7 +382,7 @@ function answerFailedMessage(reason: string | undefined) {
 async function answer(link: PaneLink & { token: string }, action: string) {
   const result = await postAnswer(link.token, action);
   if (!result.ok) {
-    await self.registration.showNotification("Rex", {
+    await self.registration.showNotification("Tailrex", {
       body: answerFailedMessage(result.reason),
       tag: ANSWER_FAILED_TAG,
       icon: ICON,

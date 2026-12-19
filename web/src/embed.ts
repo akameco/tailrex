@@ -1,8 +1,8 @@
-// When a page in REX_WEB_FRAME_ORIGINS frames the app (a browser extension's
+// When a page in TAILREX_FRAME_ORIGINS frames the app (a browser extension's
 // side panel), it can send the current pane text and files:
 //
-//   parent → app  { type: "rex-web:send", id, text, files?: File[], enter?: boolean }
-//   app → parent  { type: "rex-web:sent", id, ok, error? }
+//   parent → app  { type: "tailrex:send", id, text, files?: File[], enter?: boolean }
+//   app → parent  { type: "tailrex:sent", id, ok, error? }
 //
 // Files are saved on the Mac like the + key; "{{paths}}" in text becomes
 // their shell-quoted paths. enter presses Enter after the text.
@@ -39,7 +39,7 @@ export async function setUpEmbedding() {
     if (!message) return;
     const reply = (result: { ok: boolean; error?: string }) =>
       window.parent.postMessage(
-        { type: "rex-web:sent", id: message.id, ...result },
+        { type: "tailrex:sent", id: message.id, ...result },
         event.origin,
       );
     try {
@@ -50,5 +50,5 @@ export async function setUpEmbedding() {
     }
   });
   for (const origin of origins)
-    window.parent.postMessage({ type: "rex-web:ready" }, origin);
+    window.parent.postMessage({ type: "tailrex:ready" }, origin);
 }
