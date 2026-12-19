@@ -119,7 +119,7 @@ describe("ports core", () => {
     ).toBe(false);
   });
 
-  test("collectSessionPorts deduplicates, prioritizes current pane/window, excludes rex-web, and separates noise", () => {
+  test("collectSessionPorts deduplicates, prioritizes current pane/window, excludes tailrex, and separates noise", () => {
     const session: SessionEntry = {
       session_id: "s1",
       label: "work",

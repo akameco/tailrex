@@ -1,7 +1,7 @@
 type Lang = "ja" | "en";
 export type LanguageSetting = "auto" | Lang;
 
-const LANG_KEY = "rex-web.lang";
+const LANG_KEY = "tailrex.lang";
 const isLang = (value: unknown): value is Lang =>
   value === "ja" || value === "en";
 

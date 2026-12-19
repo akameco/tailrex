@@ -9,12 +9,12 @@ import { extractLink, extractUrl, findLinks } from "../web/src/core/url";
 describe("findFilePaths", () => {
   test("extracts relative, absolute, home, and file:// paths", () => {
     const text =
-      "Saved out/report.pdf, ./shot.png, ../README.md, /tmp/rex-web/a.png, /etc/hosts, and ~/Desktop/note.txt.";
+      "Saved out/report.pdf, ./shot.png, ../README.md, /tmp/tailrex/a.png, /etc/hosts, and ~/Desktop/note.txt.";
     expect(findFilePaths(text).map((m) => m.path)).toEqual([
       "out/report.pdf",
       "./shot.png",
       "../README.md",
-      "/tmp/rex-web/a.png",
+      "/tmp/tailrex/a.png",
       "/etc/hosts",
       "~/Desktop/note.txt",
     ]);
@@ -141,35 +141,35 @@ describe("link integration (url + file path)", () => {
 
   test("splits paths separated by Japanese punctuation without merging them", () => {
     const text =
-      "dev/github.com/akameco/rex-web/docs/terminal.png、dev/github.com/akameco/rex-web/web/icon-512.png、dev/github.com/akameco/rex-web/web/icon.svg）。";
+      "dev/github.com/akameco/tailrex/docs/terminal.png、dev/github.com/akameco/tailrex/web/icon-512.png、dev/github.com/akameco/tailrex/web/icon.svg）。";
     expect(findFilePaths(text).map((m) => m.path)).toEqual([
-      "dev/github.com/akameco/rex-web/docs/terminal.png",
-      "dev/github.com/akameco/rex-web/web/icon-512.png",
-      "dev/github.com/akameco/rex-web/web/icon.svg",
+      "dev/github.com/akameco/tailrex/docs/terminal.png",
+      "dev/github.com/akameco/tailrex/web/icon-512.png",
+      "dev/github.com/akameco/tailrex/web/icon.svg",
     ]);
   });
 
   test("joins hard-wrapped file paths and URLs across newlines and indentation without merging separate lines", () => {
     const wrappedPaths =
-      "  dev/\n  github.com/akameco/rex-web/web/icon-512.png、dev/githu\n  b.com/akameco/rex-web/web/icon.svg";
+      "  dev/\n  github.com/akameco/tailrex/web/icon-512.png、dev/githu\n  b.com/akameco/tailrex/web/icon.svg";
     expect(
       findLinks(wrappedPaths).map((m) => (m.kind === "file" ? m.path : m.url)),
     ).toEqual([
-      "dev/github.com/akameco/rex-web/web/icon-512.png",
-      "dev/github.com/akameco/rex-web/web/icon.svg",
+      "dev/github.com/akameco/tailrex/web/icon-512.png",
+      "dev/github.com/akameco/tailrex/web/icon.svg",
     ]);
 
     expect(
-      extractFilePath("dev/\n  github.com/akameco/rex-web/web/icon-512.png"),
+      extractFilePath("dev/\n  github.com/akameco/tailrex/web/icon-512.png"),
     ).toEqual({
-      path: "dev/github.com/akameco/rex-web/web/icon-512.png",
+      path: "dev/github.com/akameco/tailrex/web/icon-512.png",
       line: null,
       column: null,
     });
     expect(
-      extractFilePath("dev/githu\n  b.com/akameco/rex-web/web/icon.svg"),
+      extractFilePath("dev/githu\n  b.com/akameco/tailrex/web/icon.svg"),
     ).toEqual({
-      path: "dev/github.com/akameco/rex-web/web/icon.svg",
+      path: "dev/github.com/akameco/tailrex/web/icon.svg",
       line: null,
       column: null,
     });

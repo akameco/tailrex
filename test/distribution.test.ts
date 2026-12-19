@@ -62,11 +62,11 @@ afterEach(() => {
 });
 
 describe("server/config", () => {
-  test("resolves stateDir from REX_WEB_STATE_DIR or defaults to ~/.rex-web", () => {
-    expect(resolveStateDir({}, "/Users/tester")).toBe("/Users/tester/.rex-web");
+  test("resolves stateDir from TAILREX_STATE_DIR or defaults to ~/.tailrex", () => {
+    expect(resolveStateDir({}, "/Users/tester")).toBe("/Users/tester/.tailrex");
     expect(
       resolveStateDir(
-        { REX_WEB_STATE_DIR: "  /tmp/custom-state  " },
+        { TAILREX_STATE_DIR: "  /tmp/custom-state  " },
         "/Users/tester",
       ),
     ).toBe("/tmp/custom-state");
@@ -75,55 +75,55 @@ describe("server/config", () => {
   test("parses and formats env files including quotes and comments", () => {
     const parsed = parseEnvFile(`
 # comment
-REX_WEB_PORT=7298
-export REX_WEB_ALLOWED_LOGINS="alice@example.com, bob@example.com"
-REX_WEB_FRAME_ORIGINS='chrome-extension://abc'
+TAILREX_PORT=7298
+export TAILREX_ALLOWED_LOGINS="alice@example.com, bob@example.com"
+TAILREX_FRAME_ORIGINS='chrome-extension://abc'
 INVALID LINE
 `);
     expect(parsed).toEqual({
-      REX_WEB_PORT: "7298",
-      REX_WEB_ALLOWED_LOGINS: "alice@example.com, bob@example.com",
-      REX_WEB_FRAME_ORIGINS: "chrome-extension://abc",
+      TAILREX_PORT: "7298",
+      TAILREX_ALLOWED_LOGINS: "alice@example.com, bob@example.com",
+      TAILREX_FRAME_ORIGINS: "chrome-extension://abc",
     });
 
     const formatted = formatEnvFile(parsed);
     expect(parseEnvFile(formatted)).toEqual(parsed);
-    expect(() => formatEnvFile({ REX_WEB_PORT: "123\n456" })).toThrow();
+    expect(() => formatEnvFile({ TAILREX_PORT: "123\n456" })).toThrow();
   });
 
   test("mergeEnvFile persists 0600 env file, excludes internal vars, and respects process env precedence", () => {
-    const stateDir = join(makeTempDir("rex-web-cfg-"), "state");
+    const stateDir = join(makeTempDir("tailrex-cfg-"), "state");
     mergeEnvFile(stateDir, {
-      REX_WEB_PORT: "7300",
-      REX_WEB_ALLOWED_LOGINS: "alice@example.com",
-      REX_WEB_STATE_DIR: "/ignored",
-      REX_WEB_AUTO_RESTART: "1",
+      TAILREX_PORT: "7300",
+      TAILREX_ALLOWED_LOGINS: "alice@example.com",
+      TAILREX_STATE_DIR: "/ignored",
+      TAILREX_AUTO_RESTART: "1",
       OTHER_VAR: "ignored",
     });
 
     const envPath = envFilePath(stateDir);
     expect(statSync(envPath).mode & 0o777).toBe(0o600);
     expect(readEnvFile(stateDir)).toEqual({
-      REX_WEB_ALLOWED_LOGINS: "alice@example.com",
-      REX_WEB_PORT: "7300",
+      TAILREX_ALLOWED_LOGINS: "alice@example.com",
+      TAILREX_PORT: "7300",
     });
 
     mergeEnvFile(stateDir, {
-      REX_WEB_PORT: "",
-      REX_WEB_PUSH_MAC_IDLE_SECS: "30",
+      TAILREX_PORT: "",
+      TAILREX_PUSH_MAC_IDLE_SECS: "30",
     });
     expect(readEnvFile(stateDir)).toEqual({
-      REX_WEB_ALLOWED_LOGINS: "alice@example.com",
-      REX_WEB_PUSH_MAC_IDLE_SECS: "30",
+      TAILREX_ALLOWED_LOGINS: "alice@example.com",
+      TAILREX_PUSH_MAC_IDLE_SECS: "30",
     });
 
     const targetEnv: Record<string, string | undefined> = {
-      REX_WEB_ALLOWED_LOGINS: "override@example.com",
+      TAILREX_ALLOWED_LOGINS: "override@example.com",
     };
     applyStateEnv(stateDir, targetEnv);
     expect(targetEnv).toEqual({
-      REX_WEB_ALLOWED_LOGINS: "override@example.com",
-      REX_WEB_PUSH_MAC_IDLE_SECS: "30",
+      TAILREX_ALLOWED_LOGINS: "override@example.com",
+      TAILREX_PUSH_MAC_IDLE_SECS: "30",
     });
   });
 });
@@ -188,10 +188,10 @@ describe("server/access createLoginRefresher", () => {
 
 describe("server/upgrade-watch", () => {
   test("fires once when app symlink switches to a new version with server.js", () => {
-    const base = makeTempDir("rex-web-watch-");
+    const base = makeTempDir("tailrex-watch-");
     const v1 = join(base, "Cellar/0.1.0");
     const v2 = join(base, "Cellar/0.1.1");
-    const link = join(base, "opt/rex-web");
+    const link = join(base, "opt/tailrex");
     mkdirSync(v1, { recursive: true });
     mkdirSync(v2, { recursive: true });
     mkdirSync(join(base, "opt"), { recursive: true });
@@ -218,10 +218,10 @@ describe("server/upgrade-watch", () => {
 });
 
 describe("scripts/launchd", () => {
-  test("resolveStableBunPath prefers REX_WEB_BUN_BIN, then brew opt_bin, then PATH", () => {
+  test("resolveStableBunPath prefers TAILREX_BUN_BIN, then brew opt_bin, then PATH", () => {
     expect(
       resolveStableBunPath({
-        env: { REX_WEB_BUN_BIN: "/custom/bun" },
+        env: { TAILREX_BUN_BIN: "/custom/bun" },
         exists: (p) => p === "/custom/bun",
         which: () => "/which/bun",
       }),
@@ -230,7 +230,7 @@ describe("scripts/launchd", () => {
     expect(
       resolveStableBunPath({
         env: {},
-        appDir: "/opt/homebrew/opt/rex-web/libexec",
+        appDir: "/opt/homebrew/opt/tailrex/libexec",
         exists: (p) => p === "/opt/homebrew/opt/bun/bin/bun",
         which: () => "/Users/x/.local/share/mise/installs/bun/latest/bin/bun",
       }),
@@ -239,7 +239,7 @@ describe("scripts/launchd", () => {
     expect(
       resolveStableBunPath({
         env: {},
-        appDir: "/Users/x/.rex-web/app",
+        appDir: "/Users/x/.tailrex/app",
         exists: () => false,
         which: () => "/Users/x/.local/share/mise/installs/bun/latest/bin/bun",
         execPath: "/Users/x/.local/share/mise/installs/bun/1.4.5/bin/bun",
@@ -250,28 +250,28 @@ describe("scripts/launchd", () => {
   test("agentPlist writes auto-restart metadata and parses back env and workDir", () => {
     const plist = agentPlist({
       execPath: "/opt/homebrew/opt/bun/bin/bun",
-      serverEntry: "/opt/homebrew/opt/rex-web/libexec/server.js",
-      appDir: "/opt/homebrew/opt/rex-web/libexec",
-      stateDir: "/Users/tester/.rex-web",
-      env: { REX_WEB_PORT: "7298", REX_WEB_ALLOWED_LOGINS: "a&b@example.com" },
+      serverEntry: "/opt/homebrew/opt/tailrex/libexec/server.js",
+      appDir: "/opt/homebrew/opt/tailrex/libexec",
+      stateDir: "/Users/tester/.tailrex",
+      env: { TAILREX_PORT: "7298", TAILREX_ALLOWED_LOGINS: "a&b@example.com" },
     });
     expect(plist).toContain(
-      "<string>/opt/homebrew/opt/rex-web/libexec/server.js</string>",
+      "<string>/opt/homebrew/opt/tailrex/libexec/server.js</string>",
     );
     expect(plist).toContain(
-      "<key>REX_WEB_AUTO_RESTART</key><string>1</string>",
+      "<key>TAILREX_AUTO_RESTART</key><string>1</string>",
     );
     expect(plist).toContain(
-      "<key>REX_WEB_APP_DIR</key><string>/opt/homebrew/opt/rex-web/libexec</string>",
+      "<key>TAILREX_APP_DIR</key><string>/opt/homebrew/opt/tailrex/libexec</string>",
     );
     expect(plist).toContain("<key>ThrottleInterval</key><integer>5</integer>");
 
-    expect(parsePlistWorkDir(plist)).toBe("/Users/tester/.rex-web");
+    expect(parsePlistWorkDir(plist)).toBe("/Users/tester/.tailrex");
     expect(parsePlistEnv(plist)).toMatchObject({
-      REX_WEB_PORT: "7298",
-      REX_WEB_ALLOWED_LOGINS: "a&b@example.com",
-      REX_WEB_AUTO_RESTART: "1",
-      REX_WEB_STATE_DIR: "/Users/tester/.rex-web",
+      TAILREX_PORT: "7298",
+      TAILREX_ALLOWED_LOGINS: "a&b@example.com",
+      TAILREX_AUTO_RESTART: "1",
+      TAILREX_STATE_DIR: "/Users/tester/.tailrex",
     });
   });
 });
@@ -287,7 +287,7 @@ describe("scripts/build-vt", () => {
   });
 
   test("computeVtHash and isVtUpToDate detect source edits", async () => {
-    const vtDir = makeTempDir("rex-web-vt-");
+    const vtDir = makeTempDir("tailrex-vt-");
     mkdirSync(join(vtDir, "src"), { recursive: true });
     mkdirSync(join(vtDir, "zig-out/bin"), { recursive: true });
     writeFileSync(join(vtDir, "build.zig"), "// build");
@@ -309,10 +309,10 @@ describe("scripts/build-vt", () => {
 
 describe("scripts/cli & scripts/formula", () => {
   test("migrateLegacyState copies keys/subscriptions without overwriting and saves plist env", () => {
-    const base = makeTempDir("rex-web-migrate-");
+    const base = makeTempDir("tailrex-migrate-");
     const legacyRepo = join(base, "repo");
-    const legacyState = join(legacyRepo, ".rex-web");
-    const newState = join(base, "home/.rex-web");
+    const legacyState = join(legacyRepo, ".tailrex");
+    const newState = join(base, "home/.tailrex");
     mkdirSync(legacyState, { recursive: true });
     mkdirSync(newState, { recursive: true });
 
@@ -332,15 +332,15 @@ describe("scripts/cli & scripts/formula", () => {
     const plistXml = agentPlist({
       workDir: legacyRepo,
       env: {
-        REX_WEB_PORT: "7400",
-        REX_WEB_FRAME_ORIGINS: "https://ext.example",
+        TAILREX_PORT: "7400",
+        TAILREX_FRAME_ORIGINS: "https://ext.example",
       },
     });
 
     const res = migrateLegacyState({
       stateDir: newState,
       existingPlistXml: plistXml,
-      currentEnv: { REX_WEB_PORT: "7500" },
+      currentEnv: { TAILREX_PORT: "7500" },
     });
 
     expect(res.copiedFiles).toEqual(["push-subscriptions.json"]);
@@ -354,43 +354,43 @@ describe("scripts/cli & scripts/formula", () => {
       statSync(join(newState, "push-subscriptions.json")).mode & 0o777,
     ).toBe(0o600);
     expect(readEnvFile(newState)).toEqual({
-      REX_WEB_FRAME_ORIGINS: "https://ext.example",
-      REX_WEB_PORT: "7500",
+      TAILREX_FRAME_ORIGINS: "https://ext.example",
+      TAILREX_PORT: "7500",
     });
   });
 
   test("detectInstallMode distinguishes homebrew cellar/opt from source installs", () => {
-    expect(detectInstallMode("/opt/homebrew/opt/rex-web/libexec")).toBe(
+    expect(detectInstallMode("/opt/homebrew/opt/tailrex/libexec")).toBe(
       "homebrew",
     );
-    expect(detectInstallMode("/usr/local/Cellar/rex-web/0.1.0/libexec")).toBe(
+    expect(detectInstallMode("/usr/local/Cellar/tailrex/0.1.0/libexec")).toBe(
       "homebrew",
     );
-    expect(detectInstallMode("/Users/tester/.rex-web/app")).toBe("source");
+    expect(detectInstallMode("/Users/tester/.tailrex/app")).toBe("source");
   });
 
   test("renderFormula outputs a valid Homebrew formula with wrapper and test", () => {
     const rb = renderFormula({
       version: "0.2.0",
-      url: "https://github.com/akameco/rex-web/releases/download/v0.2.0/rex-web-v0.2.0.tar.gz",
+      url: "https://github.com/akameco/tailrex/releases/download/v0.2.0/tailrex-v0.2.0.tar.gz",
       sha256: "deadbeef",
     });
-    expect(rb).toContain("class RexWeb < Formula");
+    expect(rb).toContain("class Tailrex < Formula");
     expect(rb).toContain('depends_on "bun"');
-    expect(rb).toContain('export REX_WEB_INSTALL_DIR="#{opt_libexec}"');
+    expect(rb).toContain('export TAILREX_INSTALL_DIR="#{opt_libexec}"');
     expect(rb).toContain(
-      'export REX_WEB_BUN_BIN="#{Formula["bun"].opt_bin}/bun"',
+      'export TAILREX_BUN_BIN="#{Formula["bun"].opt_bin}/bun"',
     );
     expect(rb).toContain(
-      'assert_match version.to_s, shell_output("#{bin}/rex-web --version")',
+      'assert_match version.to_s, shell_output("#{bin}/tailrex --version")',
     );
 
     const localRb = renderFormula({
       version: "0.2.0",
-      url: "file:///tmp/rex-web-v0.2.0.tar.gz",
+      url: "file:///tmp/tailrex-v0.2.0.tar.gz",
       sha256: "deadbeef",
     });
-    expect(localRb).toContain('url "file:///tmp/rex-web-v0.2.0.tar.gz"');
+    expect(localRb).toContain('url "file:///tmp/tailrex-v0.2.0.tar.gz"');
   });
 });
 
@@ -399,7 +399,7 @@ describe("scripts/release", () => {
     expect(parseReleaseArgs([])).toEqual({
       version: undefined,
       outDir: undefined,
-      repoSlug: "akameco/rex-web",
+      repoSlug: "akameco/tailrex",
       tapRepo: "akameco/homebrew-tap",
       localFormula: false,
       publish: false,
@@ -422,14 +422,14 @@ describe("scripts/release", () => {
         "--out",
         "dist-rel",
         "--repo",
-        "me/rex-web",
+        "me/tailrex",
         "--tap",
         "me/homebrew-tap",
       ]),
     ).toEqual({
       version: "1.2.3",
       outDir: "dist-rel",
-      repoSlug: "me/rex-web",
+      repoSlug: "me/tailrex",
       tapRepo: "me/homebrew-tap",
       localFormula: true,
       publish: true,
@@ -444,10 +444,10 @@ describe("scripts/release", () => {
     const withTap = planPublishSteps({
       tag: "v0.1.0",
       version: "0.1.0",
-      tarballPath: "/tmp/rex-web-v0.1.0.tar.gz",
+      tarballPath: "/tmp/tailrex-v0.1.0.tar.gz",
       checksumsPath: "/tmp/SHA256SUMS.txt",
-      formulaPath: "/tmp/rex-web.rb",
-      repoSlug: "akameco/rex-web",
+      formulaPath: "/tmp/tailrex.rb",
+      repoSlug: "akameco/tailrex",
       tapRepo: "akameco/homebrew-tap",
       skipTap: false,
     });
@@ -458,16 +458,16 @@ describe("scripts/release", () => {
       "tap-clone",
       "tap-push",
     ]);
-    expect(withTap[2]!.cmd).toContain("akameco/rex-web");
+    expect(withTap[2]!.cmd).toContain("akameco/tailrex");
     expect(withTap[3]!.cmd).toContain("akameco/homebrew-tap");
 
     const withoutTap = planPublishSteps({
       tag: "v0.1.0",
       version: "0.1.0",
-      tarballPath: "/tmp/rex-web-v0.1.0.tar.gz",
+      tarballPath: "/tmp/tailrex-v0.1.0.tar.gz",
       checksumsPath: "/tmp/SHA256SUMS.txt",
-      formulaPath: "/tmp/rex-web.rb",
-      repoSlug: "akameco/rex-web",
+      formulaPath: "/tmp/tailrex.rb",
+      repoSlug: "akameco/tailrex",
       tapRepo: "akameco/homebrew-tap",
       skipTap: true,
     });
@@ -479,11 +479,11 @@ describe("scripts/release", () => {
   });
 
   test("writeTarGz packages nested files into a standard gzip tarball via Bun.Archive", async () => {
-    const stageDir = makeTempDir("rex-web-stage-");
+    const stageDir = makeTempDir("tailrex-stage-");
     mkdirSync(join(stageDir, "dist", "fonts"), { recursive: true });
     writeFileSync(join(stageDir, "server.js"), "console.log('ok');\n");
     writeFileSync(join(stageDir, "dist", "fonts", "font.woff2"), "wOF2");
-    const tarball = join(makeTempDir("rex-web-tar-"), "bundle.tar.gz");
+    const tarball = join(makeTempDir("tailrex-tar-"), "bundle.tar.gz");
 
     await writeTarGz(stageDir, tarball);
 

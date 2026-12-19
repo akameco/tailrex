@@ -11,7 +11,7 @@ import {
 
 export const DEFAULT_PREVIEW_PORT = 7299;
 export const DEFAULT_PREVIEW_HTTPS_PORT = 7444;
-export const PREVIEW_ENTER_PATH = "/__rex-web-preview/enter";
+export const PREVIEW_ENTER_PATH = "/__tailrex-preview/enter";
 
 export type PreviewTarget = {
   port: number;
@@ -328,8 +328,8 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
           return htmlPage(
             404,
             "Rex Preview",
-            "プレビューするポートが選択されていません。rex-web からポートを選んでください。",
-            "No preview port is selected. Choose a port from rex-web.",
+            "プレビューするポートが選択されていません。tailrex からポートを選んでください。",
+            "No preview port is selected. Choose a port from tailrex.",
           );
         }
         const headers = new Headers({
@@ -349,8 +349,8 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
         return htmlPage(
           404,
           "Rex Preview",
-          "プレビューするポートが選択されていません。rex-web からポートを選んでください。",
-          "No preview port is selected. Choose a port from rex-web.",
+          "プレビューするポートが選択されていません。tailrex からポートを選んでください。",
+          "No preview port is selected. Choose a port from tailrex.",
         );
       }
 
@@ -359,8 +359,8 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
         return htmlPage(
           502,
           `Rex Preview (:${current.port})`,
-          `ポート :${current.port} の開発サーバーは停止しました。rex-web に戻って再選択してください。`,
-          `The server on port :${current.port} is no longer listening. Return to rex-web to pick another port.`,
+          `ポート :${current.port} の開発サーバーは停止しました。tailrex に戻って再選択してください。`,
+          `The server on port :${current.port} is no longer listening. Return to tailrex to pick another port.`,
         );
       }
 

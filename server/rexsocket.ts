@@ -9,7 +9,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 export function rexSocketPath(): string {
-  const configured = process.env.REX_WEB_SOCKET ?? process.env.REX_SERVER;
+  const configured = process.env.TAILREX_SOCKET ?? process.env.REX_SERVER;
   if (configured?.startsWith("unix://"))
     return decodeURIComponent(new URL(configured).pathname);
   if (configured?.startsWith("/")) return configured;

@@ -17,7 +17,7 @@ const sock = rexSocketPath();
 const wasmPath = join(import.meta.dir, "../vt/zig-out/bin/rexvt.wasm");
 const enabled = existsSync(sock) && existsSync(wasmPath);
 const sockLinkDir = enabled
-  ? mkdtempSync(join(tmpdir(), "rex-web-stream-sock-"))
+  ? mkdtempSync(join(tmpdir(), "tailrex-stream-sock-"))
   : "";
 const url = enabled ? rexSocketUrl(sock, sockLinkDir) : (p: string) => p;
 
@@ -48,13 +48,13 @@ async function rexScreenText(): Promise<string> {
 beforeAll(async () => {
   if (!enabled) return;
   rex = new RexControl(url("/api/control"), {
-    name: "rex-web-test",
+    name: "tailrex-test",
     version: "0",
     platform: "other",
   });
   await rex.connect();
   const created = await rex.call<SessionCreated>("session.create", {
-    label: "rex-web-test",
+    label: "tailrex-test",
     initial_windows: [
       {
         window_label: "t",

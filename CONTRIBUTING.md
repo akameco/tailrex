@@ -13,15 +13,15 @@ bun run fmt          # format with bun fmt's defaults
 bun run check        # typecheck + lint + format check + unit/integration tests
 ```
 
-To install your local checkout into `~/.rex-web/app/` and register the LaunchAgent (independent of where the repo is cloned; the clone can be moved or deleted afterwards):
+To install your local checkout into `~/.tailrex/app/` and register the LaunchAgent (independent of where the repo is cloned; the clone can be moved or deleted afterwards):
 
 ```sh
-bun run setup        # builds wasm if vt/ changed, installs to ~/.rex-web/app/ & ~/.rex-web/bin/rex-web
+bun run setup        # builds wasm if vt/ changed, installs to ~/.tailrex/app/ & ~/.tailrex/bin/tailrex
 bun run doctor       # inspect Rex, installed bundle, LaunchAgent, server, and Tailscale
-bun run uninstall    # stop LaunchAgent, turn off tailscale serve, remove ~/.rex-web/app/
+bun run uninstall    # stop LaunchAgent, turn off tailscale serve, remove ~/.tailrex/app/
 ```
 
-Note: while developing locally, `bun run setup` updates the background LaunchAgent server in `~/.rex-web/app/`. For quick foreground iteration, use `bun run dev` (or `bun run start`) with a custom `REX_WEB_PORT` so it does not collide with the LaunchAgent.
+Note: while developing locally, `bun run setup` updates the background LaunchAgent server in `~/.tailrex/app/`. For quick foreground iteration, use `bun run dev` (or `bun run start`) with a custom `TAILREX_PORT` so it does not collide with the LaunchAgent.
 
 ## Source map
 
@@ -33,17 +33,17 @@ Note: while developing locally, `bun run setup` updates the background LaunchAge
 | `web/src/renderer.ts`      | Canvas renderer                                                                      |
 | `web/src/main.ts`          | The app                                                                              |
 | `server/server.ts`         | Relay, auth, static files, upgrade watch                                             |
-| `server/config.ts`         | `~/.rex-web/env` persistence and state dir resolution                                |
+| `server/config.ts`         | `~/.tailrex/env` persistence and state dir resolution                                |
 | `server/notify.ts`         | Watches for waiting panes, sends Web Push, takes answers                             |
 | `server/notify-content.ts` | Formats notification titles, bodies, and terminal output snippets                    |
-| `scripts/cli.ts`           | `rex-web` CLI (`setup`, `update`, `doctor`, `restart`, `logs`, `uninstall`)          |
+| `scripts/cli.ts`           | `tailrex` CLI (`setup`, `update`, `doctor`, `restart`, `logs`, `uninstall`)          |
 | `scripts/setup.ts`         | Source-checkout setup wrapper (`bun run setup`)                                      |
 
 Rex documents its API at `/llms.txt` on its socket: `curl --unix-socket ~/Library/Application\ Support/rex/server.sock http://localhost/llms.txt`.
 
 ## Releasing
 
-Build the release tarball (`release/rex-web-v<version>.tar.gz`), `SHA256SUMS.txt`, and `release/rex-web.rb` locally with:
+Build the release tarball (`release/tailrex-v<version>.tar.gz`), `SHA256SUMS.txt`, and `release/tailrex.rb` locally with:
 
 ```sh
 bun run build:release -- --version 0.1.0
@@ -53,11 +53,11 @@ To test the Formula locally against a `file://` archive before publishing:
 
 ```sh
 bun run build:release -- --version 0.1.0 --local-formula
-brew install --build-from-source ./release/rex-web-local.rb
-brew test rex-web
+brew install --build-from-source ./release/tailrex-local.rb
+brew test tailrex
 ```
 
-To publish a release directly from your Mac (runs `bun run check`, builds the tarball, pushes the git tag, creates/updates the GitHub Release via `gh`, and updates `Formula/rex-web.rb` in `akameco/homebrew-tap`):
+To publish a release directly from your Mac (runs `bun run check`, builds the tarball, pushes the git tag, creates/updates the GitHub Release via `gh`, and updates `Formula/tailrex.rb` in `akameco/homebrew-tap`):
 
 ```sh
 bun run release:publish -- --version 0.1.0 --dry-run

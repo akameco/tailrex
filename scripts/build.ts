@@ -320,7 +320,7 @@ export async function buildWeb(
   await rm(dist, { recursive: true, force: true });
   await mkdir(dist, { recursive: true });
 
-  const iconWorkDir = await mkdtemp(join(tmpdir(), "rex-web-icon-"));
+  const iconWorkDir = await mkdtemp(join(tmpdir(), "tailrex-icon-"));
   try {
     await Promise.all([
       bundle(root, dist, "web/src/main.ts", "app.js", sourcemap),

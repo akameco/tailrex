@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { resolveStateDir } from "../server/config";
 import { decodeXmlEntities } from "../server/fs-utils";
 
-export const LAUNCHD_LABEL = "dev.rex-web.server";
+export const LAUNCHD_LABEL = "dev.tailrex.server";
 const USAGE = "usage: bun scripts/launchd.ts install|uninstall|restart";
 const OWNER_ONLY_DIR = 0o700;
 const OWNER_READ_WRITE = 0o600;
@@ -46,10 +46,10 @@ export function plistPath(
   } = {},
 ): string {
   const env = options.env ?? process.env;
-  const configured = env.REX_WEB_LAUNCHD_PLIST?.trim();
+  const configured = env.TAILREX_LAUNCHD_PLIST?.trim();
   if (configured) return configured;
   const label =
-    options.label ?? (env.REX_WEB_LAUNCHD_LABEL?.trim() || LAUNCHD_LABEL);
+    options.label ?? (env.TAILREX_LAUNCHD_LABEL?.trim() || LAUNCHD_LABEL);
   const home = options.home ?? homedir();
   return join(home, "Library/LaunchAgents", `${label}.plist`);
 }
@@ -59,7 +59,7 @@ function serviceTarget(
 ) {
   const env = options.env ?? process.env;
   const label =
-    options.label ?? (env.REX_WEB_LAUNCHD_LABEL?.trim() || LAUNCHD_LABEL);
+    options.label ?? (env.TAILREX_LAUNCHD_LABEL?.trim() || LAUNCHD_LABEL);
   const domain = `gui/${process.getuid?.() ?? 0}`;
   return { label, domain, service: `${domain}/${label}` };
 }
@@ -119,7 +119,7 @@ export function resolveStableBunPath(
   const exists = options.exists ?? existsSync;
   const which = options.which ?? ((cmd: string) => Bun.which(cmd));
 
-  const configured = env.REX_WEB_BUN_BIN?.trim();
+  const configured = env.TAILREX_BUN_BIN?.trim();
   if (configured && exists(configured)) return configured;
 
   const prefix = brewPrefixOf(options.appDir);
@@ -150,12 +150,12 @@ export function agentEnv(
   env: Record<string, string | undefined> = process.env,
   pathValue = defaultSearchPathDirs().join(":"),
 ): string {
-  const rexWebEntries = Object.entries(env).filter(
-    ([name, value]) => name.startsWith("REX_WEB_") && value !== undefined,
+  const tailrexEntries = Object.entries(env).filter(
+    ([name, value]) => name.startsWith("TAILREX_") && value !== undefined,
   );
   return Object.entries({
     PATH: pathValue,
-    ...Object.fromEntries(rexWebEntries),
+    ...Object.fromEntries(tailrexEntries),
   })
     .map(
       ([name, value]) =>
@@ -168,7 +168,7 @@ export function agentPlist(options: LaunchdOptions = {}): string {
   const env = options.env ?? process.env;
   const home = options.home ?? homedir();
   const label =
-    options.label ?? (env.REX_WEB_LAUNCHD_LABEL?.trim() || LAUNCHD_LABEL);
+    options.label ?? (env.TAILREX_LAUNCHD_LABEL?.trim() || LAUNCHD_LABEL);
   const execPath =
     options.execPath ?? resolveStableBunPath({ env, appDir: options.appDir });
   const stateDir =
@@ -184,10 +184,10 @@ export function agentPlist(options: LaunchdOptions = {}): string {
     options.throttleInterval ?? DEFAULT_THROTTLE_INTERVAL;
 
   const extraEnv: Record<string, string | undefined> = { ...env };
-  if (options.stateDir) extraEnv.REX_WEB_STATE_DIR = options.stateDir;
+  if (options.stateDir) extraEnv.TAILREX_STATE_DIR = options.stateDir;
   if (options.appDir) {
-    extraEnv.REX_WEB_APP_DIR = options.appDir;
-    extraEnv.REX_WEB_AUTO_RESTART = "1";
+    extraEnv.TAILREX_APP_DIR = options.appDir;
+    extraEnv.TAILREX_AUTO_RESTART = "1";
   }
 
   return `<?xml version="1.0" encoding="UTF-8"?>

@@ -1,6 +1,6 @@
 {
-  "name": "Rex",
-  "short_name": "Rex",
+  "name": "Tailrex",
+  "short_name": "Tailrex",
   "description": "Rex terminal sessions on your phone",
   "start_url": "./",
   "scope": "./",

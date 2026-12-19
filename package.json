@@ -1,5 +1,5 @@
 {
-  "name": "rex-web",
+  "name": "tailrex",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -34,6 +34,6 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/akameco/rex-web.git"
+    "url": "git+https://github.com/akameco/tailrex.git"
   }
 }

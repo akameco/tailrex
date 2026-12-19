@@ -2,7 +2,7 @@
   <img src="web/icon.svg" width="112" height="112" alt="">
 </p>
 
-<h1 align="center">rex-web</h1>
+<h1 align="center">tailrex</h1>
 
 <p align="center">
   Mac で動いている <a href="https://superlogical.com">Rex</a> のセッションを、Android のスマホから使えるようにする Web アプリです。
@@ -31,31 +31,31 @@ Rex の公式なアプリではありません。画面の言語はブラウザ�
 あとは Claude Code や Codex、Antigravity などのエージェントに、次の文を貼ってください。
 
 ```
-https://github.com/akameco/rex-web をこの Mac にセットアップして
+https://github.com/akameco/tailrex をこの Mac にセットアップして
 ```
 
 エージェントは次の手順を進めます。
 
 ```sh
-brew install akameco/tap/rex-web
-rex-web setup
+brew install akameco/tap/tailrex
+tailrex setup
 ```
 
-`rex-web setup` は LaunchAgent でサーバーを常駐させ、`tailscale serve` で tailnet に公開して URL を表示します。ビルド済みのパッケージを Homebrew から入れるため、数秒で終わります。
+`tailrex setup` は LaunchAgent でサーバーを常駐させ、`tailscale serve` で tailnet に公開して URL を表示します。ビルド済みのパッケージを Homebrew から入れるため、数秒で終わります。
 
 最後に表示される URL をスマホの Chrome で開き、メニューの「ホーム画面に追加」を選んでください。ここはスマホでの操作なので、エージェントではなく自分で行います。
 
 ### 更新と管理
 
 ```sh
-brew upgrade rex-web   # または rex-web update
-rex-web doctor         # 状態を確認
-rex-web restart        # サーバーを再起動
-rex-web logs -f        # ログを見る
-rex-web uninstall      # 常駐と公開を止める（~/.rex-web/ の設定・鍵は残ります）
+brew upgrade tailrex   # または tailrex update
+tailrex doctor         # 状態を確認
+tailrex restart        # サーバーを再起動
+tailrex logs -f        # ログを見る
+tailrex uninstall      # 常駐と公開を止める（~/.tailrex/ の設定・鍵は残ります）
 ```
 
-`brew upgrade rex-web`（や Homebrew の自動更新）で新しい版が入ると、常駐しているサーバーが 1 分以内に自動で切り替わります。すぐに反映したいときは `rex-web restart` を実行してください。
+`brew upgrade tailrex`（や Homebrew の自動更新）で新しい版が入ると、常駐しているサーバーが 1 分以内に自動で切り替わります。すぐに反映したいときは `tailrex restart` を実行してください。
 
 ## 機能
 
@@ -76,51 +76,51 @@ rex-web uninstall      # 常駐と公開を止める（~/.rex-web/ の設定・�
 スマホ（PWA / ブラウザ）
    │  https://<mac>.<tailnet>.ts.net:7443     tailscale serve（tailnet の中だけ、TLS）
    ▼
-rex-web server（127.0.0.1:7298、bun）
+tailrex server（127.0.0.1:7298、bun）
    ├─ アプリ（dist/）
    ├─ /api/control, /api/data  →  Rex の Unix ソケットへ WebSocket を中継
    ├─ /api/push/*               →  入力待ちの Web Push
    ├─ /api/preview/select       →  開発サーバープレビューの接続先選択
-   └─ /api/upload               →  /tmp/rex-web
+   └─ /api/upload               →  /tmp/tailrex
 
    │  https://<mac>.<tailnet>.ts.net:7444     tailscale serve（別 Origin、TLS）
    ▼
-rex-web preview proxy（127.0.0.1:7299、bun） →  Rex が検知した開発サーバー
+tailrex preview proxy（127.0.0.1:7299、bun） →  Rex が検知した開発サーバー
 ```
 
 ブラウザは各ペインを Rex の Ghostty スナップショットから復元し、そのあとに届くバイト列を libghostty-vt に渡して canvas に描いています。
 
 ## セキュリティ
 
-rex-web を開ける人は Mac のシェルを使えてしまうので、既定では接続できる相手を絞っています。
+tailrex を開ける人は Mac のシェルを使えてしまうので、既定では接続できる相手を絞っています。
 
 - サーバーは `127.0.0.1` だけで待ち受けます。`tailscale serve` で tailnet の中から HTTPS で届くようにしているだけで、インターネットには公開しません。`tailscale funnel` は使わないでください
-- Tailscale 経由の接続は、許可した `Tailscale-User-Login` のものだけを受け付けます。既定では Mac と同じ Tailscale ユーザーだけです。`REX_WEB_ALLOWED_LOGINS` にカンマ区切りで書くと変えられます
+- Tailscale 経由の接続は、許可した `Tailscale-User-Login` のものだけを受け付けます。既定では Mac と同じ Tailscale ユーザーだけです。`TAILREX_ALLOWED_LOGINS` にカンマ区切りで書くと変えられます
 - WebSocket と状態を変えるリクエストは、アプリ自身の Origin から来たものだけを受け付けます。ほかのサイトからターミナルを操作することはできません
-- 静的ファイルには Content-Security-Policy や `X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`、`frame-ancestors 'self'` を付けています。iframe に埋め込めるのは `REX_WEB_FRAME_ORIGINS` に書いた Origin だけで、それらは今のペインに入力もできます。自分で作った拡張など、信頼できるものだけを書いてください
+- 静的ファイルには Content-Security-Policy や `X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`、`frame-ancestors 'self'` を付けています。iframe に埋め込めるのは `TAILREX_FRAME_ORIGINS` に書いた Origin だけで、それらは今のペインに入力もできます。自分で作った拡張など、信頼できるものだけを書いてください
 - 通知から返す答えには使い捨てのトークンを使います。トークンは 30 分で切れ、確認の内容が変わっていた場合は送りません
-- 通知の本文はスマホの鍵で暗号化されるので、プッシュサービスからは読めません。VAPID の鍵と購読情報は `~/.rex-web/` にパーミッション `0600` で保存します。`REX_WEB_VAPID_PUBLIC_KEY` と `REX_WEB_VAPID_PRIVATE_KEY` を設定すればそちらを使います
+- 通知の本文はスマホの鍵で暗号化されるので、プッシュサービスからは読めません。VAPID の鍵と購読情報は `~/.tailrex/` にパーミッション `0600` で保存します。`TAILREX_VAPID_PUBLIC_KEY` と `TAILREX_VAPID_PRIVATE_KEY` を設定すればそちらを使います
 
 ## 設定
 
-`REX_WEB_*` の環境変数を付けて `rex-web setup` を実行すると `~/.rex-web/env`（パーミッション `0600`）に保存され、更新や再起動をしても引き継がれます。直接 `~/.rex-web/env` を編集したあとは `rex-web restart` で反映されます。
+`TAILREX_*` の環境変数を付けて `tailrex setup` を実行すると `~/.tailrex/env`（パーミッション `0600`）に保存され、更新や再起動をしても引き継がれます。直接 `~/.tailrex/env` を編集したあとは `tailrex restart` で反映されます。
 
 | 環境変数                     | 既定値                    | 説明                                                                                                                                               |
 | ---------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `REX_WEB_PORT`               | `7298`                    | ローカルで待ち受けるポート                                                                                                                         |
-| `REX_WEB_HTTPS_PORT`         | `7443`                    | `tailscale serve` で使うポート（setup だけが使います）                                                                                             |
-| `REX_WEB_PREVIEW_PORT`       | `7299`                    | 開発サーバープレビュープロキシのローカル待ち受けポート                                                                                             |
-| `REX_WEB_PREVIEW_HTTPS_PORT` | `7444`                    | 開発サーバープレビュー用の `tailscale serve` HTTPS ポート                                                                                          |
-| `REX_WEB_ALLOWED_LOGINS`     | Mac の Tailscale ログイン | 接続を許可するログイン                                                                                                                             |
-| `REX_WEB_PUSH_MAC_IDLE_SECS` | `60`                      | Mac がこの秒数以内に使われていたら通知しません                                                                                                     |
-| `REX_WEB_UPLOAD_DIR`         | `/tmp/rex-web`            | 送ったファイルの保存先                                                                                                                             |
-| `REX_WEB_UPLOAD_MAX_MB`      | `100`                     | 送れるファイルの大きさの上限                                                                                                                       |
-| `REX_WEB_FRAME_ORIGINS`      | なし                      | iframe に埋め込んで `postMessage` で文字やファイルを送ってよい Origin（カンマ区切り）。サイドパネルの拡張なら `chrome-extension://<ID>` を書きます |
+| `TAILREX_PORT`               | `7298`                    | ローカルで待ち受けるポート                                                                                                                         |
+| `TAILREX_HTTPS_PORT`         | `7443`                    | `tailscale serve` で使うポート（setup だけが使います）                                                                                             |
+| `TAILREX_PREVIEW_PORT`       | `7299`                    | 開発サーバープレビュープロキシのローカル待ち受けポート                                                                                             |
+| `TAILREX_PREVIEW_HTTPS_PORT` | `7444`                    | 開発サーバープレビュー用の `tailscale serve` HTTPS ポート                                                                                          |
+| `TAILREX_ALLOWED_LOGINS`     | Mac の Tailscale ログイン | 接続を許可するログイン                                                                                                                             |
+| `TAILREX_PUSH_MAC_IDLE_SECS` | `60`                      | Mac がこの秒数以内に使われていたら通知しません                                                                                                     |
+| `TAILREX_UPLOAD_DIR`         | `/tmp/tailrex`            | 送ったファイルの保存先                                                                                                                             |
+| `TAILREX_UPLOAD_MAX_MB`      | `100`                     | 送れるファイルの大きさの上限                                                                                                                       |
+| `TAILREX_FRAME_ORIGINS`      | なし                      | iframe に埋め込んで `postMessage` で文字やファイルを送ってよい Origin（カンマ区切り）。サイドパネルの拡張なら `chrome-extension://<ID>` を書きます |
 
 ## 注意
 
 - 設定の「選んだタブを Mac でも表示する」がオンのときは、スマホでタブやペインを選ぶと Mac の Rex でもそのタブに切り替わります
-- Ghostty のスナップショットの形式は、まだバージョン間の互換性が保証されていません。Rex を更新して表示が崩れたら、`vt/build.zig.zon` の ghostty を Rex と同じ版に上げた新バージョンの rex-web に更新してください
+- Ghostty のスナップショットの形式は、まだバージョン間の互換性が保証されていません。Rex を更新して表示が崩れたら、`vt/build.zig.zon` の ghostty を Rex と同じ版に上げた新バージョンの tailrex に更新してください
 
 ## 開発
 
@@ -128,7 +128,7 @@ rex-web を開ける人は Mac のシェルを使えてしまうので、既定�
 
 ## クレジット
 
-ターミナルのエミュレーションには [Ghostty](https://github.com/ghostty-org/ghostty) の libghostty-vt（MIT）を使っています。詳しくは [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) を見てください。Rex は Superlogical の製品で、このプロジェクトは Superlogical とは関係ありません。
+ターミナルのエミュレーションには [Ghostty](https://github.com/ghostty-org/ghostty) の libghostty-vt（MIT）を使っています。詳しくは [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) を見てください。Rex は Superlogical の製品で、Tailscale は Tailscale Inc. の商標です。このプロジェクトはどちらの会社とも関係ありません。
 
 ## ライセンス
 

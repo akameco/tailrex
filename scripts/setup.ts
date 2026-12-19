@@ -39,11 +39,11 @@ function ensureDeps(): void {
 function writeCliWrapper(targetAppDir: string): string {
   const binDir = join(stateDir, "bin");
   mkdirSync(binDir, { recursive: true, mode: 0o700 });
-  const wrapperPath = join(binDir, "rex-web");
+  const wrapperPath = join(binDir, "tailrex");
   const bunPath = resolveStableBunPath({ appDir: targetAppDir });
   const content = `#!/bin/sh
-export REX_WEB_INSTALL_DIR="${targetAppDir}"
-export REX_WEB_BUN_BIN="${bunPath}"
+export TAILREX_INSTALL_DIR="${targetAppDir}"
+export TAILREX_BUN_BIN="${bunPath}"
 exec "${bunPath}" "${join(targetAppDir, "cli.js")}" "$@"
 `;
   writeFileSync(wrapperPath, content, { mode: 0o755 });
@@ -53,7 +53,7 @@ exec "${bunPath}" "${join(targetAppDir, "cli.js")}" "$@"
 
 if (command === "setup") {
   if (process.platform !== "darwin") {
-    console.error("rex-web runs next to Rex on macOS.");
+    console.error("tailrex runs next to Rex on macOS.");
     process.exit(1);
   }
   const vtStatus = await buildVtIfNeeded(join(root, "vt"));
@@ -73,7 +73,7 @@ if (command === "setup") {
   );
   console.log(`✓ installed CLI wrapper at ${wrapper}`);
 
-  await runCli(["setup", "--legacy-dir", join(root, ".rex-web"), ...restArgs], {
+  await runCli(["setup", "--legacy-dir", join(root, ".tailrex"), ...restArgs], {
     appDir,
     stateDir,
   });

@@ -4,10 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 // Tests that create Rex sessions must not reach the user's Rex: its tabs show up on their clients,
-// and the installed rex-web server pushes notifications for them to their phone.
-const dir = mkdtempSync(join(tmpdir(), "rex-web-test-rex-"));
+// and the installed tailrex server pushes notifications for them to their phone.
+const dir = mkdtempSync(join(tmpdir(), "tailrex-test-rex-"));
 const socketPath = join(dir, "rex.sock");
-process.env.REX_WEB_SOCKET = socketPath;
+process.env.TAILREX_SOCKET = socketPath;
 
 const rexBin = Bun.which("rex");
 const server = rexBin

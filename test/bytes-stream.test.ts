@@ -181,7 +181,7 @@ describe("downloadBytes (unit)", () => {
 const sock = rexSocketPath();
 const enabled = existsSync(sock);
 const tempDir = enabled
-  ? mkdtempSync(join(tmpdir(), "rex-web-bytes-test-"))
+  ? mkdtempSync(join(tmpdir(), "tailrex-bytes-test-"))
   : "";
 const url = enabled ? rexSocketUrl(sock, tempDir) : (p: string) => p;
 
@@ -192,13 +192,13 @@ let blockId = "";
 beforeAll(async () => {
   if (!enabled) return;
   rex = new RexControl(url("/api/control"), {
-    name: "rex-web-test",
+    name: "tailrex-test",
     version: "0",
     platform: "other",
   });
   await rex.connect();
   const created = await rex.call<SessionCreated>("session.create", {
-    label: "rex-web-bytes-test",
+    label: "tailrex-bytes-test",
     initial_windows: [
       {
         window_label: "t",
