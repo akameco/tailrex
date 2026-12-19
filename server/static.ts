@@ -14,7 +14,13 @@ const CONTENT_TYPES = new Map([
   [".txt", "text/plain; charset=utf-8"],
 ]);
 
+const COMPRESSIBLE_EXTENSIONS = new Set([".html", ".js", ".css", ".wasm", ".json", ".webmanifest", ".svg", ".txt"]);
+const MIN_COMPRESS_BYTES = 512;
+const MAX_COMPRESSED_CACHE_ENTRIES = 64;
 const REVALIDATE_EVERY_TIME = { "cache-control": "no-cache" };
+const IMMUTABLE_FONT_CACHE = { "cache-control": "public, max-age=31536000, immutable" };
+
+type Encoding = "zstd" | "gzip";
 
 export function securityHeaders(frameOrigins: readonly string[] = []): Record<string, string> {
   const csp = [
@@ -59,34 +65,104 @@ export function servedPath(urlPath: string): string | null {
   return withIndex.startsWith("/") && !withIndex.includes("..") ? withIndex : null;
 }
 
-const matchesIfNoneMatch = (header: string | null, etag: string) =>
-  header !== null &&
-  header
+const stripWeak = (tag: string) => (tag.startsWith("W/") ? tag.slice(2) : tag);
+
+const matchesIfNoneMatch = (header: string | null, etag: string) => {
+  if (header === null) return false;
+  const normalized = stripWeak(etag);
+  return header
     .split(",")
     .map((part) => part.trim())
-    .some((candidate) => candidate === "*" || candidate === etag);
+    .some((candidate) => candidate === "*" || stripWeak(candidate) === normalized);
+};
+
+function preferredEncoding(header: string | null): Encoding | null {
+  if (!header) return null;
+  let acceptsZstd = false;
+  let acceptsGzip = false;
+  for (const rawPart of header.split(",")) {
+    const [rawName, ...params] = rawPart.trim().split(";");
+    const name = rawName?.trim().toLowerCase();
+    if (name !== "zstd" && name !== "gzip") continue;
+    const qParam = params.find((p) => p.trim().toLowerCase().startsWith("q="));
+    if (qParam) {
+      const q = Number(qParam.split("=")[1]);
+      if (Number.isFinite(q) && q === 0) continue;
+    }
+    if (name === "zstd") acceptsZstd = true;
+    else acceptsGzip = true;
+  }
+  if (acceptsZstd) return "zstd";
+  if (acceptsGzip) return "gzip";
+  return null;
+}
+
+function cacheControlFor(path: string, extension: string) {
+  return extension === ".woff2" && path.startsWith("/fonts/") ? IMMUTABLE_FONT_CACHE : REVALIDATE_EVERY_TIME;
+}
 
 export const serveDirectory = (dir: string, frameOrigins: readonly string[] = []) => {
   const rootDir = resolve(dir);
   const baseSecurityHeaders = securityHeaders(frameOrigins);
+  const compressedCache = new Map<string, Uint8Array<ArrayBuffer>>();
+
+  const getCompressed = async (filePath: string, file: ReturnType<typeof Bun.file>, size: number, mtimeMs: number, encoding: Encoding) => {
+    const key = `${filePath}|${size}|${mtimeMs}|${encoding}`;
+    const hit = compressedCache.get(key);
+    if (hit) return hit;
+    const raw = await file.bytes();
+    const compressed = encoding === "zstd" ? Bun.zstdCompressSync(raw) : Bun.gzipSync(raw);
+    const out = compressed.byteLength < raw.byteLength ? new Uint8Array(compressed) : new Uint8Array(0);
+    if (compressedCache.size >= MAX_COMPRESSED_CACHE_ENTRIES) {
+      const oldest = compressedCache.keys().next().value;
+      if (oldest !== undefined) compressedCache.delete(oldest);
+    }
+    compressedCache.set(key, out);
+    return out;
+  };
+
   return async (req: Request) => {
     if (req.method !== "GET" && req.method !== "HEAD") return methodNotAllowed(["GET", "HEAD"]);
     const path = servedPath(new URL(req.url).pathname);
     if (path === null) return notFound();
     const filePath = resolve(rootDir, `.${path}`);
     if (filePath !== rootDir && !filePath.startsWith(`${rootDir}${sep}`)) return notFound();
+
     const file = Bun.file(filePath);
-    if (!(await file.exists())) return notFound();
-    const fileStat = await file.stat();
-    const etag = `"${fileStat.size}-${Math.trunc(fileStat.mtimeMs)}"`;
-    const headers = {
+    let fileStat: Awaited<ReturnType<typeof file.stat>>;
+    try {
+      fileStat = await file.stat();
+    } catch {
+      return notFound();
+    }
+    if (!fileStat.isFile()) return notFound();
+
+    const extension = extname(path);
+    const baseEtag = `"${fileStat.size}-${Math.trunc(fileStat.mtimeMs)}"`;
+    const encoding =
+      COMPRESSIBLE_EXTENSIONS.has(extension) && fileStat.size >= MIN_COMPRESS_BYTES
+        ? preferredEncoding(req.headers.get("accept-encoding"))
+        : null;
+
+    let compressedBody: Uint8Array<ArrayBuffer> | null = null;
+    if (encoding) {
+      const candidate = await getCompressed(filePath, file, fileStat.size, fileStat.mtimeMs, encoding);
+      if (candidate.byteLength > 0) compressedBody = candidate;
+    }
+
+    const etag = compressedBody && encoding ? `"${fileStat.size}-${Math.trunc(fileStat.mtimeMs)}-${encoding === "zstd" ? "zst" : "gz"}"` : baseEtag;
+    const headers: Record<string, string> = {
       "content-type": contentTypeOf(path),
       etag,
-      ...REVALIDATE_EVERY_TIME,
+      ...(COMPRESSIBLE_EXTENSIONS.has(extension) ? { vary: "Accept-Encoding" } : {}),
+      ...(compressedBody && encoding ? { "content-encoding": encoding } : {}),
+      ...cacheControlFor(path, extension),
       ...baseSecurityHeaders,
     };
+
     if (matchesIfNoneMatch(req.headers.get("if-none-match"), etag)) return new Response(null, { status: 304, headers });
-    if (req.method === "HEAD") return new Response(null, { headers: { ...headers, "content-length": String(fileStat.size) } });
-    return new Response(file, { headers });
+    const length = compressedBody ? compressedBody.byteLength : fileStat.size;
+    if (req.method === "HEAD") return new Response(null, { headers: { ...headers, "content-length": String(length) } });
+    return new Response(compressedBody ?? file, { headers });
   };
 };

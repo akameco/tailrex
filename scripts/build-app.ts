@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
-import { cp, mkdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 export type BuildInfo = {
@@ -56,9 +56,12 @@ export async function buildAppBundle(options: {
 
   await rm(outDir, { recursive: true, force: true });
   await mkdir(outDir, { recursive: true });
-  await cp(distSrc, join(outDir, "dist"), { recursive: true });
 
   await Promise.all([
+    cp(distSrc, join(outDir, "dist"), {
+      recursive: true,
+      filter: (src) => !src.endsWith(".map"),
+    }),
     bundleBunTarget(join(root, "server/server.ts"), outDir, "server.js"),
     bundleBunTarget(join(root, "scripts/cli.ts"), outDir, "cli.js"),
   ]);
@@ -68,7 +71,7 @@ export async function buildAppBundle(options: {
     commit: resolveGitCommit(root, options.commit),
     builtAt: new Date().toISOString(),
   };
-  await writeFile(join(outDir, "build-info.json"), `${JSON.stringify(info, null, 2)}\n`, "utf8");
+  await Bun.write(join(outDir, "build-info.json"), `${JSON.stringify(info, null, 2)}\n`);
   return info;
 }
 

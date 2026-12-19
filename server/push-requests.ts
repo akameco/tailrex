@@ -10,15 +10,24 @@ const AUTH_SECRET_BYTES = 16;
 
 const isNonEmptyString = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 
+function tryDecodeBase64Url(value: string) {
+  try {
+    return fromBase64Url(value);
+  } catch {
+    return null;
+  }
+}
+
 function isValidP256PublicKey(value: unknown): value is string {
   if (!isNonEmptyString(value) || !BASE64URL_PATTERN.test(value)) return false;
-  const decoded = fromBase64Url(value);
-  return decoded.byteLength === P256_PUBLIC_KEY_BYTES && decoded[0] === P256_UNCOMPRESSED_PREFIX;
+  const decoded = tryDecodeBase64Url(value);
+  return decoded !== null && decoded.byteLength === P256_PUBLIC_KEY_BYTES && decoded[0] === P256_UNCOMPRESSED_PREFIX;
 }
 
 function isValidAuthSecret(value: unknown): value is string {
   if (!isNonEmptyString(value) || !BASE64URL_PATTERN.test(value)) return false;
-  return fromBase64Url(value).byteLength === AUTH_SECRET_BYTES;
+  const decoded = tryDecodeBase64Url(value);
+  return decoded !== null && decoded.byteLength === AUTH_SECRET_BYTES;
 }
 
 export function parseEndpoint(body: unknown): string | null {

@@ -38,12 +38,18 @@ export function readTailscaleStatusSync(cli: string): TailscaleStatus | null {
   }
 }
 
+const TAILSCALE_TIMEOUT_MS = 5_000;
+
 export async function readTailscaleStatus(cli: string): Promise<TailscaleStatus | null> {
   try {
     const proc = Bun.spawn([cli, "status", "--self", "--json"], { stdout: "pipe", stderr: "pipe" });
-    const [exitCode, text] = await Promise.all([proc.exited, new Response(proc.stdout).text()]);
-    if (exitCode !== 0) return null;
-    return JSON.parse(text) as TailscaleStatus;
+    const timer = setTimeout(() => proc.kill(), TAILSCALE_TIMEOUT_MS);
+    try {
+      const [exitCode, json] = await Promise.all([proc.exited, new Response(proc.stdout).json().catch(() => null)]);
+      return exitCode === 0 ? (json as TailscaleStatus | null) : null;
+    } finally {
+      clearTimeout(timer);
+    }
   } catch {
     return null;
   }

@@ -1,5 +1,4 @@
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -9,9 +8,10 @@ import {
   mergeEnvFile,
   resolveStateDir,
 } from "../server/config";
+import { readBuildInfo, type BuildInfo } from "../server/fs-utils";
 import { rexSocketPath } from "../server/rexsocket";
 import { findTailscaleCli, tailscaleSelfDnsName } from "../server/tailscale";
-import { hasWasmMagic } from "./build-vt";
+import { WASM_MAGIC, hasWasmMagic } from "./build-vt";
 import {
   LAUNCHD_LABEL,
   installLaunchAgent,
@@ -26,11 +26,7 @@ import {
 
 export type InstallMode = "homebrew" | "source";
 
-export type CliBuildInfo = {
-  version: string;
-  commit: string;
-  builtAt?: string;
-};
+export type CliBuildInfo = BuildInfo;
 
 export type InstallContext = {
   appDir: string;
@@ -65,23 +61,6 @@ export function detectInstallMode(appDir: string): InstallMode {
   return "source";
 }
 
-function readBuildInfoFile(appDir: string): CliBuildInfo {
-  const path = join(appDir, "build-info.json");
-  if (existsSync(path)) {
-    try {
-      const parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<CliBuildInfo>;
-      return {
-        version: typeof parsed.version === "string" && parsed.version ? parsed.version : "0.1.0",
-        commit: typeof parsed.commit === "string" && parsed.commit ? parsed.commit : "unknown",
-        builtAt: parsed.builtAt,
-      };
-    } catch {
-      // Fall through to default.
-    }
-  }
-  return { version: "0.1.0", commit: "dev" };
-}
-
 export function resolveInstallContext(
   options: {
     env?: Record<string, string | undefined>;
@@ -97,7 +76,7 @@ export function resolveInstallContext(
     appDir,
     installMode: detectInstallMode(appDir),
     stateDir,
-    buildInfo: readBuildInfoFile(appDir),
+    buildInfo: readBuildInfo(appDir),
   };
 }
 
@@ -317,10 +296,7 @@ async function cmdDoctor(ctx: InstallContext): Promise<never> {
   applyStateEnv(ctx.stateDir);
   const port = process.env.REX_WEB_PORT ?? "7298";
   const httpsPort = process.env.REX_WEB_HTTPS_PORT ?? "7443";
-  const previewPort = process.env.REX_WEB_PREVIEW_PORT ?? "7299";
-  const previewHttpsPort = process.env.REX_WEB_PREVIEW_HTTPS_PORT ?? "7444";
   const localUrl = `http://127.0.0.1:${port}`;
-  const previewLocalUrl = `http://127.0.0.1:${previewPort}`;
 
   console.log(bold("rex-web doctor\n"));
   let problems = 0;
@@ -343,7 +319,8 @@ async function cmdDoctor(ctx: InstallContext): Promise<never> {
   const wasmPath = join(ctx.appDir, "dist/rexvt.wasm");
   check(existsSync(serverJs), `server bundle ready at ${serverJs}`, `server.js missing at ${serverJs}`);
   check(existsSync(distIndex), `dist/ bundle is ready at ${join(ctx.appDir, "dist")}`, `dist/index.html missing in ${ctx.appDir}`);
-  const wasmValid = existsSync(wasmPath) && hasWasmMagic(await readFile(wasmPath));
+  const wasmValid =
+    existsSync(wasmPath) && hasWasmMagic(await Bun.file(wasmPath).slice(0, WASM_MAGIC.length).bytes());
   check(wasmValid, `rexvt.wasm ready at ${wasmPath}`, `rexvt.wasm missing or invalid at ${wasmPath}`);
 
   ok(`state dir: ${ctx.stateDir}`);
@@ -367,7 +344,10 @@ async function cmdDoctor(ctx: InstallContext): Promise<never> {
       ok(
         `server responding at ${localUrl} (rex: ${Boolean(health.rex)}, authReady: ${Boolean(health.authReady)}, preview: ${Boolean(health.preview)}, version: ${health.version ?? "unknown"})`,
       );
-      if (!health.rex) problems++;
+      if (!health.rex) {
+        bad("server is not connected to Rex");
+        problems++;
+      }
       if (health.authReady === false) {
         bad("allowed Tailscale logins are empty; check Tailscale login or REX_WEB_ALLOWED_LOGINS");
         problems++;

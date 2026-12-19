@@ -1,9 +1,7 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-
-const OWNER_ONLY_DIR = 0o700;
-const OWNER_READ_WRITE = 0o600;
+import { OWNER_ONLY_DIR, writeOwnerOnlyFileSync } from "./fs-utils";
 
 export const PERSISTED_ENV_EXCLUDES = new Set([
   "REX_WEB_STATE_DIR",
@@ -84,11 +82,7 @@ export function readEnvFile(stateDir: string): Record<string, string> {
 
 export function writeEnvFile(stateDir: string, entries: Record<string, string>): void {
   mkdirSync(stateDir, { recursive: true, mode: OWNER_ONLY_DIR });
-  const path = envFilePath(stateDir);
-  const tmpPath = `${path}.${crypto.randomUUID()}.tmp`;
-  writeFileSync(tmpPath, formatEnvFile(entries), { mode: OWNER_READ_WRITE });
-  chmodSync(tmpPath, OWNER_READ_WRITE);
-  renameSync(tmpPath, path);
+  writeOwnerOnlyFileSync(envFilePath(stateDir), formatEnvFile(entries));
 }
 
 export function mergeEnvFile(

@@ -11,12 +11,18 @@ const RECORD_SIZE = 4096;
 const LAST_RECORD_DELIMITER = 2;
 const VAPID_LIFETIME_SECONDS = 12 * 60 * 60;
 const PUSH_TIMEOUT_MS = 15_000;
+const MAX_VAPID_KEY_CACHE = 8;
 
 type Bytes = Uint8Array<ArrayBuffer>;
 
 const encoder = new TextEncoder();
-export const fromBase64Url = (text: string): Bytes => new Uint8Array(Buffer.from(text, "base64url"));
-export const toBase64Url = (bytes: Uint8Array | ArrayBuffer) => Buffer.from(bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : bytes).toString("base64url");
+export const fromBase64Url = (text: string): Bytes =>
+  Uint8Array.fromBase64(text, { alphabet: "base64url" }) as Bytes;
+export const toBase64Url = (bytes: Uint8Array | ArrayBuffer) =>
+  (bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : bytes).toBase64({ alphabet: "base64url", omitPadding: true });
+
+const JWT_HEADER_B64 = toBase64Url(encoder.encode(JSON.stringify({ typ: "JWT", alg: "ES256" })));
+const vapidKeyCache = new Map<string, Promise<CryptoKey>>();
 
 function concat(...parts: Uint8Array[]): Bytes {
   const out = new Uint8Array(parts.reduce((length, part) => length + part.length, 0));
@@ -24,9 +30,14 @@ function concat(...parts: Uint8Array[]): Bytes {
   return out;
 }
 
-async function hkdf(salt: Bytes, secret: Bytes, info: Bytes, bytes: number): Promise<Bytes> {
-  const key = await crypto.subtle.importKey("raw", secret, "HKDF", false, ["deriveBits"]);
+const hkdfKey = (secret: Bytes) => crypto.subtle.importKey("raw", secret, "HKDF", false, ["deriveBits"]);
+
+async function deriveHkdf(key: CryptoKey, salt: Bytes, info: Bytes, bytes: number): Promise<Bytes> {
   return new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, key, bytes * 8));
+}
+
+async function hkdf(salt: Bytes, secret: Bytes, info: Bytes, bytes: number): Promise<Bytes> {
+  return deriveHkdf(await hkdfKey(secret), salt, info, bytes);
 }
 
 export async function generateVapidKeys(): Promise<VapidKeys> {
@@ -48,11 +59,27 @@ function publicJwk(rawPublicKey: Bytes) {
   };
 }
 
-export async function vapidAuthorization(endpoint: string, vapid: VapidKeys, subject: string, now = Date.now()) {
+function getVapidSigningKey(vapid: VapidKeys): Promise<CryptoKey> {
+  const cacheKey = `${vapid.publicKey}:${vapid.privateKey}`;
+  const cached = vapidKeyCache.get(cacheKey);
+  if (cached) return cached;
   const jwk = { ...publicJwk(fromBase64Url(vapid.publicKey)), d: vapid.privateKey };
-  const key = await crypto.subtle.importKey("jwk", jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const promise = crypto.subtle.importKey("jwk", jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]).catch((err) => {
+    vapidKeyCache.delete(cacheKey);
+    throw err;
+  });
+  if (vapidKeyCache.size >= MAX_VAPID_KEY_CACHE) {
+    const oldest = vapidKeyCache.keys().next().value;
+    if (oldest !== undefined) vapidKeyCache.delete(oldest);
+  }
+  vapidKeyCache.set(cacheKey, promise);
+  return promise;
+}
+
+export async function vapidAuthorization(endpoint: string, vapid: VapidKeys, subject: string, now = Date.now()) {
+  const key = await getVapidSigningKey(vapid);
   const claims = { aud: new URL(endpoint).origin, exp: Math.floor(now / 1000) + VAPID_LIFETIME_SECONDS, sub: subject };
-  const unsigned = `${toBase64Url(encoder.encode(JSON.stringify({ typ: "JWT", alg: "ES256" })))}.${toBase64Url(encoder.encode(JSON.stringify(claims)))}`;
+  const unsigned = `${JWT_HEADER_B64}.${toBase64Url(encoder.encode(JSON.stringify(claims)))}`;
   const signature = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, encoder.encode(unsigned));
   return `vapid t=${unsigned}.${toBase64Url(signature)}, k=${vapid.publicKey}`;
 }
@@ -76,8 +103,11 @@ export async function encryptPayload(
   const uaKey = await crypto.subtle.importKey("raw", uaPublic, P256, false, []);
   const ecdhSecret = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: uaKey }, sender.privateKey, 256));
   const ikm = await hkdf(authSecret, ecdhSecret, concat(encoder.encode("WebPush: info\0"), uaPublic, sender.publicKey), 32);
-  const cek = await hkdf(salt, ikm, encoder.encode("Content-Encoding: aes128gcm\0"), 16);
-  const nonce = await hkdf(salt, ikm, encoder.encode("Content-Encoding: nonce\0"), 12);
+  const prk = await hkdfKey(ikm);
+  const [cek, nonce] = await Promise.all([
+    deriveHkdf(prk, salt, encoder.encode("Content-Encoding: aes128gcm\0"), 16),
+    deriveHkdf(prk, salt, encoder.encode("Content-Encoding: nonce\0"), 12),
+  ]);
 
   const plaintext = concat(encoder.encode(payload), Uint8Array.of(LAST_RECORD_DELIMITER));
   if (plaintext.length + 16 > RECORD_SIZE) throw new Error(`push payload too large: ${plaintext.length - 1} bytes`);
@@ -92,16 +122,20 @@ export async function encryptPayload(
 }
 
 export async function sendPush(subscription: PushSubscription, payload: string, options: PushOptions): Promise<Response> {
+  const [authorization, body] = await Promise.all([
+    vapidAuthorization(subscription.endpoint, options.vapid, options.subject),
+    encryptPayload(subscription, payload),
+  ]);
   return fetch(subscription.endpoint, {
     method: "POST",
     headers: {
-      Authorization: await vapidAuthorization(subscription.endpoint, options.vapid, options.subject),
+      Authorization: authorization,
       "Content-Encoding": "aes128gcm",
       "Content-Type": "application/octet-stream",
       TTL: String(options.ttl),
       ...(options.urgency && { Urgency: options.urgency }),
     },
-    body: await encryptPayload(subscription, payload),
+    body,
     signal: AbortSignal.timeout(PUSH_TIMEOUT_MS),
   });
 }

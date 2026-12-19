@@ -33,9 +33,8 @@ const PROGRAM_DISPLAY_NAMES: Record<string, string> = {
   ampcode: "Amp",
 };
 
-const ANSI_ESCAPE = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])/g;
 const LEADING_STATUS_MARKERS = /^[✳✻✽✶✢·•●⏺⏳✓✔⚠\u2800-\u28ff\s]+/;
-const GENERIC_BLOCK_LABELS = /^(shell|zsh|bash|fish|sh)$/i;
+export const GENERIC_BLOCK_LABELS = /^(shell|zsh|bash|fish|sh)$/i;
 const RULE_LINE = /^[─━═\-=_┄┅┈┉]+$/;
 const PROMPT_LINE = /^[❯>›$%]\s*/;
 const EMPTY_PROMPT_LINE = /^[❯>›$%#]\s*$/;
@@ -312,7 +311,7 @@ export function extractTerminalSnippet(
   maxChars = DEFAULT_SNIPPET_MAX_CHARS,
 ): string | undefined {
   if (!screenText) return undefined;
-  const normalized = screenText.replace(/\r\n?/g, "\n").replace(ANSI_ESCAPE, "");
+  const normalized = Bun.stripANSI(screenText.replace(/\r\n?/g, "\n"));
   const tail = normalized.split("\n").slice(-MAX_TAIL_LINES);
   const cleaned = stripBottomChrome(tail);
   if (cleaned.length === 0) return undefined;
