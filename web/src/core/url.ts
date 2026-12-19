@@ -181,3 +181,18 @@ export function extractLink(text: string): ExtractedLink | null {
   const file = extractFilePath(text);
   return file ? { kind: "file", ...file } : null;
 }
+
+// An OSC 8 URI, which the program chose and the screen may not show: only
+// web pages and files open, never javascript: or other schemes.
+export function linkFromUri(uri: string): ExtractedLink | null {
+  const parsed = URL.parse(uri);
+  if (!parsed) return null;
+  if (parsed.protocol === "http:" || parsed.protocol === "https:") return parsed.hostname ? { kind: "url", url: parsed.href } : null;
+  if (parsed.protocol !== "file:") return null;
+  try {
+    const path = decodeURIComponent(parsed.pathname);
+    return path ? { kind: "file", path, line: null, column: null } : null;
+  } catch {
+    return null;
+  }
+}

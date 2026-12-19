@@ -6,7 +6,7 @@ import { distanceAndMidpoint, type Point } from "../core/zoom";
 import { $ } from "../dom";
 import { paneManager } from "../navigation";
 import { input, pressKey, sink } from "../terminal-input";
-import { expandSelection, lineAt, linkAt, wordAt, type Point as Cell, type Selection } from "../vt";
+import { expandSelection, lineAt, linkAt, wordAt, type LinkHit, type Point as Cell, type Selection } from "../vt";
 import { sendDrag } from "./app-drag";
 import { clearAppRange, clearSelection, finishSelection, openLink, setSelection, showAppRange } from "./selection";
 
@@ -31,6 +31,7 @@ type Gesture = {
   moved: boolean;
   mode: "pending" | "scroll" | "select" | "app-drag" | "pane-swipe";
   selectionAnchor: Selection | null;
+  linkHit: LinkHit | null;
   appStart: Cell | null;
   appCell: Cell | null;
   isMouse: boolean;
@@ -113,6 +114,7 @@ function vibrate(ms: number) {
 function clearHoverLink() {
   app.view?.setHoverLink(null);
   box().classList.remove("link-cursor");
+  box().removeAttribute("title");
 }
 
 function updateHoverLink(e: PointerEvent) {
@@ -122,6 +124,8 @@ function updateHoverLink(e: PointerEvent) {
   const hit = linkAt(view.frame, cell.col, cell.row);
   view.setHoverLink(hit?.selection ?? null);
   box().classList.toggle("link-cursor", hit !== null);
+  if (hit?.uri) box().title = hit.uri;
+  else box().removeAttribute("title");
 }
 
 const pointOf = (e: PointerEvent): Point => ({ x: e.clientX, y: e.clientY });
@@ -199,6 +203,7 @@ function onPointerDown(e: PointerEvent) {
     moved: false,
     mode: "pending",
     selectionAnchor: null,
+    linkHit: null,
     appStart: null,
     appCell: null,
     isMouse,
@@ -230,7 +235,8 @@ function onLongPress(pressed: Gesture) {
   }
   if (!cell || !view.frame) return;
   pressed.mode = "select";
-  const initial = linkAt(view.frame, cell.col, cell.row)?.selection ?? wordAt(view.frame, cell.col, cell.row);
+  pressed.linkHit = linkAt(view.frame, cell.col, cell.row);
+  const initial = pressed.linkHit?.selection ?? wordAt(view.frame, cell.col, cell.row);
   pressed.selectionAnchor = initial;
   setSelection(initial);
 }
@@ -357,14 +363,9 @@ function selectTargetAt(kind: "link" | "word" | "line", at: Point): boolean {
     return true;
   }
   const hit = linkAt(view.frame, cell.col, cell.row);
-  if (kind === "link") {
-    if (!hit) return false;
-    setSelection(hit.selection);
-    finishSelection();
-    return true;
-  }
+  if (kind === "link" && !hit) return false;
   setSelection(hit ? hit.selection : wordAt(view.frame, cell.col, cell.row));
-  finishSelection();
+  finishSelection(hit);
   return true;
 }
 
@@ -386,7 +387,7 @@ function onPointerUp(e: PointerEvent) {
   }
   if (ended.mode === "select") {
     tapChain = null;
-    return finishSelection();
+    return finishSelection(ended.moved ? null : ended.linkHit);
   }
   if (ended.mode === "scroll") {
     tapChain = null;
@@ -426,10 +427,12 @@ function onPointerUp(e: PointerEvent) {
     return;
   }
   if (count === 1 && view?.selection) return clearSelection();
+  // A tap on a link selects it even when the program takes mouse clicks:
+  // a touch screen has no Cmd+click to open it.
+  if (count === 1 && selectTargetAt("link", ended.start)) return;
   if (view && !view.modes().mouse) {
     if (count >= 3 && selectTargetAt("line", ended.start)) return;
     if (count === 2 && selectTargetAt("word", ended.start)) return;
-    if (count === 1 && selectTargetAt("link", ended.start)) return;
   }
   sendClick(ended.start);
 }

@@ -1,10 +1,24 @@
 import { parseHexColor, parsePaletteEntry, type TerminalTheme } from "./core/theme";
-import { canJoinWrappedTokenBoundary, findLinks, findUrls, type ExtractedLink } from "./core/url";
+import { canJoinWrappedTokenBoundary, findLinks, findUrls, linkFromUri, type ExtractedLink } from "./core/url";
 
 export const HEADER_WORDS = 16;
 export const CELL_WORDS = 4;
 
-export const Header = { cols: 0, rows: 1, cursorFlags: 2, cursorX: 3, cursorY: 4, cursorStyle: 5, background: 6, foreground: 7, cursorColor: 8, poolWords: 9, atBottom: 10 } as const;
+export const Header = {
+  cols: 0,
+  rows: 1,
+  cursorFlags: 2,
+  cursorX: 3,
+  cursorY: 4,
+  cursorStyle: 5,
+  background: 6,
+  foreground: 7,
+  cursorColor: 8,
+  poolWords: 9,
+  atBottom: 10,
+  linkTable: 11,
+  linkCount: 12,
+} as const;
 export const CellWord = { text: 0, foreground: 1, background: 2, attrs: 3 } as const;
 const CursorFlag = { visible: 1, blinking: 2 } as const;
 
@@ -24,6 +38,8 @@ export const ATTR = {
 } as const;
 export const SELECTED = 1 << 18;
 export const SOFT_WRAP = 1 << 19;
+const LINK_SHIFT = 20;
+const linkIndexOf = (attrs: number) => attrs >>> LINK_SHIFT;
 
 export const WIDE = { narrow: 0, wide: 1, spacerTail: 2, spacerHead: 3 } as const;
 export const widthOf = (attrs: number) => (attrs >> 16) & 3;
@@ -609,7 +625,50 @@ export function urlAt(f: Frame, col: number, row: number): { url: string; select
   return hit ? { url: hit.match.url, selection: hit.selection } : null;
 }
 
-export function linkAt(f: Frame, col: number, row: number): { link: ExtractedLink; selection: Selection } | null {
+function linkUri(f: Frame, index: number): string | null {
+  if (index < 1 || index > f.words[Header.linkCount]!) return null;
+  const entry = f.words[f.words[Header.linkTable]! + index - 1];
+  if (entry === undefined) return null;
+  const length = f.words[entry];
+  if (length === undefined || entry + 1 + Math.ceil(length / 4) > f.words.length) return null;
+  return utf8Decoder.decode(new Uint8Array(f.words.buffer, f.words.byteOffset + (entry + 1) * 4, length));
+}
+
+// The cells of one OSC 8 link around (col, row). A program that wraps the
+// link's text itself breaks it into rows, so the run continues past the
+// blank cells at a row's edges.
+function hyperlinkRun(f: Frame, col: number, row: number, index: number): Selection {
+  const inLink = (p: Point) => {
+    const attrs = cell(f, p.col, p.row).attrs;
+    if (widthOf(attrs) === WIDE.spacerTail && p.col > 0) return linkIndexOf(cell(f, p.col - 1, p.row).attrs) === index;
+    return linkIndexOf(attrs) === index;
+  };
+  const before = (p: Point): Point | null => {
+    if (p.col > 0 && p.col > firstNonBlankCol(f, p.row)) return { col: p.col - 1, row: p.row };
+    const prevCol = p.row > 0 ? lastNonBlankCol(f, p.row - 1) : -1;
+    return prevCol >= 0 ? { col: prevCol, row: p.row - 1 } : null;
+  };
+  const after = (p: Point): Point | null => {
+    if (p.col + 1 < f.cols && p.col < lastNonBlankCol(f, p.row)) return { col: p.col + 1, row: p.row };
+    const nextCol = p.row + 1 < f.rows ? firstNonBlankCol(f, p.row + 1) : -1;
+    return nextCol >= 0 ? { col: nextCol, row: p.row + 1 } : null;
+  };
+  let start: Point = { col, row };
+  for (let p = before(start); p && inLink(p); p = before(start)) start = p;
+  let end: Point = { col, row };
+  for (let p = after(end); p && inLink(p); p = after(end)) end = p;
+  return orderSelection(start, end);
+}
+
+export type LinkHit = { link: ExtractedLink; selection: Selection; uri?: string };
+
+export function linkAt(f: Frame, col: number, row: number): LinkHit | null {
+  const target = normalizeHitTarget(f, col, row);
+  const index = target === null ? 0 : linkIndexOf(cell(f, target, row).attrs);
+  const uri = linkUri(f, index);
+  const hyperlink = uri === null ? null : linkFromUri(uri);
+  if (uri !== null && hyperlink) return { link: hyperlink, selection: hyperlinkRun(f, target!, row, index), uri };
+
   const wrapped = wrappedLogicalLineAt(f, col, row);
   let hit = wrapped ? matchRangeAt(findLinks(wrapped.line), wrapped.charCells, wrapped.targetCharIndex) : null;
   if (!hit) {
