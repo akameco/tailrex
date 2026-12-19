@@ -5,7 +5,7 @@ import {
   type ActivePortTarget,
 } from "../web/src/core/ports";
 import { readNewestText } from "../web/src/core/tail";
-import { RexControl } from "../web/src/rex";
+import { RexControl, type BlockMethodResult } from "../web/src/rex";
 import { Store, pickStatus, type ProgramStatus } from "../web/src/store";
 import { OWNER_ONLY_DIR, writeOwnerOnlyFile } from "./fs-utils";
 import {
@@ -517,7 +517,7 @@ export async function startNotifier(options: {
       return;
     }
     const callBlockMethod = (method: string, args: Record<string, unknown>) =>
-      rex.call("block.method", {
+      rex.call<BlockMethodResult>("block.method", {
         session_id: session.session_id,
         block_id: blockId,
         method,
@@ -586,8 +586,12 @@ export async function startNotifier(options: {
     previous = new Map(current);
   });
 
-  const blockMethod = (prompt: OfferedPrompt, method: string, args: object) =>
-    rex.call("block.method", {
+  const blockMethod = <T>(
+    prompt: OfferedPrompt,
+    method: string,
+    args: object,
+  ) =>
+    rex.call<T>("block.method", {
       session_id: prompt.sessionId,
       block_id: prompt.blockId,
       method,
@@ -602,7 +606,13 @@ export async function startNotifier(options: {
     if (!claim) return { ok: false, reason: "unknown" };
     try {
       const current = pickStatus(
-        (await blockMethod(claim.prompt, "program_status", {})).records ?? [],
+        (
+          await blockMethod<{ records?: Parameters<typeof pickStatus>[0] }>(
+            claim.prompt,
+            "program_status",
+            {},
+          )
+        ).records ?? [],
       );
       const matchesPrompt =
         claim.prompt.updatedAt !== undefined

@@ -1,3 +1,4 @@
+import { tryVibrate } from "../dom.ts";
 import { dropIndex, moveItem, shiftDirection } from "../core/reorder";
 import { $, cx, h } from "../dom";
 import { t } from "../i18n";
@@ -136,9 +137,7 @@ function beginDrag() {
   };
   list.classList.add("is-reordering");
   press.row.classList.add("is-dragging");
-  try {
-    navigator.vibrate?.(LONG_PRESS_VIBRATION_MS);
-  } catch {}
+  tryVibrate(LONG_PRESS_VIBRATION_MS);
   updateDrag();
 }
 
@@ -284,9 +283,7 @@ export function renderSnippetsSheet(resetEdit = false) {
           onpointerdown: (e: Event) => e.preventDefault(),
           onclick: () => {
             sendSnippet(text);
-            try {
-              navigator.vibrate?.(8);
-            } catch {}
+            tryVibrate(8);
             closeSnippetsPopover();
           },
         },

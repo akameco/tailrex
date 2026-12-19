@@ -1,3 +1,4 @@
+import { tryCapturePointer, tryReleasePointer } from "../dom.ts";
 import { app, errorText } from "../app";
 import {
   INLINE_TEXT_PREVIEW_BYTES,
@@ -606,9 +607,7 @@ function mountImageViewer(file: DownloadedFile, mime: string) {
   const onPointerDown = (e: PointerEvent) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    try {
-      stage.setPointerCapture(e.pointerId);
-    } catch {}
+    tryCapturePointer(stage, e.pointerId);
     if (pointers.size === 2) return startPinchIfReady();
     if (pointers.size > 2) return;
     mode = scale > 1.01 ? "pan" : "idle";
@@ -668,10 +667,7 @@ function mountImageViewer(file: DownloadedFile, mime: string) {
 
   const onPointerUpOrCancel = (e: PointerEvent) => {
     pointers.delete(e.pointerId);
-    try {
-      if (stage.hasPointerCapture(e.pointerId))
-        stage.releasePointerCapture(e.pointerId);
-    } catch {}
+    tryReleasePointer(stage, e.pointerId);
 
     if (mode === "dismiss") {
       finishDismiss(e.clientY);
@@ -994,9 +990,7 @@ function setUpHeaderDismiss() {
       dragging = true;
       suppressMetaClick = true;
       beginDismiss(startY, e.timeStamp);
-      try {
-        bar.setPointerCapture(e.pointerId);
-      } catch {}
+      tryCapturePointer(bar, e.pointerId);
     }
     updateDismiss(e.clientY, e.timeStamp);
   });
@@ -1004,10 +998,7 @@ function setUpHeaderDismiss() {
   const end = (e: PointerEvent) => {
     if (e.pointerId !== pointerId) return;
     pointerId = null;
-    try {
-      if (bar.hasPointerCapture(e.pointerId))
-        bar.releasePointerCapture(e.pointerId);
-    } catch {}
+    tryReleasePointer(bar, e.pointerId);
     if (dragging) {
       dragging = false;
       finishDismiss(e.clientY);

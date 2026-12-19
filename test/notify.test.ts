@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startNotifier, type Notifier } from "../server/notify";
 import { rexSocketPath, rexSocketUrl } from "../server/rexsocket";
-import { RexControl } from "../web/src/rex";
+import {
+  RexControl,
+  type AttachedSession,
+  type BlockMethodResult,
+  type SessionCreated,
+} from "../web/src/rex";
 
 const sock = rexSocketPath();
 const rexIsRunning = existsSync(sock);
@@ -29,7 +34,14 @@ let rex: RexControl;
 let notifier: Notifier;
 let sessionId = "";
 let blockId = "";
-const sent: any[] = [];
+type SentPush = {
+  blockId?: string;
+  token?: string;
+  title?: string;
+  body?: string;
+  actions?: { action: string }[];
+};
+const sent: SentPush[] = [];
 
 async function write(data: string) {
   await rex.call("block.method", {
@@ -41,7 +53,7 @@ async function write(data: string) {
 }
 
 async function screen(): Promise<string> {
-  const res = await rex.call("block.method", {
+  const res = await rex.call<BlockMethodResult>("block.method", {
     session_id: sessionId,
     block_id: blockId,
     method: "format",
@@ -54,10 +66,13 @@ const reportStatusCommand = (fields: string) =>
   `printf '\\e]7501;${fields}\\e\\\\'`;
 const echoKeystrokesCommand = "stty -icanon; command cat -v";
 
-async function until<T>(fn: () => T | undefined, ms = 8000): Promise<T> {
+async function until<T>(
+  fn: () => T | undefined | Promise<T | undefined>,
+  ms = 8000,
+): Promise<T> {
   const end = Date.now() + ms;
   for (;;) {
-    const v = fn();
+    const v = await fn();
     if (v !== undefined) return v;
     if (Date.now() > end) throw new Error("timed out");
     await sleep(100);
@@ -65,7 +80,12 @@ async function until<T>(fn: () => T | undefined, ms = 8000): Promise<T> {
 }
 
 const promptPush = () =>
-  until(() => sent.find((p) => p.blockId === blockId && p.token));
+  until(() =>
+    sent.find(
+      (p): p is SentPush & { token: string } =>
+        p.blockId === blockId && Boolean(p.token),
+    ),
+  );
 
 beforeAll(async () => {
   if (!rexIsRunning) return;
@@ -76,7 +96,7 @@ beforeAll(async () => {
     platform: "other",
   });
   await rex.connect();
-  const created = await rex.call("session.create", {
+  const created = await rex.call<SessionCreated>("session.create", {
     label: "rex-web-notify-test",
     initial_windows: [
       {
@@ -86,10 +106,13 @@ beforeAll(async () => {
     ],
   });
   sessionId = created.session_id;
-  const view = await rex.call("session.attach", { session_id: sessionId });
+  const view = await rex.call<AttachedSession>("session.attach", {
+    session_id: sessionId,
+  });
   blockId =
     view.view?.windows?.[0]?.focused_block_id ??
-    view.windows?.[0]?.focused_block_id;
+    view.windows?.[0]?.focused_block_id ??
+    "";
   await sleep(800);
   await write(`clear; ${echoKeystrokesCommand}\n`);
 
@@ -97,7 +120,7 @@ beforeAll(async () => {
   notifier = await startNotifier({
     stateDir,
     controlUrl: url("/api/control"),
-    onPayload: (payload) => sent.push(payload),
+    onPayload: (payload) => sent.push(payload as SentPush),
   });
   await notifier.subscribe(UNREACHABLE_PUSH_SERVICE);
   await sleep(NOTIFIER_BASELINE_MS);
@@ -124,14 +147,14 @@ test.skipIf(!rexIsRunning)(
     );
 
     const push = await promptPush();
-    expect(push.actions.map((a: any) => a.action)).toEqual(["allow", "deny"]);
+    expect(push.actions?.map((a) => a.action)).toEqual(["allow", "deny"]);
     expect(push.title).toContain("許可待ち");
 
     expect(await notifier.answerPrompt(push.token, "allow")).toEqual({
       ok: true,
     });
-    await until(
-      async () => ((await screen()).includes("1") ? true : undefined) as any,
+    await until(async () =>
+      (await screen()).includes("1") ? true : undefined,
     );
     expect(await screen()).toMatch(/cat -v\n1/);
 

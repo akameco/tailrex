@@ -1,3 +1,4 @@
+import { tryCapturePointer, tryVibrate } from "../dom.ts";
 import { app } from "../app";
 import {
   sampleVelocity,
@@ -141,12 +142,6 @@ function startScrollMomentum(velocity: number, at: Point) {
 const isLinkModifier = (e: { metaKey: boolean; ctrlKey: boolean }) =>
   e.metaKey || e.ctrlKey;
 
-function vibrate(ms: number) {
-  try {
-    navigator.vibrate?.(ms);
-  } catch {}
-}
-
 function clearHoverLink() {
   app.view?.setHoverLink(null);
   box().classList.remove("link-cursor");
@@ -261,16 +256,14 @@ function onPointerDown(e: PointerEvent) {
 }
 
 function capturePointer(pointerId: number) {
-  try {
-    box().setPointerCapture(pointerId);
-  } catch {}
+  tryCapturePointer(box(), pointerId);
 }
 
 function onLongPress(pressed: Gesture) {
   pressed.longPress = undefined;
   const { view } = app;
   if (pressed.mode !== "pending" || pressed.moved || !view) return;
-  vibrate(LONG_PRESS_VIBRATION_MS);
+  tryVibrate(LONG_PRESS_VIBRATION_MS);
   const cell = touchCellAt(pressed.start.x, pressed.start.y);
   if (cell && app.current && !view.reflowing && view.modes().drags) {
     pressed.mode = "app-drag";

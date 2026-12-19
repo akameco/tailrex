@@ -52,7 +52,7 @@ export class BlockFit {
     clearTimeout(this.#timer);
     if (immediate) {
       this.#timer = undefined;
-      void this.#apply();
+      void this.#apply().catch(() => {});
       return;
     }
     const delay = this.background
@@ -60,7 +60,7 @@ export class BlockFit {
       : FIT_DEBOUNCE_MS;
     this.#timer = setTimeout(() => {
       this.#timer = undefined;
-      void this.#apply();
+      void this.#apply().catch(() => {});
     }, delay);
   }
 
@@ -78,34 +78,32 @@ export class BlockFit {
     if (!measured) return;
     const { grid, cellPx } = measured;
     const { rex, sessionId, blockId } = this.block;
-    try {
-      if (!this.#owned) {
-        // With fit off, never take a pane from another client.
-        const mode = this.enabled ? "take" : "request";
-        await rex.call("session.own_block", {
-          session_id: sessionId,
-          block_ids: [blockId],
-          mode,
-        });
-        this.#owned = true;
-      }
-      if (
-        this.reportedSize?.cols === grid.cols &&
-        this.reportedSize.rows === grid.rows
-      )
-        return;
-      await rex.call("block.method", {
+    if (!this.#owned) {
+      // With fit off, never take a pane from another client.
+      const mode = this.enabled ? "take" : "request";
+      await rex.call("session.own_block", {
         session_id: sessionId,
-        block_id: blockId,
-        method: "resize",
-        args: {
-          columns: grid.cols,
-          rows: grid.rows,
-          cell_width_px: cellPx.width,
-          cell_height_px: cellPx.height,
-        },
+        block_ids: [blockId],
+        mode,
       });
-    } catch {}
+      this.#owned = true;
+    }
+    if (
+      this.reportedSize?.cols === grid.cols &&
+      this.reportedSize.rows === grid.rows
+    )
+      return;
+    await rex.call("block.method", {
+      session_id: sessionId,
+      block_id: blockId,
+      method: "resize",
+      args: {
+        columns: grid.cols,
+        rows: grid.rows,
+        cell_width_px: cellPx.width,
+        cell_height_px: cellPx.height,
+      },
+    });
   }
 
   async release() {

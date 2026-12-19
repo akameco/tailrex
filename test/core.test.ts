@@ -111,7 +111,10 @@ describe("mouse reports", () => {
         -2,
         cell,
       ),
-    ).toEqual({ kind: "report", text: "\x1b[<64;3;5M".repeat(2) });
+    ).toEqual({
+      kind: "report",
+      text: "\x1b[<64;3;5M".repeat(2),
+    });
     expect(scrollAction(modes({ alternateScreen: true }), 50, cell)).toEqual({
       kind: "arrows",
       key: "arrow_down",

@@ -62,10 +62,16 @@ describe("access", () => {
   test("tailscale serve requests need an allowed login on loopback", () => {
     expect(
       checkAccess(requester({ tailscaleLogin: "ALICE@example.com" }), allowed),
-    ).toEqual({ ok: true, who: "ALICE@example.com" });
+    ).toEqual({
+      ok: true,
+      who: "ALICE@example.com",
+    });
     expect(
       checkAccess(requester({ tailscaleLogin: "eve@example.com" }), allowed),
-    ).toEqual({ ok: false, why: "login eve@example.com is not allowed" });
+    ).toEqual({
+      ok: false,
+      why: "login eve@example.com is not allowed",
+    });
     expect(
       checkAccess(
         requester({
@@ -486,7 +492,11 @@ describe("push requests", () => {
         lang: "en",
         extra: 1,
       }),
-    ).toEqual({ endpoint: "https://p/1", keys, lang: "en" });
+    ).toEqual({
+      endpoint: "https://p/1",
+      keys,
+      lang: "en",
+    });
     expect(
       parseSubscription({
         endpoint: "https://p/1",

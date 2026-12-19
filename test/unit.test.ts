@@ -228,7 +228,14 @@ test("ApcFilter zero-copy plain pass-through and large chunked oversized APC flu
 });
 
 test("RexControl.close rejects in-flight requests", async () => {
-  let fakeWs: any = null;
+  type FakeSocket = {
+    readyState: number;
+    send(data: string): void;
+    close(): void;
+    onopen?: () => void;
+    onmessage?: (event: { data: string }) => void;
+  };
+  let fakeWs: FakeSocket | null = null;
   const control = new RexControl(
     "ws://localhost/api/control",
     { name: "test", version: "0", platform: "web" },
@@ -238,7 +245,7 @@ test("RexControl.close rejects in-flight requests", async () => {
         send(data: string) {
           const parsed = JSON.parse(data);
           if (parsed.type === "hello") {
-            fakeWs.onmessage?.({
+            fakeWs?.onmessage?.({
               data: JSON.stringify({
                 type: "welcome",
                 client: { id: "c1", resumed: false },
@@ -248,8 +255,8 @@ test("RexControl.close rejects in-flight requests", async () => {
         },
         close() {},
       };
-      queueMicrotask(() => fakeWs.onopen?.());
-      return fakeWs as WebSocket;
+      queueMicrotask(() => fakeWs?.onopen?.());
+      return fakeWs as unknown as WebSocket;
     },
   );
   await control.connect();

@@ -133,7 +133,11 @@ describe("summarizeOtherAttention", () => {
     const summary = summarizeOtherAttention(
       sessions,
       (id) => statuses.get(id),
-      { sessionId: "s1", windowId: "w1", blockId: "b1" },
+      {
+        sessionId: "s1",
+        windowId: "w1",
+        blockId: "b1",
+      },
     );
 
     expect(summary.total).toBe(3);
@@ -153,7 +157,11 @@ describe("summarizeOtherAttention", () => {
     const summary = summarizeOtherAttention(
       sessions,
       (id) => statuses.get(id),
-      { sessionId: "s1", windowId: "w1", blockId: "b1" },
+      {
+        sessionId: "s1",
+        windowId: "w1",
+        blockId: "b1",
+      },
     );
 
     expect(summary).toEqual({
@@ -173,10 +181,29 @@ describe("PaneManager swipe progress callback", () => {
     globalThis.document = originalDocument;
   });
 
+  type StubEl = {
+    tagName: string;
+    style: Record<string, string>;
+    clientWidth: number;
+    children: StubEl[];
+    parent: StubEl | null;
+    classList: {
+      add(...names: string[]): void;
+      remove(...names: string[]): void;
+      toggle(name: string, force?: boolean): unknown;
+      contains(name: string): boolean;
+    };
+    className: string;
+    setAttribute(name: string, value: string): void;
+    append(...nodes: StubEl[]): void;
+    remove(): void;
+    replaceChildren(...nodes: StubEl[]): void;
+  };
+
   function installStubDom() {
-    const makeEl = (tag: string) => {
+    const makeEl = (tag: string): StubEl => {
       const classes = new Set<string>();
-      const el: any = {
+      const el: StubEl = {
         tagName: tag.toUpperCase(),
         style: {},
         clientWidth: 320,
@@ -207,7 +234,7 @@ describe("PaneManager swipe progress callback", () => {
           return [...classes].join(" ");
         },
         setAttribute: () => {},
-        append(...nodes: any[]) {
+        append(...nodes: StubEl[]) {
           for (const node of nodes) {
             node.parent = el;
             el.children.push(node);
@@ -215,10 +242,10 @@ describe("PaneManager swipe progress callback", () => {
         },
         remove() {
           if (!el.parent) return;
-          el.parent.children = el.parent.children.filter((c: any) => c !== el);
+          el.parent.children = el.parent.children.filter((c) => c !== el);
           el.parent = null;
         },
-        replaceChildren(...nodes: any[]) {
+        replaceChildren(...nodes: StubEl[]) {
           el.children = [];
           el.append(...nodes);
         },

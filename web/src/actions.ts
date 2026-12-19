@@ -1,4 +1,5 @@
 import { SHELL_FLAVOR, app, blockMethod, rex, store } from "./app";
+import type { BlocksCreated, SessionCreated, WindowCreated } from "./rex";
 import { t } from "./i18n";
 import { expandSession, paneManager, select } from "./navigation";
 import type { SessionEntry, WindowView } from "./store";
@@ -26,7 +27,7 @@ export async function newSession() {
   });
   if (label === null) return;
   await attempt(t("セッションの作成", "Creating the session"), async () => {
-    const { session_id } = await rex.call("session.create", {
+    const { session_id } = await rex.call<SessionCreated>("session.create", {
       initial_windows: [{ layout: SHELL_LAYOUT }],
       ...(label.trim() && { label: label.trim() }),
     });
@@ -79,7 +80,7 @@ export async function moveSession(session: SessionEntry, step: -1 | 1) {
 
 export async function newWindow(session: SessionEntry) {
   await attempt(t("タブの作成", "Creating the tab"), async () => {
-    const { window_id } = await rex.call("session.new_window", {
+    const { window_id } = await rex.call<WindowCreated>("session.new_window", {
       session_id: session.session_id,
       layout: SHELL_LAYOUT,
     });
@@ -128,7 +129,7 @@ export async function splitPane(direction: "horizontal" | "vertical") {
   const target = app.current;
   if (!target) return;
   await attempt(t("ペインの分割", "Splitting the pane"), async () => {
-    const created = await rex.call("session.new_split", {
+    const created = await rex.call<BlocksCreated>("session.new_split", {
       session_id: target.sessionId,
       anchor_id: target.blockId,
       direction,

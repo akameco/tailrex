@@ -134,7 +134,17 @@ const EDGE_PUNCTUATION = new Set([
   "。",
   "・",
 ]);
-const CONTROL_CHARS = /[\x00-\x1f\x7f]/;
+const DELETE_CHAR_CODE = 0x7f;
+const FIRST_PRINTABLE_CHAR_CODE = 0x20;
+
+function hasControlChar(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code < FIRST_PRINTABLE_CHAR_CODE || code === DELETE_CHAR_CODE)
+      return true;
+  }
+  return false;
+}
 const DIGITS_AND_SLASHES = /^[\d/]+$/;
 const EXTENSION_IN_NAME = /[^./]\.([A-Za-z0-9]{1,12})$/;
 const EXTENSION_ANY_DOT = /[^.]\.([A-Za-z0-9]{1,12})$/;
@@ -306,7 +316,7 @@ function decodeFileUrl(raw: string): ParsedFilePath | null {
     !loc.path ||
     loc.path === "/" ||
     loc.path.endsWith("/") ||
-    CONTROL_CHARS.test(loc.path)
+    hasControlChar(loc.path)
   )
     return null;
   return { path: loc.path, line, column };
@@ -334,7 +344,7 @@ function validateParsedPath(
     path.endsWith("/") ||
     path === "." ||
     path === ".." ||
-    CONTROL_CHARS.test(path)
+    hasControlChar(path)
   )
     return false;
   if (path.includes("://") || DIGITS_AND_SLASHES.test(path)) return false;
@@ -461,7 +471,7 @@ function extractSingleLineFilePath(text: string): ParsedFilePath | null {
     path.endsWith("/") ||
     path === "." ||
     path === ".." ||
-    CONTROL_CHARS.test(path)
+    hasControlChar(path)
   )
     return null;
   if (path.includes("://") || DIGITS_AND_SLASHES.test(path)) return null;

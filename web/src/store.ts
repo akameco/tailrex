@@ -14,7 +14,7 @@ import {
   type ListeningPort,
   type PortProcess,
 } from "./core/ports";
-import type { RexControl, RexEvent } from "./rex";
+import type { RexControl, RexEvent, SessionEvent } from "./rex";
 
 export * from "./core/model";
 export type {
@@ -75,6 +75,21 @@ const STATUS_RANK: Partial<Record<string, number>> = {
 };
 const rank = (status: ProgramStatus) => STATUS_RANK[status.status] ?? 0;
 const QUIET_STATES = new Set(["", "idle", "none"]);
+
+type BlockEventPayload = {
+  name?: string;
+  block_id: string;
+  payload?: {
+    title?: unknown;
+    foreground?: ProcessEntry | null;
+    ancestors?: ProcessEntry[] | null;
+  };
+};
+type ProcessResult = {
+  foreground?: ProcessEntry | null;
+  child?: ProcessEntry | null;
+  ancestors?: ProcessEntry[] | null;
+};
 
 type StatusRecord = {
   state?: string;
@@ -207,7 +222,9 @@ export class Store {
   async load() {
     const { sessions = [] } = await this.rex.call<{
       sessions?: SessionSummary[];
-    }>("session.attach_all", { event_scope: "all" });
+    }>("session.attach_all", {
+      event_scope: "all",
+    });
     this.#replaceList(sessions);
     await Promise.all(
       this.sessions.map((s) => this.refreshSession(s.session_id)),
@@ -289,17 +306,17 @@ export class Store {
   }
 
   async #loadStatus(sessionId: string, blockId: string) {
-    const blockMethod = (method: string) =>
-      this.rex.call("block.method", {
+    const blockMethod = <T>(method: string) =>
+      this.rex.call<T>("block.method", {
         session_id: sessionId,
         block_id: blockId,
         method,
         args: {},
       });
     const [statusResult, processResult, portsResult] = await Promise.all([
-      blockMethod("program_status"),
-      blockMethod("process").catch(() => null),
-      blockMethod("ports").catch(() => null),
+      blockMethod<{ records?: StatusRecord[] }>("program_status"),
+      blockMethod<ProcessResult | null>("process").catch(() => null),
+      blockMethod<unknown>("ports").catch(() => null),
     ]);
     const records: StatusRecord[] = statusResult?.records ?? [];
     const status = pickStatus(records);
@@ -318,7 +335,7 @@ export class Store {
     const portsSnapshot = parseBlockPortsSnapshot(portsResult);
     if (portsSnapshot) this.ports.set(blockId, portsSnapshot);
     if (!this.titles.has(blockId)) {
-      const { title } = await blockMethod("title");
+      const { title } = await blockMethod<{ title?: unknown }>("title");
       if (typeof title === "string") this.titles.set(blockId, title);
     }
     this.#emit();
@@ -371,17 +388,19 @@ export class Store {
     ) {
       this.#listReload.run("list", () => void this.#reloadList());
     } else if (type === "session_event") {
-      this.#onSessionEvent(payload.session_id, payload.event);
+      const { session_id, event } = payload as SessionEvent;
+      this.#onSessionEvent(session_id, event);
     }
   }
 
   #onSessionEvent(sessionId: string, event: RexEvent) {
+    const payload = event.payload as Record<string, unknown> | undefined;
     if (event.type === "block_event")
-      return this.#onBlockEvent(sessionId, event.payload ?? {});
+      return this.#onBlockEvent(sessionId, event.payload as BlockEventPayload);
     if (event.type === "session_label_changed")
-      this.#relabel(sessionId, event.payload?.label);
+      this.#relabel(sessionId, payload?.label);
     if (event.type === "block_closed") {
-      const closedId = event.payload?.block_id;
+      const closedId = payload?.block_id;
       if (typeof closedId === "string") {
         this.#statusLoad.cancel(closedId);
         this.status.delete(closedId);
@@ -396,19 +415,7 @@ export class Store {
 
   #onBlockEvent(
     sessionId: string,
-    {
-      name = "",
-      block_id: blockId,
-      payload,
-    }: {
-      name?: string;
-      block_id: string;
-      payload?: {
-        title?: unknown;
-        foreground?: ProcessEntry | null;
-        ancestors?: ProcessEntry[] | null;
-      };
-    },
+    { name = "", block_id: blockId, payload }: BlockEventPayload,
   ) {
     if (name.startsWith("program_status"))
       this.#loadStatusSoon(sessionId, blockId);

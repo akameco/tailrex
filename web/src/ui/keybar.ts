@@ -1,3 +1,4 @@
+import { tryCapturePointer, tryReleasePointer, tryVibrate } from "../dom.ts";
 import {
   classifyKeyGesture,
   createTrackpadState,
@@ -106,12 +107,6 @@ function icon(name: keyof typeof ICONS) {
     svg.append(path);
   }
   return svg;
-}
-
-function vibrate(ms: number) {
-  try {
-    navigator.vibrate?.(ms);
-  } catch {}
 }
 
 function toggleSoftKeyboard() {
@@ -295,10 +290,7 @@ function attachStandardKeyEvents(button: HTMLButtonElement, key: KeyDef) {
     button.classList.remove("is-pressed", "is-flick");
     hidePopup();
     if (pointerId !== null) {
-      try {
-        if (button.hasPointerCapture(pointerId))
-          button.releasePointerCapture(pointerId);
-      } catch {}
+      tryReleasePointer(button, pointerId);
     }
     pointerId = null;
   };
@@ -324,9 +316,7 @@ function attachStandardKeyEvents(button: HTMLButtonElement, key: KeyDef) {
     velocityX = 0;
     gesture = "tap";
     longPressFired = false;
-    try {
-      button.setPointerCapture(e.pointerId);
-    } catch {}
+    tryCapturePointer(button, e.pointerId);
     button.classList.add("is-pressed");
     showPopup(button, popupTextFor(false), false);
 
@@ -335,7 +325,7 @@ function attachStandardKeyEvents(button: HTMLButtonElement, key: KeyDef) {
       longPressTimer = setTimeout(() => {
         longPressFired = true;
         cleanup();
-        vibrate(10);
+        tryVibrate(10);
         runLongPress();
       }, LONG_PRESS_MS);
     }
@@ -377,7 +367,7 @@ function attachStandardKeyEvents(button: HTMLButtonElement, key: KeyDef) {
         clearTimers();
         button.classList.add("is-flick");
         showPopup(button, popupTextFor(true), true);
-        vibrate(8);
+        tryVibrate(8);
       } else {
         button.classList.remove("is-flick");
         showPopup(button, popupTextFor(false), false);
@@ -511,10 +501,7 @@ function createCursorPad(): HTMLDivElement {
     delete pad.dataset.dir;
     hidePopup();
     if (pointerId !== null) {
-      try {
-        if (pad.hasPointerCapture(pointerId))
-          pad.releasePointerCapture(pointerId);
-      } catch {}
+      tryReleasePointer(pad, pointerId);
     }
     pointerId = null;
   };
@@ -529,9 +516,7 @@ function createCursorPad(): HTMLDivElement {
     trackpad = createTrackpadState(e.clientX, e.clientY);
     repeated = false;
 
-    try {
-      pad.setPointerCapture(e.pointerId);
-    } catch {}
+    tryCapturePointer(pad, e.pointerId);
 
     const activeZone = isLeftHalf ? upZone : downZone;
     activeZone.classList.add("is-pressed");
@@ -540,10 +525,10 @@ function createCursorPad(): HTMLDivElement {
     repeatDelay = setTimeout(() => {
       repeated = true;
       input.pressKey(tapKey);
-      vibrate(4);
+      tryVibrate(4);
       repeatInterval = setInterval(() => {
         input.pressKey(tapKey);
-        vibrate(4);
+        tryVibrate(4);
       }, REPEAT_INTERVAL_MS);
     }, REPEAT_DELAY_MS);
   });
@@ -560,7 +545,7 @@ function createCursorPad(): HTMLDivElement {
     pad.classList.add("is-scrubbing");
 
     for (const k of step.keys) input.pressKey(k);
-    if (step.keys.length > 0) vibrate(6);
+    if (step.keys.length > 0) tryVibrate(6);
     if (step.lastDirection) {
       pad.dataset.dir = ARROW_DIR_ATTR[step.lastDirection];
       showPopup(pad, ARROW_SYMBOL[step.lastDirection], true);

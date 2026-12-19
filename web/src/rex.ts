@@ -10,8 +10,26 @@ export class RexRequestError extends Error {
   }
 }
 
-export type RexEvent = { type: string; payload: any };
+export type RexEvent = { type: string; payload: unknown };
 export type SessionEvent = { session_id: string; event: RexEvent };
+export type BlockMethodResult = Record<string, unknown>;
+export type SessionCreated = { session_id: string };
+export type WindowCreated = { window_id: string };
+export type BlocksCreated = { block_ids?: string[]; block_id: string };
+export type DataTicket = { ticket: string };
+type FocusedWindow = { focused_block_id?: string };
+export type AttachedSession = {
+  view?: { windows?: FocusedWindow[] };
+  windows?: FocusedWindow[];
+};
+
+type ControlMessage =
+  | {
+      type: "welcome";
+      client?: { id?: string; reconnect_token?: string; resumed?: boolean };
+    }
+  | { type: "response"; id: string; error?: RexError; payload?: unknown }
+  | { type: "event"; payload: RexEvent };
 export type ControlState = "connecting" | "open" | "closed";
 export type SocketFactory = (url: string, protocol: string) => WebSocket;
 
@@ -22,7 +40,7 @@ const backoff = (attempt: number, base: number, max: number) =>
 
 type ClientInfo = { name: string; version: string; platform: string };
 type Pending = {
-  resolve: (value: any) => void;
+  resolve: (value: unknown) => void;
   reject: (error: Error) => void;
 };
 
@@ -114,7 +132,7 @@ export class RexControl {
     ws.onmessage = ({ data }) => {
       this.#heardAt = Date.now();
       this.#stopProbe();
-      const message = parseJson(String(data));
+      const message = parseJson(String(data)) as ControlMessage | null;
       if (message?.type === "welcome") {
         welcomed = true;
         this.#reconnectAttempt = 0;
@@ -210,12 +228,12 @@ export class RexControl {
     ws?.close(1000);
   }
 
-  call<T = any>(method: string, payload?: unknown): Promise<T> {
+  call<T = unknown>(method: string, payload?: unknown): Promise<T> {
     const ws = this.#ws;
     if (!ws || this.state !== "open")
       return Promise.reject(new Error("not connected"));
     const id = String(this.#nextRequestId++);
-    const { promise, resolve, reject } = Promise.withResolvers<T>();
+    const { promise, resolve, reject } = Promise.withResolvers<unknown>();
     this.#pending.set(id, { resolve, reject });
     ws.send(
       JSON.stringify({
@@ -225,11 +243,11 @@ export class RexControl {
         ...(payload !== undefined && { payload }),
       }),
     );
-    return promise;
+    return promise as Promise<T>;
   }
 }
 
-function parseJson(text: string): any {
+function parseJson(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
@@ -407,7 +425,9 @@ export class ApcFilter {
           const separator = body.indexOf(";");
           const nonce = separator >= 0 ? body.slice(0, separator) : "";
           const message =
-            nonce === this.nonce ? parseJson(body.slice(separator + 1)) : null;
+            nonce === this.nonce
+              ? (parseJson(body.slice(separator + 1)) as RexMessage | null)
+              : null;
           if (message) {
             this.onMessage(message);
           } else {

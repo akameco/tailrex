@@ -3,7 +3,13 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { rexSocketPath, rexSocketUrl } from "../server/rexsocket";
-import { RexControl } from "../web/src/rex";
+import {
+  RexControl,
+  type AttachedSession,
+  type BlocksCreated,
+  type DataTicket,
+  type SessionCreated,
+} from "../web/src/rex";
 import { TermStream } from "../web/src/termstream";
 import { frameToText, loadVtModule, VtTerminal } from "../web/src/vt";
 
@@ -30,7 +36,7 @@ const writeToShell = (data: string) =>
   });
 
 async function rexScreenText(): Promise<string> {
-  const res = await rex.call("block.method", {
+  const res = await rex.call<{ content?: string }>("block.method", {
     session_id: sessionId,
     block_id: blockId,
     method: "format",
@@ -47,7 +53,7 @@ beforeAll(async () => {
     platform: "other",
   });
   await rex.connect();
-  const created = await rex.call("session.create", {
+  const created = await rex.call<SessionCreated>("session.create", {
     label: "rex-web-test",
     initial_windows: [
       {
@@ -57,10 +63,13 @@ beforeAll(async () => {
     ],
   });
   sessionId = created.session_id;
-  const view = await rex.call("session.attach", { session_id: sessionId });
+  const view = await rex.call<AttachedSession>("session.attach", {
+    session_id: sessionId,
+  });
   blockId =
     view.view?.windows?.[0]?.focused_block_id ??
-    view.windows?.[0]?.focused_block_id;
+    view.windows?.[0]?.focused_block_id ??
+    "";
   expect(blockId).toStartWith("block:");
   await sleep(800);
   await writeToShell("printf '\\033[1;31mRED\\033[0m 日本語 ok\\n'\n");
@@ -84,7 +93,7 @@ test.skipIf(!enabled)(
       async () => (await Bun.file(wasmPath).arrayBuffer()) as ArrayBuffer,
     );
     const vt = await VtTerminal.create(mod);
-    const { ticket } = await rex.call("data.connect", {
+    const { ticket } = await rex.call<DataTicket>("data.connect", {
       session_id: sessionId,
       block_id: blockId,
       data_ref_id: "terminal",
@@ -128,7 +137,7 @@ test.skipIf(!enabled)(
     const mod = await loadVtModule(
       async () => (await Bun.file(wasmPath).arrayBuffer()) as ArrayBuffer,
     );
-    const created = await rex.call("session.new_window", {
+    const created = await rex.call<BlocksCreated>("session.new_window", {
       session_id: sessionId,
       layout: { block: { flavor: "com.superlogical.terminal.shell" } },
     });
@@ -136,7 +145,7 @@ test.skipIf(!enabled)(
     expect(newBlockId).toStartWith("block:");
 
     const vt = await VtTerminal.create(mod);
-    const { ticket } = await rex.call("data.connect", {
+    const { ticket } = await rex.call<DataTicket>("data.connect", {
       session_id: sessionId,
       block_id: newBlockId,
       data_ref_id: "terminal",

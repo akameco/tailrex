@@ -35,7 +35,7 @@ const INLINE_TEXT_MIMES = new Set([
   "application/x-ndjson",
 ]);
 
-const BRACKETED_PASTE_SEQUENCE = /\x1b\[20[01]~/;
+const BRACKETED_PASTE_MARKERS = ["\x1b[200~", "\x1b[201~"];
 const utf8FatalDecoder = new TextDecoder("utf-8", { fatal: true });
 
 export type FilePickerOptions = {
@@ -107,7 +107,8 @@ export async function readInlineText(
   } catch {
     return null;
   }
-  if (BRACKETED_PASTE_SEQUENCE.test(text)) return null;
+  if (BRACKETED_PASTE_MARKERS.some((marker) => text.includes(marker)))
+    return null;
   return text.replace(/\r\n?/g, "\n");
 }
 

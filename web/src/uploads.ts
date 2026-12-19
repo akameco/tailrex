@@ -156,17 +156,15 @@ export function pickFiles({
 }
 
 export async function pasteClipboard() {
-  if (navigator.clipboard?.readText) {
-    try {
-      const text = await navigator.clipboard.readText();
-      if (!text) {
-        toast(t("クリップボードが空です", "Clipboard is empty"));
-        return;
-      }
-      sink.paste(text);
-      toast(t("貼り付けました", "Pasted"));
-      return;
-    } catch {}
+  const text = await navigator.clipboard?.readText?.().catch(() => undefined);
+  if (text === "") {
+    toast(t("クリップボードが空です", "Clipboard is empty"));
+    return;
+  }
+  if (text !== undefined) {
+    sink.paste(text);
+    toast(t("貼り付けました", "Pasted"));
+    return;
   }
   const manual = await dialog({
     title: t("貼り付け", "Paste"),

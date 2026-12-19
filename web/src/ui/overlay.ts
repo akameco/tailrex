@@ -200,13 +200,11 @@ function legacyCopy(text: string): boolean {
 }
 
 export async function writeClipboard(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {}
-  return legacyCopy(text);
+  const written = await navigator.clipboard?.writeText?.(text).then(
+    () => true,
+    () => false,
+  );
+  return written || legacyCopy(text);
 }
 
 export async function copyOrShow(

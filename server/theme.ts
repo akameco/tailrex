@@ -140,15 +140,21 @@ export function parseRexPreferencesXml(xml: string): RexPreferences {
   prefs.lightThemeID = readString("Workspace.lightThemeID");
 
   const customVal = extractPlistValue(xml, "Workspace.customThemes");
-  if (customVal?.tag === "data") {
-    try {
-      const cleaned = customVal.body.replace(/\s+/g, "");
-      const jsonText = Buffer.from(cleaned, "base64").toString("utf8");
-      const parsed: unknown = JSON.parse(jsonText);
-      if (Array.isArray(parsed)) prefs.customThemes = parsed;
-    } catch {}
-  }
+  if (customVal?.tag === "data")
+    prefs.customThemes = decodeCustomThemes(customVal.body);
   return prefs;
+}
+
+function decodeCustomThemes(base64: string): unknown[] | undefined {
+  try {
+    const jsonText = Buffer.from(base64.replace(/\s+/g, ""), "base64").toString(
+      "utf8",
+    );
+    const parsed: unknown = JSON.parse(jsonText);
+    return Array.isArray(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function resolveMacRexTheme(
@@ -219,8 +225,10 @@ async function loadBuiltinThemes(): Promise<unknown[]> {
       cachedBuiltinThemes = { mtimeMs, themes: parsed };
       return parsed;
     }
-  } catch {}
-  return [];
+    return [];
+  } catch {
+    return [];
+  }
 }
 
 async function isMacDarkMode(): Promise<boolean> {

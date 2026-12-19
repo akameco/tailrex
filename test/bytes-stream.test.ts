@@ -3,7 +3,12 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { rexSocketPath, rexSocketUrl } from "../server/rexsocket";
-import { RexControl, type SocketFactory } from "../web/src/rex";
+import {
+  RexControl,
+  type AttachedSession,
+  type SessionCreated,
+  type SocketFactory,
+} from "../web/src/rex";
 import { DownloadError, downloadBytes } from "../web/src/rex-bytes";
 
 type MockSocket = {
@@ -192,7 +197,7 @@ beforeAll(async () => {
     platform: "other",
   });
   await rex.connect();
-  const created = await rex.call("session.create", {
+  const created = await rex.call<SessionCreated>("session.create", {
     label: "rex-web-bytes-test",
     initial_windows: [
       {
@@ -202,10 +207,13 @@ beforeAll(async () => {
     ],
   });
   sessionId = created.session_id;
-  const view = await rex.call("session.attach", { session_id: sessionId });
+  const view = await rex.call<AttachedSession>("session.attach", {
+    session_id: sessionId,
+  });
   blockId =
     view.view?.windows?.[0]?.focused_block_id ??
-    view.windows?.[0]?.focused_block_id;
+    view.windows?.[0]?.focused_block_id ??
+    "";
 });
 
 afterAll(async () => {
@@ -226,12 +234,15 @@ test.skipIf(!enabled)(
     const expected = new TextEncoder().encode("hello rex download\n日本語\n");
     writeFileSync(sampleFile, expected);
 
-    const meta = await rex.call("block.method", {
-      session_id: sessionId,
-      block_id: blockId,
-      method: "download_begin",
-      args: { ref: `download:${crypto.randomUUID()}`, path: sampleFile },
-    });
+    const meta = await rex.call<{ name: string; size: number; ticket: string }>(
+      "block.method",
+      {
+        session_id: sessionId,
+        block_id: blockId,
+        method: "download_begin",
+        args: { ref: `download:${crypto.randomUUID()}`, path: sampleFile },
+      },
+    );
     expect(meta.name).toBe("hello.txt");
     expect(meta.size).toBe(expected.byteLength);
 

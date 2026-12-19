@@ -1,3 +1,4 @@
+import { tryCapturePointer, tryReleasePointer, tryVibrate } from "../dom.ts";
 import {
   clearScreen,
   closePane,
@@ -749,7 +750,9 @@ export function setUpPaneMenu() {
         nextAttentionTarget.sessionId,
         nextAttentionTarget.windowId,
         nextAttentionTarget.blockId,
-        { focusOnMac: true },
+        {
+          focusOnMac: true,
+        },
       );
     }
   });
@@ -802,9 +805,7 @@ export function setUpPaneMenu() {
       }
     }
     if (best.blockId !== app.current?.blockId) {
-      try {
-        navigator.vibrate?.(6);
-      } catch {}
+      tryVibrate(6);
       select(session.session_id, window.window_id, best.blockId, {
         focusOnMac: true,
       });
@@ -823,9 +824,7 @@ export function setUpPaneMenu() {
     if (!scrubbing) {
       if (Math.abs(e.clientX - scrubStartX) < 6) return;
       scrubbing = true;
-      try {
-        pillWrap.setPointerCapture(e.pointerId);
-      } catch {}
+      tryCapturePointer(pillWrap, e.pointerId);
     }
     selectPaneAtClientX(e.clientX);
   });
@@ -835,10 +834,7 @@ export function setUpPaneMenu() {
     scrubPointerId = null;
     scrubbing = false;
     scrubTargets = null;
-    try {
-      if (pillWrap.hasPointerCapture(e.pointerId))
-        pillWrap.releasePointerCapture(e.pointerId);
-    } catch {}
+    tryReleasePointer(pillWrap, e.pointerId);
   };
   pillWrap.addEventListener("pointerup", endScrub);
   pillWrap.addEventListener("pointercancel", endScrub);

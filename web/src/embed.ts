@@ -21,13 +21,17 @@ async function deliver(message: SendMessage) {
   if (message.enter) pressKey("enter");
 }
 
+async function fetchFrameOrigins(): Promise<string[]> {
+  const body = (await (await fetch("./api/frame-origins")).json()) as {
+    origins?: string[];
+  };
+  return body.origins ?? [];
+}
+
 export async function setUpEmbedding() {
   if (!embedded) return;
   document.documentElement.classList.add("embedded");
-  let origins: string[] = [];
-  try {
-    origins = (await (await fetch("./api/frame-origins")).json()).origins ?? [];
-  } catch {}
+  const origins = await fetchFrameOrigins().catch((): string[] => []);
   addEventListener("message", async (event) => {
     if (event.source !== window.parent || !origins.includes(event.origin))
       return;

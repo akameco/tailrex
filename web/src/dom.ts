@@ -33,3 +33,30 @@ export function h<K extends keyof HTMLElementTagNameMap>(
 
 export const nextFrame = () =>
   new Promise((resolve) => requestAnimationFrame(resolve));
+
+export function tryCapturePointer(el: Element, pointerId: number): boolean {
+  try {
+    el.setPointerCapture(pointerId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function tryReleasePointer(el: Element, pointerId: number): boolean {
+  try {
+    if (!el.hasPointerCapture(pointerId)) return false;
+    el.releasePointerCapture(pointerId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function tryVibrate(ms: number): boolean {
+  try {
+    return navigator.vibrate?.(ms) ?? false;
+  } catch {
+    return false;
+  }
+}

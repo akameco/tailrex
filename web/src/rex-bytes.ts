@@ -107,9 +107,7 @@ export function downloadBytes(
     };
 
     const onAbort = () => {
-      try {
-        ws.close(NORMAL_CLOSURE);
-      } catch {}
+      closeQuietly(ws);
       finishReject(abortError());
     };
 
@@ -130,16 +128,12 @@ export function downloadBytes(
         ) {
           welcomed = true;
         } else if (bytes[0] === DataFrame.reject) {
-          try {
-            ws.close(NORMAL_CLOSURE);
-          } catch {}
+          closeQuietly(ws);
           finishReject(
             new DownloadError("rejected", `rejected (${bytes[1] ?? 0})`),
           );
         } else {
-          try {
-            ws.close(NORMAL_CLOSURE);
-          } catch {}
+          closeQuietly(ws);
           finishReject(
             new DownloadError("protocol", "unexpected stream response"),
           );
@@ -153,9 +147,7 @@ export function downloadBytes(
       }
 
       if (totalBytes + bytes.length > maxBytes) {
-        try {
-          ws.close(NORMAL_CLOSURE);
-        } catch {}
+        closeQuietly(ws);
         finishReject(
           new DownloadError("too_large", `file exceeds ${maxBytes} bytes`),
         );
@@ -196,4 +188,13 @@ export function downloadBytes(
       );
     };
   });
+}
+
+function closeQuietly(ws: WebSocket): boolean {
+  try {
+    ws.close(NORMAL_CLOSURE);
+    return true;
+  } catch {
+    return false;
+  }
 }

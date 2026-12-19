@@ -4,7 +4,7 @@ import type { TerminalModes } from "./core/mouse-report";
 import { isSameTheme, normalizeTheme, type TerminalTheme } from "./core/theme";
 import type { Point } from "./core/zoom";
 import { ReflowView } from "./reflow-view";
-import type { RexControl, RexMessage } from "./rex";
+import type { DataTicket, RexControl, RexMessage } from "./rex";
 import { Renderer } from "./renderer";
 import { TermStream } from "./termstream";
 import {
@@ -322,7 +322,7 @@ export class TerminalView {
         VtTerminal.create(this.options.module),
       ]);
       if (this.#disposed) return vt.dispose();
-      const { ticket } = await this.#rex.call("data.connect", {
+      const { ticket } = await this.#rex.call<DataTicket>("data.connect", {
         session_id: this.sessionId,
         block_id: this.blockId,
         data_ref_id: "terminal",
