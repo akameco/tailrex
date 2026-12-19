@@ -130,6 +130,7 @@
     z-index: 10;
     transform: translateX(-30%);
     transition: transform 0.32s var(--ease-spring);
+    touch-action: pan-y;
 
     .sidebar-open & {
       transform: translateX(0);
@@ -174,6 +175,10 @@
     #scrim,
     #main {
       transition: none !important;
+    }
+
+    #main {
+      box-shadow: -8px 0 28px rgb(0 0 0 / 0.45);
     }
   }
 
