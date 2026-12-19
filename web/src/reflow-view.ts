@@ -10,6 +10,11 @@ export class ReflowView {
   #lastBuiltAt = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #disposed = false;
+  #lastSource: VtTerminal | null = null;
+  #lastGeneration = -1;
+  #lastCols = 0;
+  #lastRows = 0;
+  #buildSeq = 0;
 
   constructor(private readonly module: WebAssembly.Module) {}
 
@@ -39,6 +44,7 @@ export class ReflowView {
 
   async build(source: VtTerminal, grid: Grid): Promise<Frame | null> {
     if (this.#disposed) return null;
+    const seq = ++this.#buildSeq;
     this.#lastBuiltAt = performance.now();
     this.#copy ??= VtTerminal.create(this.module);
     const copy = await this.#copy;
@@ -47,15 +53,37 @@ export class ReflowView {
       return null;
     }
     this.#copyReady = copy;
-    copy.initBlank(grid.cols, grid.rows);
-    copy.write(source.formatVt());
+    if (seq !== this.#buildSeq) return null;
+
+    const upToDate =
+      source === this.#lastSource &&
+      source.writeGeneration === this.#lastGeneration &&
+      grid.cols === this.#lastCols &&
+      grid.rows === this.#lastRows;
+
+    if (!upToDate) {
+      copy.initBlank(grid.cols, grid.rows);
+      copy.write(source.formatVt());
+      this.#lastSource = source;
+      this.#lastGeneration = source.writeGeneration;
+      this.#lastCols = grid.cols;
+      this.#lastRows = grid.rows;
+    }
+
     copy.scrollToBottom();
     this.linesFromBottom = Math.min(this.linesFromBottom, copy.scrollbackRows());
     copy.scroll(-this.linesFromBottom);
     const frame = copy.render();
-    const sourceColors = source.render();
-    if (frame && sourceColors) Object.assign(frame, { bg: sourceColors.bg, fg: sourceColors.fg });
+    const sourceColors = source.getColors() ?? source.render();
+    if (frame && sourceColors) {
+      frame.bg = sourceColors.bg;
+      frame.fg = sourceColors.fg;
+    }
     return frame;
+  }
+
+  [Symbol.dispose]() {
+    this.dispose();
   }
 
   dispose() {
@@ -63,5 +91,6 @@ export class ReflowView {
     clearTimeout(this.#timer);
     this.#copyReady?.dispose();
     this.#copyReady = null;
+    this.#lastSource = null;
   }
 }

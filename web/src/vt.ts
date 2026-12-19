@@ -33,6 +33,8 @@ export const colorOf = (word: number) => (word & HAS_COLOR ? word & RGB_MASK : n
 
 const SUCCESS = 0;
 const U32_SLOT_BYTES = 8;
+const SCRATCH_BYTES = 64 * 1024;
+const utf8Decoder = new TextDecoder();
 
 type Exports = {
   memory: WebAssembly.Memory;
@@ -49,16 +51,30 @@ type Exports = {
   rv_render(rv: number): number;
   rv_format_vt(rv: number, lengthPointer: number): number;
   rv_scrollback_rows(rv: number): number;
+  rv_has_clipboard?(rv: number): number;
   rv_take_clipboard?(rv: number, lengthPointer: number): number;
   rv_set_theme?(rv: number, fg: number, bg: number, cursor: number, palette: number, paletteLen: number): number;
   rv_has_default_colors?(rv: number): number;
+  rv_colors?(rv: number, outPointer: number): number;
 };
 
 let compiled: Promise<WebAssembly.Module> | null = null;
 
-export const loadVtModule = (source: () => Promise<ArrayBuffer>) =>
+export const loadVtModule = (source: () => Promise<Response | ArrayBuffer>) =>
   (compiled ??= source()
-    .then((bytes) => WebAssembly.compile(bytes))
+    .then(async (resOrBuf) => {
+      if (resOrBuf instanceof Response) {
+        if (typeof WebAssembly.compileStreaming === "function") {
+          try {
+            return await WebAssembly.compileStreaming(Promise.resolve(resOrBuf.clone()));
+          } catch {
+            // Fall back to ArrayBuffer compilation when streaming isn't accepted.
+          }
+        }
+        return WebAssembly.compile(await resOrBuf.arrayBuffer());
+      }
+      return WebAssembly.compile(resOrBuf);
+    })
     .catch((error) => {
       compiled = null;
       throw error;
@@ -80,8 +96,17 @@ export const DecMode = {
 
 export class VtTerminal {
   restored = false;
+  writeGeneration = 0;
   readonly #exports: Exports;
   readonly #rv: number;
+  readonly #slotPtr: number;
+  readonly #scratchPtr: number;
+  #memBuf: ArrayBuffer | null = null;
+  #u8!: Uint8Array;
+  #u32!: Uint32Array;
+  #dv!: DataView;
+  #frameBuffers: [Uint32Array, Uint32Array] = [new Uint32Array(0), new Uint32Array(0)];
+  #frameBufIndex = 0;
   #disposed = false;
 
   static async create(module: WebAssembly.Module): Promise<VtTerminal> {
@@ -92,7 +117,24 @@ export class VtTerminal {
   private constructor(exports: Exports) {
     this.#exports = exports;
     this.#rv = exports.rv_new();
-    if (!this.#rv) throw new Error("rv_new failed");
+    this.#slotPtr = exports.ghostty_wasm_alloc(U32_SLOT_BYTES);
+    this.#scratchPtr = exports.ghostty_wasm_alloc(SCRATCH_BYTES);
+    if (!this.#rv || !this.#slotPtr || !this.#scratchPtr) {
+      if (this.#slotPtr) exports.ghostty_wasm_free(this.#slotPtr, U32_SLOT_BYTES);
+      if (this.#scratchPtr) exports.ghostty_wasm_free(this.#scratchPtr, SCRATCH_BYTES);
+      if (this.#rv) exports.rv_free(this.#rv);
+      throw new Error("rv_new failed");
+    }
+    this.#syncMemory();
+  }
+
+  #syncMemory() {
+    const buf = this.#exports.memory.buffer;
+    if (this.#memBuf === buf) return;
+    this.#memBuf = buf;
+    this.#u8 = new Uint8Array(buf);
+    this.#u32 = new Uint32Array(buf);
+    this.#dv = new DataView(buf);
   }
 
   #withAllocation<T>(bytes: number, use: (pointer: number) => T): T {
@@ -106,50 +148,59 @@ export class VtTerminal {
   }
 
   #withBytes<T>(data: Uint8Array, use: (pointer: number) => T): T {
-    return this.#withAllocation(Math.max(1, data.length), (pointer) => {
-      new Uint8Array(this.#exports.memory.buffer, pointer, data.length).set(data);
+    if (data.length <= SCRATCH_BYTES) {
+      this.#syncMemory();
+      this.#u8.set(data, this.#scratchPtr);
+      return use(this.#scratchPtr);
+    }
+    return this.#withAllocation(data.length, (pointer) => {
+      this.#syncMemory();
+      this.#u8.set(data, pointer);
       return use(pointer);
     });
   }
 
   #readU32(pointer: number) {
-    return new DataView(this.#exports.memory.buffer).getUint32(pointer, true);
+    this.#syncMemory();
+    return this.#dv.getUint32(pointer, true);
   }
 
   restore(data: Uint8Array): number | null {
     if (this.#disposed) return null;
-    return this.#withAllocation(U32_SLOT_BYTES, (consumed) => {
-      const result = this.#withBytes(data, (pointer) => this.#exports.rv_restore(this.#rv, pointer, data.length, consumed));
-      if (result !== SUCCESS) return null;
-      this.restored = true;
-      return this.#readU32(consumed);
-    });
+    const result = this.#withBytes(data, (pointer) => this.#exports.rv_restore(this.#rv, pointer, data.length, this.#slotPtr));
+    if (result !== SUCCESS) return null;
+    this.restored = true;
+    this.writeGeneration++;
+    return this.#readU32(this.#slotPtr);
   }
 
   initBlank(cols: number, rows: number) {
     if (this.#disposed) return;
     this.#exports.rv_init_blank(this.#rv, cols, rows);
     this.restored = true;
+    this.writeGeneration++;
   }
 
   write(data: Uint8Array) {
-    if (this.#disposed) return;
-    if (data.length) this.#withBytes(data, (pointer) => this.#exports.rv_write(this.#rv, pointer, data.length));
+    if (this.#disposed || !data.length) return;
+    this.#withBytes(data, (pointer) => this.#exports.rv_write(this.#rv, pointer, data.length));
+    this.writeGeneration++;
   }
 
   takeClipboard(): string | null {
     const take = this.#exports.rv_take_clipboard;
     if (this.#disposed || !take) return null;
-    return this.#withAllocation(U32_SLOT_BYTES, (lengthSlot) => {
-      const pointer = take(this.#rv, lengthSlot);
-      if (!pointer) return null;
-      return new TextDecoder().decode(new Uint8Array(this.#exports.memory.buffer, pointer, this.#readU32(lengthSlot)));
-    });
+    if (this.#exports.rv_has_clipboard?.(this.#rv) === 0) return null;
+    const pointer = take(this.#rv, this.#slotPtr);
+    if (!pointer) return null;
+    const len = this.#readU32(this.#slotPtr);
+    return utf8Decoder.decode(this.#u8.subarray(pointer, pointer + len));
   }
 
   resize(cols: number, rows: number, cellWidth = 0, cellHeight = 0) {
     if (this.#disposed) return;
     this.#exports.rv_resize(this.#rv, cols, rows, cellWidth, cellHeight);
+    this.writeGeneration++;
   }
 
   scroll(delta: number) {
@@ -169,11 +220,9 @@ export class VtTerminal {
 
   formatVt(): Uint8Array {
     if (this.#disposed) return new Uint8Array(0);
-    return this.#withAllocation(U32_SLOT_BYTES, (lengthSlot) => {
-      const pointer = this.#exports.rv_format_vt(this.#rv, lengthSlot);
-      const length = this.#readU32(lengthSlot);
-      return pointer && length ? new Uint8Array(this.#exports.memory.buffer, pointer, length).slice() : new Uint8Array(0);
-    });
+    const pointer = this.#exports.rv_format_vt(this.#rv, this.#slotPtr);
+    const length = this.#readU32(this.#slotPtr);
+    return pointer && length ? this.#u8.slice(pointer, pointer + length) : new Uint8Array(0);
   }
 
   isModeOn(mode: number, ansi = false): boolean {
@@ -183,6 +232,17 @@ export class VtTerminal {
 
   hasDefaultColors(): boolean {
     return !this.#disposed && this.#exports.rv_has_default_colors?.(this.#rv) === 1;
+  }
+
+  getColors(): { bg: number; fg: number } | null {
+    const read = this.#exports.rv_colors;
+    if (this.#disposed || !read) return null;
+    if (read(this.#rv, this.#slotPtr) !== 1) return null;
+    this.#syncMemory();
+    return {
+      bg: this.#dv.getUint32(this.#slotPtr, true),
+      fg: this.#dv.getUint32(this.#slotPtr + 4, true),
+    };
   }
 
   setTheme(theme: TerminalTheme) {
@@ -201,6 +261,7 @@ export class VtTerminal {
       .filter((entry): entry is { index: number; rgb: number } => entry !== null);
     if (entries.length === 0) {
       set(this.#rv, fg, bg, cursor, 0, 0);
+      this.writeGeneration++;
       return;
     }
     const words = new Uint32Array(entries.length * 2);
@@ -209,20 +270,30 @@ export class VtTerminal {
       words[i * 2 + 1] = entries[i]!.rgb;
     }
     this.#withAllocation(words.byteLength, (pointer) => {
-      new Uint32Array(this.#exports.memory.buffer, pointer, words.length).set(words);
+      this.#syncMemory();
+      this.#u32.set(words, pointer >>> 2);
       set(this.#rv, fg, bg, cursor, pointer, entries.length);
     });
+    this.writeGeneration++;
   }
 
   render(): Frame | null {
     if (this.#disposed) return null;
     const pointer = this.#exports.rv_render(this.#rv);
     if (!pointer) return null;
-    const header = new Uint32Array(this.#exports.memory.buffer, pointer, HEADER_WORDS);
-    const cols = header[Header.cols]!;
-    const rows = header[Header.rows]!;
-    const totalWords = HEADER_WORDS + cols * rows * CELL_WORDS + header[Header.poolWords]!;
-    const words = new Uint32Array(this.#exports.memory.buffer, pointer, totalWords).slice();
+    this.#syncMemory();
+    const wordOffset = pointer >>> 2;
+    const cols = this.#u32[wordOffset + Header.cols]!;
+    const rows = this.#u32[wordOffset + Header.rows]!;
+    const totalWords = HEADER_WORDS + cols * rows * CELL_WORDS + this.#u32[wordOffset + Header.poolWords]!;
+    let buffer = this.#frameBuffers[this.#frameBufIndex]!;
+    if (buffer.length < totalWords) {
+      buffer = new Uint32Array(totalWords);
+      this.#frameBuffers[this.#frameBufIndex] = buffer;
+    }
+    buffer.set(this.#u32.subarray(wordOffset, wordOffset + totalWords));
+    this.#frameBufIndex ^= 1;
+    const words = buffer.subarray(0, totalWords);
     const cursorFlags = words[Header.cursorFlags]!;
     return {
       cols,
@@ -242,9 +313,15 @@ export class VtTerminal {
     };
   }
 
+  [Symbol.dispose]() {
+    this.dispose();
+  }
+
   dispose() {
     if (this.#disposed) return;
     this.#disposed = true;
+    this.#exports.ghostty_wasm_free(this.#slotPtr, U32_SLOT_BYTES);
+    this.#exports.ghostty_wasm_free(this.#scratchPtr, SCRATCH_BYTES);
     this.#exports.rv_free(this.#rv);
   }
 }

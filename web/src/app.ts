@@ -11,7 +11,7 @@ export const DATA_URL = `${websocketOrigin}/api/data`;
 
 export const rex = new RexControl(CONTROL_URL, { name: "rex-web", version: "0.1.0", platform: "web" });
 export const store = new Store(rex);
-export const vtModule = loadVtModule(() => fetch("./rexvt.wasm").then((response) => response.arrayBuffer()));
+export const vtModule = loadVtModule(() => fetch("./rexvt.wasm"));
 
 export type PaneTarget = { sessionId: string; windowId: string; blockId: string };
 
