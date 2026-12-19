@@ -907,4 +907,62 @@ describe("PaneManager pool and swipe lifecycle", () => {
 
     manager.disposeAll();
   });
+
+  test("onVisibility(true) cancels pending warm sibling timers", async () => {
+    const container = installStubDom();
+    const sessions = makeSessions();
+    const created: string[] = [];
+    const visibilityCalls: boolean[] = [];
+
+    const manager = new PaneManager({
+      getContainer: () => container as unknown as HTMLElement,
+      getSessions: () => sessions,
+      createView: (target) => {
+        created.push(target.blockId);
+        return {
+          sessionId: target.sessionId,
+          blockId: target.blockId,
+          mounted: true,
+          focused: false,
+          setActive() {},
+          prepareForShow() {},
+          async waitForFirstFrame() {
+            return true;
+          },
+          setFontSize() {},
+          setReflow() {},
+          setFit() {},
+          pauseFit() {
+            return false;
+          },
+          resumeFit() {
+            return false;
+          },
+          poke() {},
+          onVisibility(hidden) {
+            visibilityCalls.push(hidden);
+          },
+          dispose() {},
+        };
+      },
+      onActiveChange: () => {},
+      prefersReducedMotion: () => true,
+      warmDelayMs: 15,
+      warmStaggerMs: 5,
+    });
+
+    await manager.show({ sessionId: "s1", windowId: "w1", blockId: "b0" }, { animate: false, direction: "none" });
+    expect(created).toEqual(["b0"]);
+    manager.onVisibility(true);
+    await Bun.sleep(40);
+    expect(created).toEqual(["b0"]);
+    expect(visibilityCalls).toEqual([true]);
+
+    manager.onVisibility(false);
+    await Bun.sleep(40);
+    expect(created).toContain("b1");
+    expect(visibilityCalls).toEqual([true, false]);
+
+    manager.disposeAll();
+  });
 });

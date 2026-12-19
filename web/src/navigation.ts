@@ -1,6 +1,6 @@
 import { DATA_URL, app, render, rex, store, vtModule, type PaneTarget } from "./app";
 import { pickBlockId } from "./core/dock";
-import { computeTransitionDirection, type TransitionDirection } from "./core/pane-transition";
+import { MAX_CACHED_PANES, MOBILE_MAX_CACHED_PANES, computeTransitionDirection, type TransitionDirection } from "./core/pane-transition";
 import { fontFamilyFor } from "./core/fonts";
 import { $ } from "./dom";
 import { fontReadySoon, loadFont } from "./fonts";
@@ -18,6 +18,7 @@ import {
   closeSidebarOnMobile,
   finishSidebarSwipe,
   isMobileSidebarOpen,
+  isTouchScreen,
   prepareSidebarForSwipe,
   setSidebarSwipeProgress,
 } from "./ui/layout";
@@ -148,6 +149,7 @@ export const paneManager = new PaneManager({
   onListSwipeEnd: finishSidebarSwipe,
   isImeFocused: () => document.activeElement === $("#ime"),
   prefersReducedMotion: () => matchMedia("(prefers-reduced-motion: reduce)").matches,
+  maxCached: isTouchScreen() ? MOBILE_MAX_CACHED_PANES : MAX_CACHED_PANES,
 });
 
 export function select(
