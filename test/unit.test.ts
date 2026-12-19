@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test";
 import { charToKey, codeToKey } from "../web/src/input";
-import { ApcFilter, RexControl, type RexEvent, type RexMessage } from "../web/src/rex";
+import {
+  ApcFilter,
+  RexControl,
+  type RexEvent,
+  type RexMessage,
+} from "../web/src/rex";
 import { Store, orderedBlocks, type WindowView } from "../web/src/store";
 
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -20,7 +25,8 @@ function run(nonce: string, chunks: string[]) {
 function mergeAdjacentText(events: (string | RexMessage)[]) {
   const out: (string | RexMessage)[] = [];
   for (const e of events) {
-    if (typeof e === "string" && typeof out.at(-1) === "string") out[out.length - 1] += e;
+    if (typeof e === "string" && typeof out.at(-1) === "string")
+      out[out.length - 1] += e;
     else out.push(e);
   }
   return out;
@@ -28,12 +34,20 @@ function mergeAdjacentText(events: (string | RexMessage)[]) {
 
 test("ApcFilter splits Rex messages out in stream order", () => {
   const msg = '\x1b_rex1;42;{"type":"resize","cols":80,"rows":24}\x1b\\';
-  expect(run("42", [`ab${msg}cd`])).toEqual(["ab", { type: "resize", cols: 80, rows: 24 }, "cd"]);
+  expect(run("42", [`ab${msg}cd`])).toEqual([
+    "ab",
+    { type: "resize", cols: 80, rows: 24 },
+    "cd",
+  ]);
 });
 
 test("ApcFilter handles a message split at every byte", () => {
   const s = 'x\x1b_rex1;7;{"type":"child_exited","exit_code":0}\x1b\\y';
-  expect(run("7", [...s])).toEqual(["x", { type: "child_exited", exit_code: 0 }, "y"]);
+  expect(run("7", [...s])).toEqual([
+    "x",
+    { type: "child_exited", exit_code: 0 },
+    "y",
+  ]);
 });
 
 test("ApcFilter passes look-alikes with the wrong nonce to the terminal", () => {
@@ -42,7 +56,9 @@ test("ApcFilter passes look-alikes with the wrong nonce to the terminal", () => 
 });
 
 test("ApcFilter leaves other escape sequences alone", () => {
-  expect(run("1", ["\x1b[31mred\x1b[0m\x1b_other\x1b\\"])).toEqual(["\x1b[31mred\x1b[0m\x1b_other\x1b\\"]);
+  expect(run("1", ["\x1b[31mred\x1b[0m\x1b_other\x1b\\"])).toEqual([
+    "\x1b[31mred\x1b[0m\x1b_other\x1b\\",
+  ]);
 });
 
 test("codeToKey maps KeyboardEvent.code to Rex key names", () => {
@@ -76,16 +92,27 @@ test("Store removes status and title when a block closes", async () => {
       return () => listeners.delete(listener);
     },
     async call(method: string) {
-      if (method === "session.view") return { revision: 1, session_id: "s1", label: "s1", windows: [] };
+      if (method === "session.view")
+        return { revision: 1, session_id: "s1", label: "s1", windows: [] };
       return {};
     },
   };
   const store = new Store(fakeRex as never);
   store.status.set("b1", { status: "blocked" });
   store.titles.set("b1", "claude");
-  store.ports.set("b1", { status: "ok", ports: [{ port: 5173, address: "127.0.0.1", protocol: "tcp" }], processes: [] });
+  store.ports.set("b1", {
+    status: "ok",
+    ports: [{ port: 5173, address: "127.0.0.1", protocol: "tcp" }],
+    processes: [],
+  });
   for (const listener of listeners) {
-    listener({ type: "session_event", payload: { session_id: "s1", event: { type: "block_closed", payload: { block_id: "b1" } } } });
+    listener({
+      type: "session_event",
+      payload: {
+        session_id: "s1",
+        event: { type: "block_closed", payload: { block_id: "b1" } },
+      },
+    });
   }
   expect(store.status.has("b1")).toBe(false);
   expect(store.titles.has("b1")).toBe(false);
@@ -101,24 +128,40 @@ test("Store loads initial ports, updates on ports_changed, and refreshes ports o
       return () => listeners.delete(listener);
     },
     async call(method: string, params?: { method?: string }) {
-      if (method === "session.attach_all") return { sessions: [{ session_id: "s1", label: "work" }] };
+      if (method === "session.attach_all")
+        return { sessions: [{ session_id: "s1", label: "work" }] };
       if (method === "session.view") {
         return {
           revision: 1,
           session_id: "s1",
           label: "work",
-          windows: [{ window_id: "w1", layers: [{ layer_id: "l1", kind: "tile", blocks: [{ block_id: "b1" }] }] }],
+          windows: [
+            {
+              window_id: "w1",
+              layers: [
+                { layer_id: "l1", kind: "tile", blocks: [{ block_id: "b1" }] },
+              ],
+            },
+          ],
         };
       }
       if (method === "block.method") {
         if (params?.method === "program_status") return { records: [] };
-        if (params?.method === "process") return { foreground: null, child: null, ancestors: null };
+        if (params?.method === "process")
+          return { foreground: null, child: null, ancestors: null };
         if (params?.method === "title") return { title: "dev" };
         if (params?.method === "ports") {
           portCalls += 1;
           return {
             status: "ok",
-            ports: [{ port: portCalls === 1 ? 5173 : 3000, address: "127.0.0.1", protocol: "tcp", pid: 42 }],
+            ports: [
+              {
+                port: portCalls === 1 ? 5173 : 3000,
+                address: "127.0.0.1",
+                protocol: "tcp",
+                pid: 42,
+              },
+            ],
             processes: [{ pid: 42, name: "node" }],
           };
         }
@@ -185,7 +228,14 @@ test("ApcFilter zero-copy plain pass-through and large chunked oversized APC flu
 });
 
 test("RexControl.close rejects in-flight requests", async () => {
-  let fakeWs: any = null;
+  type FakeSocket = {
+    readyState: number;
+    send(data: string): void;
+    close(): void;
+    onopen?: () => void;
+    onmessage?: (event: { data: string }) => void;
+  };
+  let fakeWs: FakeSocket | null = null;
   const control = new RexControl(
     "ws://localhost/api/control",
     { name: "test", version: "0", platform: "web" },
@@ -195,15 +245,18 @@ test("RexControl.close rejects in-flight requests", async () => {
         send(data: string) {
           const parsed = JSON.parse(data);
           if (parsed.type === "hello") {
-            fakeWs.onmessage?.({
-              data: JSON.stringify({ type: "welcome", client: { id: "c1", resumed: false } }),
+            fakeWs?.onmessage?.({
+              data: JSON.stringify({
+                type: "welcome",
+                client: { id: "c1", resumed: false },
+              }),
             });
           }
         },
         close() {},
       };
-      queueMicrotask(() => fakeWs.onopen?.());
-      return fakeWs as WebSocket;
+      queueMicrotask(() => fakeWs?.onopen?.());
+      return fakeWs as unknown as WebSocket;
     },
   );
   await control.connect();
@@ -215,7 +268,13 @@ test("RexControl.close rejects in-flight requests", async () => {
 test("orderedBlocks memoizes layout array per WindowView object", () => {
   const win: WindowView = {
     window_id: "w1",
-    layers: [{ layer_id: "l1", kind: "tile", blocks: [{ block_id: "b1" }, { block_id: "b2" }] }],
+    layers: [
+      {
+        layer_id: "l1",
+        kind: "tile",
+        blocks: [{ block_id: "b1" }, { block_id: "b2" }],
+      },
+    ],
   };
   const first = orderedBlocks(win);
   const second = orderedBlocks(win);

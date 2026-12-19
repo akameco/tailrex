@@ -1,5 +1,9 @@
 import { MobileNavStack, type NavView } from "../core/nav-stack";
-import { computeListSwipeFrame, PANE_TRANSITION_EASING, settleDurationMs } from "../core/pane-transition";
+import {
+  computeListSwipeFrame,
+  PANE_TRANSITION_EASING,
+  settleDurationMs,
+} from "../core/pane-transition";
 import { $ } from "../dom";
 
 const narrowScreen = matchMedia("(max-width: 900px)");
@@ -15,9 +19,12 @@ let sidebarSettleAnims: Animation[] = [];
 let settleTargetOpen: boolean | null = null;
 
 export const isTouchScreen = () => touchScreen.matches;
-export const isMobileSidebarOpen = () => narrowScreen.matches && $("#app").classList.contains("sidebar-open");
-export const isSidebarVisible = () => !narrowScreen.matches || $("#app").classList.contains("sidebar-open");
-export const canSwipeToMobileList = () => narrowScreen.matches && !$("#app").classList.contains("sidebar-open");
+export const isMobileSidebarOpen = () =>
+  narrowScreen.matches && $("#app").classList.contains("sidebar-open");
+export const isSidebarVisible = () =>
+  !narrowScreen.matches || $("#app").classList.contains("sidebar-open");
+export const canSwipeToMobileList = () =>
+  narrowScreen.matches && !$("#app").classList.contains("sidebar-open");
 
 export function onSidebarOpen(listener: () => void): () => void {
   sidebarOpenListeners.add(listener);
@@ -76,7 +83,8 @@ export function setSidebarSwipeProgress(progress: number | null) {
   const frame = computeListSwipeFrame(progress);
   $("#app").classList.add("is-swiping-sidebar");
   $("#main").style.transform = `translate3d(${frame.mainTranslatePct}%, 0, 0)`;
-  $("#sidebar").style.transform = `translate3d(${frame.sidebarTranslatePct}%, 0, 0)`;
+  $("#sidebar").style.transform =
+    `translate3d(${frame.sidebarTranslatePct}%, 0, 0)`;
   $("#scrim").style.opacity = String(frame.scrimOpacity);
 }
 
@@ -114,8 +122,14 @@ export function finishSidebarSwipe(listOpen: boolean, fromProgress: number) {
   sidebarEl.style.transform = "";
   scrimEl.style.opacity = "";
 
-  const duration = settleDurationMs(listOpen ? 1 - from.progress : from.progress);
-  const timing: KeyframeAnimationOptions = { duration, easing: PANE_TRANSITION_EASING, fill: "both" };
+  const duration = settleDurationMs(
+    listOpen ? 1 - from.progress : from.progress,
+  );
+  const timing: KeyframeAnimationOptions = {
+    duration,
+    easing: PANE_TRANSITION_EASING,
+    fill: "both",
+  };
   const anims = [
     mainEl.animate(
       [
@@ -131,7 +145,10 @@ export function finishSidebarSwipe(listOpen: boolean, fromProgress: number) {
       ],
       timing,
     ),
-    scrimEl.animate([{ opacity: from.scrimOpacity }, { opacity: to.scrimOpacity }], timing),
+    scrimEl.animate(
+      [{ opacity: from.scrimOpacity }, { opacity: to.scrimOpacity }],
+      timing,
+    ),
   ];
   sidebarSettleAnims = anims;
   void Promise.all(anims.map((a) => a.finished.catch(() => {}))).then(() => {
@@ -150,7 +167,9 @@ const navStack = new MobileNavStack(
   (view: NavView) => applySidebarState(view === "list"),
 );
 
-export function toggleSidebar(open = !$("#app").classList.contains("sidebar-open")) {
+export function toggleSidebar(
+  open = !$("#app").classList.contains("sidebar-open"),
+) {
   if (narrowScreen.matches) {
     if (open) navStack.openList();
     else navStack.openTerminal();
@@ -164,11 +183,18 @@ export function closeSidebarOnMobile() {
 }
 
 export function setUpSidebar() {
-  $("#app").addEventListener("command", (e) => (e as CommandEvent).command === "--toggle-sidebar" && toggleSidebar());
+  $("#app").addEventListener(
+    "command",
+    (e) =>
+      (e as CommandEvent).command === "--toggle-sidebar" && toggleSidebar(),
+  );
   $("#scrim").addEventListener("click", () => closeSidebarOnMobile());
   addEventListener("popstate", () => navStack.handlePopState());
   narrowScreen.addEventListener("change", () => {
-    if (narrowScreen.matches) navStack.syncInitial($("#app").classList.contains("sidebar-open") ? "list" : "terminal");
+    if (narrowScreen.matches)
+      navStack.syncInitial(
+        $("#app").classList.contains("sidebar-open") ? "list" : "terminal",
+      );
     else applySidebarState(true);
   });
   if (narrowScreen.matches) navStack.syncInitial("terminal");

@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { computeSheetPosition, computeVerticalScrollTop, pickBlockId, pickPaneStackTools, pickTabStackTools } from "../web/src/core/dock";
+import {
+  computeSheetPosition,
+  computeVerticalScrollTop,
+  pickBlockId,
+  pickPaneStackTools,
+  pickTabStackTools,
+} from "../web/src/core/dock";
 
 describe("computeSheetPosition", () => {
   test("anchors left-aligned sheet within main bounds", () => {
@@ -111,7 +117,9 @@ describe("computeVerticalScrollTop", () => {
 describe("pickTabStackTools", () => {
   test("returns empty for empty windows or non-positive max", () => {
     expect(pickTabStackTools([], undefined, 3)).toEqual([]);
-    expect(pickTabStackTools([{ windowId: "w1", tool: "claude" }], "w1", 0)).toEqual([]);
+    expect(
+      pickTabStackTools([{ windowId: "w1", tool: "claude" }], "w1", 0),
+    ).toEqual([]);
   });
 
   test("places active tab first and prefers distinct tools up to max", () => {
@@ -122,12 +130,18 @@ describe("pickTabStackTools", () => {
       { windowId: "w4", tool: "vim" },
       { windowId: "w5", tool: "git" },
     ];
-    expect(pickTabStackTools(windows, "w3", 3)).toEqual(["claude", "shell", "vim"]);
+    expect(pickTabStackTools(windows, "w3", 3)).toEqual([
+      "claude",
+      "shell",
+      "vim",
+    ]);
     expect(pickTabStackTools(windows, "w4", 2)).toEqual(["vim", "shell"]);
   });
 
   test("fills remaining slots with duplicate tools when distinct tools are exhausted", () => {
-    expect(pickTabStackTools([{ windowId: "w1", tool: "claude" }], "w1", 3)).toEqual(["claude"]);
+    expect(
+      pickTabStackTools([{ windowId: "w1", tool: "claude" }], "w1", 3),
+    ).toEqual(["claude"]);
     expect(
       pickTabStackTools(
         [
@@ -215,6 +229,8 @@ describe("pickBlockId", () => {
         focusedBlockId: "also-closed",
       }),
     ).toBe("b1");
-    expect(pickBlockId({ blockIds: [], explicitBlockId: "b1" })).toBeUndefined();
+    expect(
+      pickBlockId({ blockIds: [], explicitBlockId: "b1" }),
+    ).toBeUndefined();
   });
 });

@@ -1,4 +1,9 @@
-import { orderedBlocks, type PaneTarget, type ProgramStatus, type SessionEntry } from "./model";
+import {
+  orderedBlocks,
+  type PaneTarget,
+  type ProgramStatus,
+  type SessionEntry,
+} from "./model";
 
 export type AttentionKind = "blocked" | "error";
 
@@ -54,9 +59,14 @@ export function summarizeOtherAttention(
     return b.updatedAt - a.updatedAt;
   });
 
-  const otherSessions = items.filter((item) => item.sessionId !== current?.sessionId);
-  const otherSessionWorst: AttentionKind | null =
-    otherSessions.some((item) => item.status === "blocked") ? "blocked" : (otherSessions[0]?.status ?? null);
+  const otherSessions = items.filter(
+    (item) => item.sessionId !== current?.sessionId,
+  );
+  const otherSessionWorst: AttentionKind | null = otherSessions.some(
+    (item) => item.status === "blocked",
+  )
+    ? "blocked"
+    : (otherSessions[0]?.status ?? null);
 
   return {
     total: items.length,

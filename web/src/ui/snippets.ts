@@ -1,3 +1,4 @@
+import { tryVibrate } from "../dom.ts";
 import { dropIndex, moveItem, shiftDirection } from "../core/reorder";
 import { $, cx, h } from "../dom";
 import { t } from "../i18n";
@@ -5,7 +6,13 @@ import { isStringArray, readJson, writeJson } from "../settings";
 import { pressKey, sink } from "../terminal-input";
 import { dialog, toast } from "./overlay";
 
-const DEFAULT_SNIPPETS = ["/clear", "/compact", "yes", "continue", "git status"];
+const DEFAULT_SNIPPETS = [
+  "/clear",
+  "/compact",
+  "yes",
+  "continue",
+  "git status",
+];
 const ENTER_CODEPOINT = 13;
 
 const LONG_PRESS_MS = 350;
@@ -45,7 +52,10 @@ let editMode = false;
 let press: Press | undefined;
 let cachedSnippets: string[] | null = null;
 
-const loadSnippets = () => (cachedSnippets ??= readJson("snippets", isStringArray) ?? [...DEFAULT_SNIPPETS]);
+const loadSnippets = () =>
+  (cachedSnippets ??= readJson("snippets", isStringArray) ?? [
+    ...DEFAULT_SNIPPETS,
+  ]);
 const saveSnippets = (snippets: string[]) => {
   cachedSnippets = [...snippets];
   writeJson("snippets", snippets);
@@ -65,7 +75,8 @@ function clearPress() {
   if (!press) return;
   clearTimeout(press.timer);
   if (press.drag) cancelAnimationFrame(press.drag.raf);
-  if (press.row.hasPointerCapture(press.pointerId)) press.row.releasePointerCapture(press.pointerId);
+  if (press.row.hasPointerCapture(press.pointerId))
+    press.row.releasePointerCapture(press.pointerId);
   $("#snippets-list").classList.remove("is-reordering");
   press = undefined;
 }
@@ -74,10 +85,14 @@ function updateDrag() {
   if (!press?.drag) return;
   const { from, drag } = press;
   const scrolled = $("#snippets-list").scrollTop - drag.startScroll;
-  const dy = Math.min(drag.maxDy, Math.max(drag.minDy, press.lastY - drag.startY + scrolled));
+  const dy = Math.min(
+    drag.maxDy,
+    Math.max(drag.minDy, press.lastY - drag.startY + scrolled),
+  );
   drag.to = dropIndex(drag.mids, from, drag.mids[from]! + dy);
   drag.rows.forEach((row, i) => {
-    const offset = i === from ? dy : shiftDirection(i, from, drag.to) * drag.step;
+    const offset =
+      i === from ? dy : shiftDirection(i, from, drag.to) * drag.step;
     row.style.transform = `translateY(${offset}px)`;
   });
 }
@@ -122,9 +137,7 @@ function beginDrag() {
   };
   list.classList.add("is-reordering");
   press.row.classList.add("is-dragging");
-  try {
-    navigator.vibrate?.(LONG_PRESS_VIBRATION_MS);
-  } catch {}
+  tryVibrate(LONG_PRESS_VIBRATION_MS);
   updateDrag();
 }
 
@@ -170,14 +183,18 @@ function onRowPointerEnd(e: PointerEvent) {
   const { from, drag } = press;
   clearPress();
   if (!drag) return;
-  if (e.type === "pointerup" && drag.to !== from) saveSnippets(moveItem(loadSnippets(), from, drag.to));
+  if (e.type === "pointerup" && drag.to !== from)
+    saveSnippets(moveItem(loadSnippets(), from, drag.to));
   renderSnippetsSheet();
 }
 
 async function addSnippet(): Promise<boolean> {
   const text = await dialog({
     title: t("よく使う入力を追加", "Add a snippet"),
-    message: t("タップすると、この文字と Enter を送ります。", "A tap sends this text and Enter."),
+    message: t(
+      "タップすると、この文字と Enter を送ります。",
+      "A tap sends this text and Enter.",
+    ),
     value: "",
     ok: t("追加", "Add"),
   });
@@ -200,16 +217,34 @@ export function renderSnippetsSheet(resetEdit = false) {
 
   const list = $("#snippets-list");
   if (snippets.length === 0) {
-    list.replaceChildren(h("div", { className: "snippets-empty" }, t("よく使うコマンドを追加できます", "Add frequently used commands")));
+    list.replaceChildren(
+      h(
+        "div",
+        { className: "snippets-empty" },
+        t("よく使うコマンドを追加できます", "Add frequently used commands"),
+      ),
+    );
     return;
   }
 
   list.replaceChildren(
     ...snippets.map((text, index) => {
       const isSlash = text.startsWith("/");
-      const prefix = h("span", { className: cx("snippet-prefix", isSlash && "is-slash"), "aria-hidden": "true" }, isSlash ? "/" : "›");
+      const prefix = h(
+        "span",
+        {
+          className: cx("snippet-prefix", isSlash && "is-slash"),
+          "aria-hidden": "true",
+        },
+        isSlash ? "/" : "›",
+      );
       const labelText = isSlash ? text.slice(1) : text;
-      const body = h("span", { className: "snippet-text", title: text }, prefix, h("span", { className: "snippet-label" }, labelText));
+      const body = h(
+        "span",
+        { className: "snippet-text", title: text },
+        prefix,
+        h("span", { className: "snippet-label" }, labelText),
+      );
 
       if (editMode) {
         return h(
@@ -248,9 +283,7 @@ export function renderSnippetsSheet(resetEdit = false) {
           onpointerdown: (e: Event) => e.preventDefault(),
           onclick: () => {
             sendSnippet(text);
-            try {
-              navigator.vibrate?.(8);
-            } catch {}
+            tryVibrate(8);
             closeSnippetsPopover();
           },
         },

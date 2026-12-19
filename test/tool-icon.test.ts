@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { filterSessions } from "../web/src/core/sidebar-filter";
-import { detectTool, processFallbackLabel, TOOL_META, type ToolId } from "../web/src/core/tool-icon";
+import {
+  detectTool,
+  processFallbackLabel,
+  TOOL_META,
+  type ToolId,
+} from "../web/src/core/tool-icon";
 import type { RexEvent } from "../web/src/rex";
 import { pickApp, Store, type SessionEntry } from "../web/src/store";
 
@@ -10,37 +15,83 @@ describe("detectTool", () => {
       detectTool({
         app: "antigravity",
         process: {
-          foreground: { pid: 1, name: "agy.1797317162069675000.old", argv0: "agy", path: "/Users/me/.local/bin/agy.1797317162069675000.old" },
+          foreground: {
+            pid: 1,
+            name: "agy.1797317162069675000.old",
+            argv0: "agy",
+            path: "/Users/me/.local/bin/agy.1797317162069675000.old",
+          },
         },
       }),
     ).toBe("antigravity");
     expect(
       detectTool({
-        process: { foreground: { pid: 2, name: "agy.1797317162069675000.old", argv0: "agy" } },
+        process: {
+          foreground: {
+            pid: 2,
+            name: "agy.1797317162069675000.old",
+            argv0: "agy",
+          },
+        },
       }),
     ).toBe("antigravity");
     expect(
       detectTool({
-        process: { foreground: { pid: 3, name: "claude.exe", argv0: "/Users/me/.local/share/mise/installs/node/latest/bin/claude" } },
+        process: {
+          foreground: {
+            pid: 3,
+            name: "claude.exe",
+            argv0:
+              "/Users/me/.local/share/mise/installs/node/latest/bin/claude",
+          },
+        },
       }),
     ).toBe("claude");
-    expect(detectTool({ process: { foreground: { pid: 4, name: "claude", argv0: "claude" } } })).toBe("claude");
     expect(
       detectTool({
-        process: { foreground: { pid: 5, name: "zsh", argv0: "-zsh", invoked_path: "/bin/zsh", path: "/bin/zsh" } },
+        process: { foreground: { pid: 4, name: "claude", argv0: "claude" } },
+      }),
+    ).toBe("claude");
+    expect(
+      detectTool({
+        process: {
+          foreground: {
+            pid: 5,
+            name: "zsh",
+            argv0: "-zsh",
+            invoked_path: "/bin/zsh",
+            path: "/bin/zsh",
+          },
+        },
       }),
     ).toBe("shell");
     expect(
       detectTool({
-        process: { foreground: { pid: 6, name: "node", script: "/Users/me/app/node_modules/.bin/vercel" } },
+        process: {
+          foreground: {
+            pid: 6,
+            name: "node",
+            script: "/Users/me/app/node_modules/.bin/vercel",
+          },
+        },
       }),
     ).toBe("vercel");
     expect(
       detectTool({
-        process: { foreground: { pid: 7, name: "node", script: "/usr/local/lib/node_modules/@openai/codex/bin/codex.js" } },
+        process: {
+          foreground: {
+            pid: 7,
+            name: "node",
+            script: "/usr/local/lib/node_modules/@openai/codex/bin/codex.js",
+          },
+        },
       }),
     ).toBe("codex");
-    expect(detectTool({ process: { foreground: { pid: 8, name: "htop", argv0: "htop" } } })).toBe("process");
+    expect(
+      detectTool({
+        process: { foreground: { pid: 8, name: "htop", argv0: "htop" } },
+      }),
+    ).toBe("process");
 
     const directCases: [string, ToolId][] = [
       ["gemini", "gemini"],
@@ -63,7 +114,9 @@ describe("detectTool", () => {
       ["ssh", "ssh"],
     ];
     for (const [name, expected] of directCases) {
-      expect(detectTool({ process: { foreground: { pid: 10, name, argv0: name } } })).toBe(expected);
+      expect(
+        detectTool({ process: { foreground: { pid: 10, name, argv0: name } } }),
+      ).toBe(expected);
     }
   });
 
@@ -101,18 +154,47 @@ describe("detectTool", () => {
   });
 
   test("formats smart fallback labels for tools, processes, and shell directories", () => {
-    expect(processFallbackLabel({ foreground: { pid: 1, name: "agy" } }, "antigravity")).toBe(TOOL_META.antigravity.label);
-    expect(processFallbackLabel({ foreground: { pid: 2, name: "htop", argv0: "htop" } }, "process")).toBe("htop");
     expect(
-      processFallbackLabel({ foreground: { pid: 3, name: "zsh", argv0: "-zsh", cwd: "/Users/me/dev/rex-web" } }, "shell"),
+      processFallbackLabel(
+        { foreground: { pid: 1, name: "agy" } },
+        "antigravity",
+      ),
+    ).toBe(TOOL_META.antigravity.label);
+    expect(
+      processFallbackLabel(
+        { foreground: { pid: 2, name: "htop", argv0: "htop" } },
+        "process",
+      ),
+    ).toBe("htop");
+    expect(
+      processFallbackLabel(
+        {
+          foreground: {
+            pid: 3,
+            name: "zsh",
+            argv0: "-zsh",
+            cwd: "/Users/me/dev/rex-web",
+          },
+        },
+        "shell",
+      ),
     ).toBe("rex-web");
-    expect(processFallbackLabel({ foreground: { pid: 4, name: "zsh", argv0: "-zsh" } }, "shell")).toBe("zsh");
+    expect(
+      processFallbackLabel(
+        { foreground: { pid: 4, name: "zsh", argv0: "-zsh" } },
+        "shell",
+      ),
+    ).toBe("zsh");
   });
 });
 
 describe("pickApp and Store process tracking", () => {
   test("pickApp prefers active records and keeps idle effective_app", () => {
-    expect(pickApp([{ state: "idle", app: "antigravity", effective_app: "antigravity" }])).toBe("antigravity");
+    expect(
+      pickApp([
+        { state: "idle", app: "antigravity", effective_app: "antigravity" },
+      ]),
+    ).toBe("antigravity");
     expect(
       pickApp([
         { state: "idle", app: "antigravity" },
@@ -139,16 +221,33 @@ describe("pickApp and Store process tracking", () => {
               {
                 window_id: "w1",
                 label: "Window 00000001",
-                layers: [{ layer_id: "l1", kind: "tiled", blocks: [{ block_id: "b1" }] }],
+                layers: [
+                  {
+                    layer_id: "l1",
+                    kind: "tiled",
+                    blocks: [{ block_id: "b1" }],
+                  },
+                ],
               },
             ],
           };
         }
         if (method === "block.method" && args.method === "program_status") {
-          return { records: [{ state: "idle", app: "antigravity", effective_app: "antigravity" }] };
+          return {
+            records: [
+              {
+                state: "idle",
+                app: "antigravity",
+                effective_app: "antigravity",
+              },
+            ],
+          };
         }
         if (method === "block.method" && args.method === "process") {
-          return { foreground: { pid: 100, name: "agy", argv0: "agy" }, ancestors: [] };
+          return {
+            foreground: { pid: 100, name: "agy", argv0: "agy" },
+            ancestors: [],
+          };
         }
         if (method === "block.method" && args.method === "title") {
           return { title: "" };
@@ -174,7 +273,10 @@ describe("pickApp and Store process tracking", () => {
             payload: {
               name: "process_changed",
               block_id: "b1",
-              payload: { foreground: { pid: 200, name: "vercel", argv0: "vercel" }, ancestors: [] },
+              payload: {
+                foreground: { pid: 200, name: "vercel", argv0: "vercel" },
+                ancestors: [],
+              },
             },
           },
         },
@@ -185,7 +287,10 @@ describe("pickApp and Store process tracking", () => {
     for (const listener of listeners) {
       listener({
         type: "session_event",
-        payload: { session_id: "s1", event: { type: "block_closed", payload: { block_id: "b1" } } },
+        payload: {
+          session_id: "s1",
+          event: { type: "block_closed", payload: { block_id: "b1" } },
+        },
       });
     }
     expect(store.apps.has("b1")).toBe(false);
@@ -201,11 +306,25 @@ describe("pickApp and Store process tracking", () => {
           revision: 1,
           session_id: "s1",
           label: "main",
-          windows: [{ window_id: "w1", label: "Window 12345678", layers: [{ layer_id: "l1", kind: "tiled", blocks: [{ block_id: "b1" }] }] }],
+          windows: [
+            {
+              window_id: "w1",
+              label: "Window 12345678",
+              layers: [
+                { layer_id: "l1", kind: "tiled", blocks: [{ block_id: "b1" }] },
+              ],
+            },
+          ],
         },
       },
     ];
-    const matched = filterSessions(sessions, "antigravity", () => undefined, () => undefined, () => ["Antigravity", "agy"]);
+    const matched = filterSessions(
+      sessions,
+      "antigravity",
+      () => undefined,
+      () => undefined,
+      () => ["Antigravity", "agy"],
+    );
     expect(matched).toHaveLength(1);
     expect(matched[0]?.windows.map((w) => w.window_id)).toEqual(["w1"]);
   });

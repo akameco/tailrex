@@ -1,5 +1,9 @@
 import { app } from "./app";
-import { PRESENCE_ACTIVE_MS, macUsedSincePhone, nextPresenceCheckMs } from "./core/presence";
+import {
+  PRESENCE_ACTIVE_MS,
+  macUsedSincePhone,
+  nextPresenceCheckMs,
+} from "./core/presence";
 import { t } from "./i18n";
 import { paneManager } from "./navigation";
 import { settings } from "./settings";
@@ -36,7 +40,8 @@ function phoneUsed() {
   phoneUsedAt = Date.now();
   app.macInUse = false;
   const resumed = paneManager.resumeFit();
-  if (resumed) toast(t("この画面の大きさに戻しました", "Fitted to this screen again"));
+  if (resumed)
+    toast(t("この画面の大きさに戻しました", "Fitted to this screen again"));
   if (!checking && checkTimer === undefined && !document.hidden) {
     schedule(PRESENCE_ACTIVE_MS);
   }
@@ -44,7 +49,10 @@ function phoneUsed() {
 
 async function macIdleSeconds(): Promise<number | null> {
   try {
-    const response = await fetch("./api/mac-idle", { cache: "no-store", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    const response = await fetch("./api/mac-idle", {
+      cache: "no-store",
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
     if (!response.ok) return null;
     const { idle } = (await response.json()) as { idle?: unknown };
     return typeof idle === "number" ? idle : null;
@@ -56,7 +64,8 @@ async function macIdleSeconds(): Promise<number | null> {
 async function yieldIfMacInUse() {
   if (checking) return;
   if (!canCheck()) {
-    if (!document.hidden && !app.view?.fitIsPaused) schedule(PRESENCE_ACTIVE_MS);
+    if (!document.hidden && !app.view?.fitIsPaused)
+      schedule(PRESENCE_ACTIVE_MS);
     return;
   }
   checking = true;
@@ -67,18 +76,27 @@ async function yieldIfMacInUse() {
     if (idle !== null && canCheck() && macUsedSincePhone(idle, phoneUsedAt)) {
       app.macInUse = true;
       if (paneManager.pauseFit()) {
-        toast(t("Mac が使われているので、Mac の大きさに戻しました。触ると戻ります", "The Mac is in use, so the pane is back to its size. Touch to fit again"));
+        toast(
+          t(
+            "Mac が使われているので、Mac の大きさに戻しました。触ると戻ります",
+            "The Mac is in use, so the pane is back to its size. Touch to fit again",
+          ),
+        );
       }
     }
   } finally {
     checking = false;
-    if (!document.hidden && !app.view?.fitIsPaused && checkTimer === undefined) schedule(nextDelayMs);
+    if (!document.hidden && !app.view?.fitIsPaused && checkTimer === undefined)
+      schedule(nextDelayMs);
   }
 }
 
 export function shareScreenWithMac() {
   for (const type of ["pointerdown", "keydown"] as const) {
-    document.addEventListener(type, phoneUsed, { capture: true, passive: true });
+    document.addEventListener(type, phoneUsed, {
+      capture: true,
+      passive: true,
+    });
   }
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) stopTimer();

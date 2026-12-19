@@ -45,7 +45,9 @@ export function formatHexColor(rgb: number): string {
   return `#${(rgb & RGB_MASK).toString(16).padStart(6, "0")}`;
 }
 
-export function parsePaletteEntry(entry: string): { index: number; rgb: number } | null {
+export function parsePaletteEntry(
+  entry: string,
+): { index: number; rgb: number } | null {
   const match = PALETTE_ENTRY_RE.exec(entry.trim());
   if (!match) return null;
   const index = Number.parseInt(match[1]!, 10);
@@ -90,16 +92,29 @@ export function normalizeTheme(raw: unknown): TerminalTheme | null {
     out.scheme = src.scheme;
   }
 
-  if (!out.foreground && !out.background && !out.cursor && !out.palette?.length) {
+  if (
+    !out.foreground &&
+    !out.background &&
+    !out.cursor &&
+    !out.palette?.length
+  ) {
     return null;
   }
   return out;
 }
 
-export function isSameTheme(a: TerminalTheme | null, b: TerminalTheme | null): boolean {
+export function isSameTheme(
+  a: TerminalTheme | null,
+  b: TerminalTheme | null,
+): boolean {
   if (a === b) return true;
   if (!a || !b) return false;
-  if (a.foreground !== b.foreground || a.background !== b.background || a.cursor !== b.cursor || a.scheme !== b.scheme) {
+  if (
+    a.foreground !== b.foreground ||
+    a.background !== b.background ||
+    a.cursor !== b.cursor ||
+    a.scheme !== b.scheme
+  ) {
     return false;
   }
   const pa = a.palette ?? [];

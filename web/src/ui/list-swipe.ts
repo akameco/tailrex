@@ -6,7 +6,11 @@ import {
   SWIPE_EDGE_GUARD_PX,
 } from "../core/pane-transition";
 import { $ } from "../dom";
-import { finishSidebarSwipe, isMobileSidebarOpen, setSidebarSwipeProgress } from "./layout";
+import {
+  finishSidebarSwipe,
+  isMobileSidebarOpen,
+  setSidebarSwipeProgress,
+} from "./layout";
 
 const AXIS_LOCK_SLOP_PX = 10;
 const VELOCITY_SMOOTHING = 0.6;
@@ -29,7 +33,8 @@ const startsAtRightEdge = (x: number) => x > innerWidth - SWIPE_EDGE_GUARD_PX;
 function onPointerDown(e: PointerEvent) {
   swipe = null;
   if (e.pointerType !== "touch" || !e.isPrimary) return;
-  if (!isMobileSidebarOpen() || !app.current || startsAtRightEdge(e.clientX)) return;
+  if (!isMobileSidebarOpen() || !app.current || startsAtRightEdge(e.clientX))
+    return;
   swipe = {
     pointerId: e.pointerId,
     startX: e.clientX,
@@ -47,7 +52,11 @@ function onPointerMove(e: PointerEvent) {
   if (!s || s.pointerId !== e.pointerId) return;
   const dx = e.clientX - s.startX;
   if (!s.swiping) {
-    const start = lockPaneReturnSwipe(dx, e.clientY - s.startY, AXIS_LOCK_SLOP_PX);
+    const start = lockPaneReturnSwipe(
+      dx,
+      e.clientY - s.startY,
+      AXIS_LOCK_SLOP_PX,
+    );
     if (start === "wait") return;
     if (start === "ignore") {
       swipe = null;
@@ -57,7 +66,9 @@ function onPointerMove(e: PointerEvent) {
     $("#sidebar").setPointerCapture(e.pointerId);
   }
   const dt = Math.max(1, e.timeStamp - s.lastTime);
-  s.velocityX = s.velocityX * VELOCITY_SMOOTHING + ((e.clientX - s.lastX) / dt) * (1 - VELOCITY_SMOOTHING);
+  s.velocityX =
+    s.velocityX * VELOCITY_SMOOTHING +
+    ((e.clientX - s.lastX) / dt) * (1 - VELOCITY_SMOOTHING);
   s.lastX = e.clientX;
   s.lastTime = e.timeStamp;
   setSidebarSwipeProgress(listProgressDuringPaneReturn(dx, s.width));
@@ -77,7 +88,11 @@ function onPointerCancel(e: PointerEvent) {
   const s = swipe;
   if (!s || s.pointerId !== e.pointerId) return;
   swipe = null;
-  if (s.swiping) finishSidebarSwipe(true, listProgressDuringPaneReturn(s.lastX - s.startX, s.width));
+  if (s.swiping)
+    finishSidebarSwipe(
+      true,
+      listProgressDuringPaneReturn(s.lastX - s.startX, s.width),
+    );
 }
 
 export function setUpListSwipeBack() {

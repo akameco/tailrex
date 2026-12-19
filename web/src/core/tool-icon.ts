@@ -30,7 +30,12 @@ export type ToolId =
 
 export type ToolDescriptor = { id: ToolId; label: string; color: string };
 
-export type ToolInput = { app?: string; process?: BlockProcess; title?: string; hasActiveStatus?: boolean };
+export type ToolInput = {
+  app?: string;
+  process?: BlockProcess;
+  title?: string;
+  hasActiveStatus?: boolean;
+};
 
 export const TOOL_META: Record<ToolId, ToolDescriptor> = {
   claude: { id: "claude", label: "Claude Code", color: "#d97757" },
@@ -72,23 +77,87 @@ const ALIAS_ENTRIES: readonly [ToolId, readonly string[]][] = [
   ["amp", ["amp", "ampcode"]],
   ["vercel", ["vercel", "vc", "next", "next-server", "turbo"]],
   ["cloudflare", ["wrangler", "cloudflared", "workerd"]],
-  ["docker", ["docker", "docker-compose", "lazydocker", "podman", "orb", "orbctl"]],
+  [
+    "docker",
+    ["docker", "docker-compose", "lazydocker", "podman", "orb", "orbctl"],
+  ],
   ["git", ["git", "lazygit", "tig", "gh", "jj", "jujutsu", "delta"]],
   ["vim", ["nvim", "vim", "vi", "hx", "helix", "nano", "emacs"]],
   ["bun", ["bun", "bunx"]],
-  ["node", ["node", "nodejs", "npm", "npx", "pnpm", "yarn", "deno", "tsx", "vite", "vitest"]],
-  ["python", ["python", "python3", "python3.11", "python3.12", "python3.13", "uv", "pytest", "ipython", "pip", "pip3"]],
+  [
+    "node",
+    [
+      "node",
+      "nodejs",
+      "npm",
+      "npx",
+      "pnpm",
+      "yarn",
+      "deno",
+      "tsx",
+      "vite",
+      "vitest",
+    ],
+  ],
+  [
+    "python",
+    [
+      "python",
+      "python3",
+      "python3.11",
+      "python3.12",
+      "python3.13",
+      "uv",
+      "pytest",
+      "ipython",
+      "pip",
+      "pip3",
+    ],
+  ],
   ["rust", ["cargo", "rustc", "rustup"]],
   ["go", ["go", "gofmt", "air", "dlv"]],
   ["zig", ["zig"]],
-  ["database", ["psql", "mysql", "sqlite3", "redis-cli", "mongosh", "pgcli", "mycli", "duckdb"]],
+  [
+    "database",
+    [
+      "psql",
+      "mysql",
+      "sqlite3",
+      "redis-cli",
+      "mongosh",
+      "pgcli",
+      "mycli",
+      "duckdb",
+    ],
+  ],
   ["k8s", ["kubectl", "k9s", "helm", "kubectx", "kubens", "minikube", "kind"]],
   ["ssh", ["ssh", "mosh", "sftp", "scp", "tailscale"]],
-  ["shell", ["zsh", "bash", "fish", "sh", "dash", "ash", "ksh", "csh", "tcsh", "nu", "nushell", "pwsh", "login", "tmux", "zellij"]],
+  [
+    "shell",
+    [
+      "zsh",
+      "bash",
+      "fish",
+      "sh",
+      "dash",
+      "ash",
+      "ksh",
+      "csh",
+      "tcsh",
+      "nu",
+      "nushell",
+      "pwsh",
+      "login",
+      "tmux",
+      "zellij",
+    ],
+  ],
 ];
 
 const TOOL_BY_ALIAS = new Map<string, ToolId>(
-  ALIAS_ENTRIES.flatMap(([tool, aliases]) => aliases.map((alias) => [alias, tool] as const)),
+  ALIAS_ENTRIES.flatMap(([tool, aliases]) =>
+    aliases.map((alias) => [alias, tool] as const),
+  ),
 );
 
 const RUNTIME_TOOLS = new Set<ToolId>(["node", "bun", "python"]);
@@ -148,14 +217,25 @@ export function matchToken(raw: string | undefined): ToolId | null {
   if (direct) return direct;
   const lower = raw.toLowerCase().replaceAll("\\", "/");
   for (const [hint, tool] of PACKAGE_HINTS) {
-    if (lower.includes(`/${hint}/`) || lower.endsWith(`/${hint}`) || lower === hint) return tool;
+    if (
+      lower.includes(`/${hint}/`) ||
+      lower.endsWith(`/${hint}`) ||
+      lower === hint
+    )
+      return tool;
   }
   return null;
 }
 
 function matchProcess(entry: ProcessEntry | null | undefined): ToolId | null {
   if (!entry) return null;
-  const candidates = [entry.script, entry.invoked_path, entry.argv0, entry.name, entry.path];
+  const candidates = [
+    entry.script,
+    entry.invoked_path,
+    entry.argv0,
+    entry.name,
+    entry.path,
+  ];
   for (const candidate of candidates) {
     const matched = matchToken(candidate);
     if (matched) return matched;
@@ -163,7 +243,9 @@ function matchProcess(entry: ProcessEntry | null | undefined): ToolId | null {
   return null;
 }
 
-function firstNonShellTool(ancestors: readonly ProcessEntry[] | null | undefined): ToolId | null {
+function firstNonShellTool(
+  ancestors: readonly ProcessEntry[] | null | undefined,
+): ToolId | null {
   for (const ancestor of ancestors ?? []) {
     const tool = matchProcess(ancestor);
     if (tool && tool !== "shell") return tool;
@@ -178,10 +260,18 @@ export function detectTool(input: ToolInput): ToolId {
 
   if (fgTool && fgTool !== "shell" && !RUNTIME_TOOLS.has(fgTool)) return fgTool;
   if (appTool && appTool !== "shell") {
-    if (!fgTool || fgTool !== "shell" || ancestorTool !== null || input.hasActiveStatus) return appTool;
+    if (
+      !fgTool ||
+      fgTool !== "shell" ||
+      ancestorTool !== null ||
+      input.hasActiveStatus
+    )
+      return appTool;
   }
   if (fgTool && RUNTIME_TOOLS.has(fgTool)) {
-    return ancestorTool && !RUNTIME_TOOLS.has(ancestorTool) ? ancestorTool : fgTool;
+    return ancestorTool && !RUNTIME_TOOLS.has(ancestorTool)
+      ? ancestorTool
+      : fgTool;
   }
   if (ancestorTool) return ancestorTool;
   if (fgTool === "shell") return "shell";
@@ -195,7 +285,9 @@ export function detectTool(input: ToolInput): ToolId {
   return "shell";
 }
 
-function cleanProcessLabel(entry: ProcessEntry | null | undefined): string | undefined {
+function cleanProcessLabel(
+  entry: ProcessEntry | null | undefined,
+): string | undefined {
   if (!entry) return undefined;
   for (const candidate of [entry.script, entry.argv0, entry.name]) {
     if (!candidate) continue;
@@ -205,8 +297,12 @@ function cleanProcessLabel(entry: ProcessEntry | null | undefined): string | und
   return undefined;
 }
 
-export function processFallbackLabel(process: BlockProcess | undefined, toolId: ToolId): string | undefined {
-  if (toolId !== "shell" && toolId !== "process") return TOOL_META[toolId].label;
+export function processFallbackLabel(
+  process: BlockProcess | undefined,
+  toolId: ToolId,
+): string | undefined {
+  if (toolId !== "shell" && toolId !== "process")
+    return TOOL_META[toolId].label;
   if (toolId === "process") return cleanProcessLabel(process?.foreground);
   const cwd = process?.foreground?.cwd;
   if (cwd) {

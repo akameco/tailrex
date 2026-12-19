@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readlinkSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { brotliDecompressSync } from "node:zlib";
@@ -17,18 +25,30 @@ import {
 } from "../server/notify";
 import { extractTerminalSnippet } from "../server/notify-content";
 import { readJson } from "../server/http";
-import { parseEndpoint, parsePromptAnswer, parseSubscription } from "../server/push-requests";
+import {
+  parseEndpoint,
+  parsePromptAnswer,
+  parseSubscription,
+} from "../server/push-requests";
 import { clientCloseCode, firstProtocol } from "../server/relay";
 import { rexSocketUrl } from "../server/rexsocket";
 import { parsePort, resolveDistDir } from "../server/server";
-import { contentTypeOf, parseFrameOrigins, securityHeaders, serveDirectory, servedPath } from "../server/static";
+import {
+  contentTypeOf,
+  parseFrameOrigins,
+  securityHeaders,
+  serveDirectory,
+  servedPath,
+} from "../server/static";
 import { firstFreePath, shellSafeFileName } from "../server/upload";
 
 const tempDir = (prefix: string) => mkdtempSync(join(tmpdir(), prefix));
 
 describe("access", () => {
   const allowed = parseLogins(" Alice@example.com, ,bob@example.com ");
-  const requester = (overrides: Partial<Parameters<typeof checkAccess>[0]>) => ({
+  const requester = (
+    overrides: Partial<Parameters<typeof checkAccess>[0]>,
+  ) => ({
     tailscaleLogin: null,
     forwardedFor: null,
     address: "127.0.0.1",
@@ -40,29 +60,69 @@ describe("access", () => {
   });
 
   test("tailscale serve requests need an allowed login on loopback", () => {
-    expect(checkAccess(requester({ tailscaleLogin: "ALICE@example.com" }), allowed)).toEqual({ ok: true, who: "ALICE@example.com" });
-    expect(checkAccess(requester({ tailscaleLogin: "eve@example.com" }), allowed)).toEqual({ ok: false, why: "login eve@example.com is not allowed" });
-    expect(checkAccess(requester({ tailscaleLogin: "ALICE@example.com", address: "100.64.0.5" }), allowed)).toEqual({
+    expect(
+      checkAccess(requester({ tailscaleLogin: "ALICE@example.com" }), allowed),
+    ).toEqual({
+      ok: true,
+      who: "ALICE@example.com",
+    });
+    expect(
+      checkAccess(requester({ tailscaleLogin: "eve@example.com" }), allowed),
+    ).toEqual({
+      ok: false,
+      why: "login eve@example.com is not allowed",
+    });
+    expect(
+      checkAccess(
+        requester({
+          tailscaleLogin: "ALICE@example.com",
+          address: "100.64.0.5",
+        }),
+        allowed,
+      ),
+    ).toEqual({
       ok: false,
       why: "not a loopback request",
     });
   });
 
   test("without a login only direct loopback connections are allowed", () => {
-    for (const address of ["127.0.0.1", "::1", "::ffff:127.0.0.1"]) expect(checkAccess(requester({ address }), allowed).ok).toBe(true);
-    expect(checkAccess(requester({ address: "192.168.1.2" }), allowed).ok).toBe(false);
-    expect(checkAccess(requester({ forwardedFor: "100.64.0.1" }), allowed).ok).toBe(false);
-    expect(checkAccess(requester({ address: undefined }), allowed).ok).toBe(false);
+    for (const address of ["127.0.0.1", "::1", "::ffff:127.0.0.1"])
+      expect(checkAccess(requester({ address }), allowed).ok).toBe(true);
+    expect(checkAccess(requester({ address: "192.168.1.2" }), allowed).ok).toBe(
+      false,
+    );
+    expect(
+      checkAccess(requester({ forwardedFor: "100.64.0.1" }), allowed).ok,
+    ).toBe(false);
+    expect(checkAccess(requester({ address: undefined }), allowed).ok).toBe(
+      false,
+    );
   });
 
   test("only requests from this server's own origin count as same-origin", () => {
-    const request = (origin: string | null, extraHeaders: Record<string, string> = {}) =>
+    const request = (
+      origin: string | null,
+      extraHeaders: Record<string, string> = {},
+    ) =>
       new Request("http://127.0.0.1:7298/api/upload", {
-        headers: { host: "127.0.0.1:7298", ...(origin ? { origin } : {}), ...extraHeaders },
+        headers: {
+          host: "127.0.0.1:7298",
+          ...(origin ? { origin } : {}),
+          ...extraHeaders,
+        },
       });
     expect(isSameOrigin(request("http://127.0.0.1:7298"))).toBe(true);
-    expect(isSameOrigin(request("https://127.0.0.1:7298", { "x-forwarded-proto": "https" }))).toBe(true);
-    expect(isSameOrigin(request("http://127.0.0.1:7298", { "x-forwarded-proto": "https" }))).toBe(false);
+    expect(
+      isSameOrigin(
+        request("https://127.0.0.1:7298", { "x-forwarded-proto": "https" }),
+      ),
+    ).toBe(true);
+    expect(
+      isSameOrigin(
+        request("http://127.0.0.1:7298", { "x-forwarded-proto": "https" }),
+      ),
+    ).toBe(false);
     expect(isSameOrigin(request("ftp://127.0.0.1:7298"))).toBe(false);
     expect(isSameOrigin(request("https://evil.example"))).toBe(false);
     expect(isSameOrigin(request("null"))).toBe(false);
@@ -74,7 +134,9 @@ describe("notifications", () => {
   const status = (s: string) => ({ status: s });
 
   test("notify when a program starts waiting for the user", () => {
-    expect(reasonToNotify(status("working"), status("blocked"))).toBe("blocked");
+    expect(reasonToNotify(status("working"), status("blocked"))).toBe(
+      "blocked",
+    );
     expect(reasonToNotify(undefined, status("blocked"))).toBe("blocked");
     expect(reasonToNotify(status("blocked"), status("blocked"))).toBeNull();
     expect(reasonToNotify(status("working"), status("done"))).toBe("done");
@@ -83,12 +145,22 @@ describe("notifications", () => {
   });
 
   test("only Claude Code permission prompts get answer buttons", () => {
-    expect(answersFor({ status: "blocked", kind: "permission", app: "claude-code" }).map((a) => [a.action, a.keys])).toEqual([
+    expect(
+      answersFor({
+        status: "blocked",
+        kind: "permission",
+        app: "claude-code",
+      }).map((a) => [a.action, a.keys]),
+    ).toEqual([
       ["allow", "1"],
       ["deny", "\x1b"],
     ]);
-    expect(answersFor({ status: "blocked", kind: "question", app: "claude-code" })).toEqual([]);
-    expect(answersFor({ status: "blocked", kind: "permission", app: "cargo" })).toEqual([]);
+    expect(
+      answersFor({ status: "blocked", kind: "question", app: "claude-code" }),
+    ).toEqual([]);
+    expect(
+      answersFor({ status: "blocked", kind: "permission", app: "cargo" }),
+    ).toEqual([]);
     expect(answersFor({ status: "done", app: "claude-code" })).toEqual([]);
   });
 
@@ -101,13 +173,22 @@ describe("notifications", () => {
 
   const notice: PromptNotice = {
     reason: "blocked",
-    status: { status: "blocked", kind: "permission", app: "claude-code", msg: "Run ls?" },
+    status: {
+      status: "blocked",
+      kind: "permission",
+      app: "claude-code",
+      msg: "Run ls?",
+    },
     sessionLabel: "work",
     sessionId: "session:1",
     windowId: "window:1",
     blockId: "block:1",
     token: "t",
-    answers: answersFor({ status: "blocked", kind: "permission", app: "claude-code" }),
+    answers: answersFor({
+      status: "blocked",
+      kind: "permission",
+      app: "claude-code",
+    }),
   };
 
   test("notifications are written in the subscriber's language", () => {
@@ -121,21 +202,51 @@ describe("notifications", () => {
         { action: "deny", title: "拒否" },
       ],
     });
-    expect(promptNotification("en", notice).title).toBe("work: Needs permission");
+    expect(promptNotification("en", notice).title).toBe(
+      "work: Needs permission",
+    );
   });
 
   test("a finished program is named by its block title when it reports no app", () => {
-    const done = promptNotification("en", { ...notice, reason: "done", status: { status: "done" }, blockTitle: "vim", answers: [] });
-    expect(done).toMatchObject({ title: "work: Done", body: "vim", actions: [] });
-    expect(promptNotification("ja", { ...notice, reason: "blocked", status: { status: "blocked", kind: "other" } }).body).toBe("プログラム");
+    const done = promptNotification("en", {
+      ...notice,
+      reason: "done",
+      status: { status: "done" },
+      blockTitle: "vim",
+      answers: [],
+    });
+    expect(done).toMatchObject({
+      title: "work: Done",
+      body: "vim",
+      actions: [],
+    });
+    expect(
+      promptNotification("ja", {
+        ...notice,
+        reason: "blocked",
+        status: { status: "blocked", kind: "other" },
+      }).body,
+    ).toBe("プログラム");
   });
 
   test("includes meaningful window or block labels in the notification title", () => {
-    expect(promptNotification("ja", { ...notice, windowLabel: "hg-2820" }).title).toBe("work / hg-2820: 許可待ち");
-    expect(promptNotification("ja", { ...notice, windowLabel: "Window a1b2c3d4", blockLabel: "hg-2820-verify" }).title).toBe(
-      "work / hg-2820-verify: 許可待ち",
-    );
-    expect(promptNotification("ja", { ...notice, windowLabel: "Window a1b2c3d4", blockLabel: "shell" }).title).toBe("work: 許可待ち");
+    expect(
+      promptNotification("ja", { ...notice, windowLabel: "hg-2820" }).title,
+    ).toBe("work / hg-2820: 許可待ち");
+    expect(
+      promptNotification("ja", {
+        ...notice,
+        windowLabel: "Window a1b2c3d4",
+        blockLabel: "hg-2820-verify",
+      }).title,
+    ).toBe("work / hg-2820-verify: 許可待ち");
+    expect(
+      promptNotification("ja", {
+        ...notice,
+        windowLabel: "Window a1b2c3d4",
+        blockLabel: "shell",
+      }).title,
+    ).toBe("work: 許可待ち");
   });
 
   test("combines topic, program display name, and snippet without duplication", () => {
@@ -156,12 +267,19 @@ describe("notifications", () => {
     const statusTitleWins = promptNotification("ja", {
       ...notice,
       reason: "done",
-      status: { status: "done", app: "claude-code", title: "テスト修正", msg: "すべて通過しました" },
+      status: {
+        status: "done",
+        app: "claude-code",
+        title: "テスト修正",
+        msg: "すべて通過しました",
+      },
       blockTitle: "別のタイトル",
       snippet: "無視される抜粋",
       answers: [],
     });
-    expect(statusTitleWins.body).toBe("テスト修正 (Claude Code)\nすべて通過しました");
+    expect(statusTitleWins.body).toBe(
+      "テスト修正 (Claude Code)\nすべて通過しました",
+    );
   });
 
   test("the Mac's idle time is read from ioreg in seconds", () => {
@@ -187,7 +305,9 @@ describe("extractTerminalSnippet", () => {
     ].join("\n");
 
     const snippet = extractTerminalSnippet(screen, "done");
-    expect(snippet).toBe("確認してほしいこと - #6445 の中身を確認したうえで、マージしてください。");
+    expect(snippet).toBe(
+      "確認してほしいこと - #6445 の中身を確認したうえで、マージしてください。",
+    );
   });
 
   test("drops Claude Code footer lines after Brewed summary", () => {
@@ -199,14 +319,16 @@ describe("extractTerminalSnippet", () => {
       "  ⎿  Skills restored (backlog, linear-guide)",
       "",
       "∷ Compacted while idle, before the prompt cache",
-      "  expired · turn off with \"idleCompaction\": false",
+      '  expired · turn off with "idleCompaction": false',
       "─────────────────────────────────────────────",
       "❯ ",
       "─────────────────────────────────────────────",
       "  rex-web (main) | Opus 5.5 | ctx:40% | $7…",
     ].join("\n");
 
-    expect(extractTerminalSnippet(screen, "done")).toBe("PR #6387 のコンフリクトを解消して push しました。");
+    expect(extractTerminalSnippet(screen, "done")).toBe(
+      "PR #6387 のコンフリクトを解消して push しました。",
+    );
   });
 
   test("extracts blocked permission prompt without numbered choices or key hints", () => {
@@ -223,7 +345,9 @@ describe("extractTerminalSnippet", () => {
       "Esc to cancel · Tab to amend",
     ].join("\n");
 
-    expect(extractTerminalSnippet(screen, "blocked")).toBe("Bash command git push origin feat/rich-notification-content Do you want to proceed?");
+    expect(extractTerminalSnippet(screen, "blocked")).toBe(
+      "Bash command git push origin feat/rich-notification-content Do you want to proceed?",
+    );
   });
 
   test("extracts Antigravity done response above the input box", () => {
@@ -244,14 +368,28 @@ describe("extractTerminalSnippet", () => {
   });
 
   test("handles plain CLI output and empty screen", () => {
-    expect(extractTerminalSnippet("Build succeeded\nAll 42 checks passed\n$ ", "done")).toBe("Build succeeded All 42 checks passed");
+    expect(
+      extractTerminalSnippet(
+        "Build succeeded\nAll 42 checks passed\n$ ",
+        "done",
+      ),
+    ).toBe("Build succeeded All 42 checks passed");
     expect(extractTerminalSnippet("", "done")).toBeUndefined();
     expect(extractTerminalSnippet("   \n❯ \n", "blocked")).toBeUndefined();
   });
 });
 
 describe("pending prompts", () => {
-  const prompt = { sessionId: "s", blockId: "b", updatedAt: "1", answers: answersFor({ status: "blocked", kind: "permission", app: "claude-code" }) };
+  const prompt = {
+    sessionId: "s",
+    blockId: "b",
+    updatedAt: "1",
+    answers: answersFor({
+      status: "blocked",
+      kind: "permission",
+      app: "claude-code",
+    }),
+  };
 
   test("a token answers once", () => {
     const prompts = new PendingPrompts();
@@ -297,43 +435,88 @@ describe("subscription persistence", () => {
     const stateDir = tempDir("rex-web-sub-");
     writeFileSync(join(stateDir, "push-subscriptions.json"), "{corrupt json");
     const dummySocket = () => ({ close() {} }) as unknown as WebSocket;
-    const notifier = await startNotifier({ stateDir, controlUrl: "ws://127.0.0.1:1/control", makeSocket: dummySocket });
+    const notifier = await startNotifier({
+      stateDir,
+      controlUrl: "ws://127.0.0.1:1/control",
+      makeSocket: dummySocket,
+    });
     const keys = {
-      p256dh: "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM",
+      p256dh:
+        "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM",
       auth: "tBHItJI5svbpez7KI4CCXg",
     };
     await Promise.all([
-      notifier.subscribe({ endpoint: "https://push.example/1", keys, lang: "ja" }),
-      notifier.subscribe({ endpoint: "https://push.example/2", keys, lang: "en" }),
+      notifier.subscribe({
+        endpoint: "https://push.example/1",
+        keys,
+        lang: "ja",
+      }),
+      notifier.subscribe({
+        endpoint: "https://push.example/2",
+        keys,
+        lang: "en",
+      }),
     ]);
     notifier.close();
-    const saved = JSON.parse(readFileSync(join(stateDir, "push-subscriptions.json"), "utf8")) as { endpoint: string }[];
-    expect(saved.map((entry) => entry.endpoint)).toEqual(["https://push.example/1", "https://push.example/2"]);
+    const saved = JSON.parse(
+      readFileSync(join(stateDir, "push-subscriptions.json"), "utf8"),
+    ) as { endpoint: string }[];
+    expect(saved.map((entry) => entry.endpoint)).toEqual([
+      "https://push.example/1",
+      "https://push.example/2",
+    ]);
   });
 });
 
 describe("push requests", () => {
   const keys = {
-    p256dh: "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM",
+    p256dh:
+      "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM",
     auth: "tBHItJI5svbpez7KI4CCXg",
   };
 
   test("endpoints must be valid https URLs", () => {
-    expect(parseEndpoint({ endpoint: "https://push.example/1" })).toBe("https://push.example/1");
+    expect(parseEndpoint({ endpoint: "https://push.example/1" })).toBe(
+      "https://push.example/1",
+    );
     expect(parseEndpoint({ endpoint: "http://push.example/1" })).toBeNull();
     expect(parseEndpoint({ endpoint: "https://" })).toBeNull();
     expect(parseEndpoint(null)).toBeNull();
   });
 
   test("subscriptions need valid P-256 public key and auth secret", () => {
-    expect(parseSubscription({ endpoint: "https://p/1", keys, lang: "en", extra: 1 })).toEqual({ endpoint: "https://p/1", keys, lang: "en" });
-    expect(parseSubscription({ endpoint: "https://p/1", keys: { p256dh: keys.p256dh, auth: "short" } })).toBeNull();
-    expect(parseSubscription({ endpoint: "https://p/1", keys: { p256dh: "short", auth: keys.auth } })).toBeNull();
+    expect(
+      parseSubscription({
+        endpoint: "https://p/1",
+        keys,
+        lang: "en",
+        extra: 1,
+      }),
+    ).toEqual({
+      endpoint: "https://p/1",
+      keys,
+      lang: "en",
+    });
+    expect(
+      parseSubscription({
+        endpoint: "https://p/1",
+        keys: { p256dh: keys.p256dh, auth: "short" },
+      }),
+    ).toBeNull();
+    expect(
+      parseSubscription({
+        endpoint: "https://p/1",
+        keys: { p256dh: "short", auth: keys.auth },
+      }),
+    ).toBeNull();
     expect(parseSubscription({ endpoint: "https://p/1" })).toBeNull();
   });
 
   test("an answer needs non-empty token and action", () => {
-    expect(parsePromptAnswer({ token: "t", action: "allow" })).toEqual({ token: "t", action: "allow" });
+    expect(parsePromptAnswer({ token: "t", action: "allow" })).toEqual({
+      token: "t",
+      action: "allow",
+    });
     expect(parsePromptAnswer({ token: "", action: "allow" })).toBeNull();
     expect(parsePromptAnswer({ token: "t", action: "" })).toBeNull();
     expect(parsePromptAnswer({ token: "t" })).toBeNull();
@@ -359,7 +542,9 @@ describe("rex socket", () => {
   test("a socket path with spaces is reached through a link", () => {
     const stateDir = tempDir("rex-web-sock-");
     const socketPath = join(tempDir("rex web "), "server.sock");
-    expect(rexSocketUrl(socketPath, stateDir)("/api/control")).toBe(`ws+unix://${stateDir}/rex.sock:/api/control`);
+    expect(rexSocketUrl(socketPath, stateDir)("/api/control")).toBe(
+      `ws+unix://${stateDir}/rex.sock:/api/control`,
+    );
     expect(readlinkSync(join(stateDir, "rex.sock"))).toBe(socketPath);
   });
 
@@ -373,7 +558,9 @@ describe("rex socket", () => {
   });
 
   test("a path without spaces is used as is", () => {
-    expect(rexSocketUrl("/tmp/rex.sock", "/unused")("/api/data")).toBe("ws+unix:///tmp/rex.sock:/api/data");
+    expect(rexSocketUrl("/tmp/rex.sock", "/unused")("/api/data")).toBe(
+      "ws+unix:///tmp/rex.sock:/api/data",
+    );
   });
 });
 
@@ -388,7 +575,9 @@ describe("static files", () => {
   });
 
   test("content types follow the extension", () => {
-    expect(contentTypeOf("/manifest.webmanifest")).toBe("application/manifest+json");
+    expect(contentTypeOf("/manifest.webmanifest")).toBe(
+      "application/manifest+json",
+    );
     expect(contentTypeOf("/app.js")).toBe("text/javascript; charset=utf-8");
     expect(contentTypeOf("/README")).toBe("application/octet-stream");
   });
@@ -399,36 +588,52 @@ describe("static files", () => {
     const handler = serveDirectory(dir);
     const response = await handler(new Request("http://127.0.0.1/"));
     expect(response.status).toBe(200);
-    expect(response.headers.get("content-security-policy")).toContain("frame-ancestors 'self'");
-    expect(response.headers.get("content-security-policy")).toContain("default-src 'self'");
+    expect(response.headers.get("content-security-policy")).toContain(
+      "frame-ancestors 'self'",
+    );
+    expect(response.headers.get("content-security-policy")).toContain(
+      "default-src 'self'",
+    );
     expect(response.headers.get("x-frame-options")).toBe("SAMEORIGIN");
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
     expect(response.headers.get("referrer-policy")).toBe("no-referrer");
     const etag = response.headers.get("etag")!;
     expect(etag).toMatch(/^"\d+-\d+"$/);
 
-    const notModified = await handler(new Request("http://127.0.0.1/", { headers: { "if-none-match": etag } }));
+    const notModified = await handler(
+      new Request("http://127.0.0.1/", { headers: { "if-none-match": etag } }),
+    );
     expect(notModified.status).toBe(304);
     expect(await notModified.text()).toBe("");
 
-    const head = await handler(new Request("http://127.0.0.1/", { method: "HEAD" }));
+    const head = await handler(
+      new Request("http://127.0.0.1/", { method: "HEAD" }),
+    );
     expect(head.status).toBe(200);
     expect(head.headers.get("content-length")).toBe("15");
     expect(await head.text()).toBe("");
 
-    const post = await handler(new Request("http://127.0.0.1/", { method: "POST" }));
+    const post = await handler(
+      new Request("http://127.0.0.1/", { method: "POST" }),
+    );
     expect(post.status).toBe(405);
     expect(post.headers.get("allow")).toBe("GET, HEAD");
   });
 
   test("allowed origins may frame the app, and X-Frame-Options is dropped for them", () => {
     const headers = securityHeaders(["chrome-extension://abcdefghijklmnop"]);
-    expect(headers["content-security-policy"]).toContain("frame-ancestors 'self' chrome-extension://abcdefghijklmnop");
+    expect(headers["content-security-policy"]).toContain(
+      "frame-ancestors 'self' chrome-extension://abcdefghijklmnop",
+    );
     expect(headers["x-frame-options"]).toBeUndefined();
   });
 
   test("frame origins that could widen the policy are dropped", () => {
-    expect(parseFrameOrigins(" chrome-extension://abc , http://localhost:5173,*,https://x.dev/path,'none',https://a b")).toEqual(["chrome-extension://abc", "http://localhost:5173"]);
+    expect(
+      parseFrameOrigins(
+        " chrome-extension://abc , http://localhost:5173,*,https://x.dev/path,'none',https://a b",
+      ),
+    ).toEqual(["chrome-extension://abc", "http://localhost:5173"]);
     expect(parseFrameOrigins("")).toEqual([]);
   });
 
@@ -440,57 +645,91 @@ describe("static files", () => {
     writeFileSync(join(dir, "fonts", "mono.woff2"), "wOF2");
     const handler = serveDirectory(dir);
 
-    const zstdRes = await handler(new Request("http://127.0.0.1/app.js", { headers: { "accept-encoding": "gzip, zstd" } }));
+    const zstdRes = await handler(
+      new Request("http://127.0.0.1/app.js", {
+        headers: { "accept-encoding": "gzip, zstd" },
+      }),
+    );
     expect(zstdRes.status).toBe(200);
     expect(zstdRes.headers.get("content-encoding")).toBe("zstd");
     expect(zstdRes.headers.get("vary")).toBe("Accept-Encoding");
     const zstdEtag = zstdRes.headers.get("etag")!;
     expect(zstdEtag).toMatch(/^"\d+-\d+-zst"$/);
     const zstdBytes = new Uint8Array(await zstdRes.arrayBuffer());
-    expect(Buffer.from(Bun.zstdDecompressSync(zstdBytes)).toString("utf8")).toBe(appText);
+    expect(
+      Buffer.from(Bun.zstdDecompressSync(zstdBytes)).toString("utf8"),
+    ).toBe(appText);
 
     const weak304 = await handler(
       new Request("http://127.0.0.1/app.js", {
-        headers: { "accept-encoding": "zstd", "if-none-match": `W/${zstdEtag}` },
+        headers: {
+          "accept-encoding": "zstd",
+          "if-none-match": `W/${zstdEtag}`,
+        },
       }),
     );
     expect(weak304.status).toBe(304);
 
-    const gzipRes = await handler(new Request("http://127.0.0.1/app.js", { headers: { "accept-encoding": "gzip" } }));
+    const gzipRes = await handler(
+      new Request("http://127.0.0.1/app.js", {
+        headers: { "accept-encoding": "gzip" },
+      }),
+    );
     expect(gzipRes.status).toBe(200);
     expect(gzipRes.headers.get("content-encoding")).toBe("gzip");
     expect(gzipRes.headers.get("etag")).toMatch(/^"\d+-\d+-gz"$/);
 
-    const fontRes = await handler(new Request("http://127.0.0.1/fonts/mono.woff2", { headers: { "accept-encoding": "zstd, gzip" } }));
+    const fontRes = await handler(
+      new Request("http://127.0.0.1/fonts/mono.woff2", {
+        headers: { "accept-encoding": "zstd, gzip" },
+      }),
+    );
     expect(fontRes.status).toBe(200);
     expect(fontRes.headers.get("content-encoding")).toBeNull();
-    expect(fontRes.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+    expect(fontRes.headers.get("cache-control")).toBe(
+      "public, max-age=31536000, immutable",
+    );
 
     const concurrent = await Promise.all(
       Array.from({ length: 4 }, () =>
-        handler(new Request("http://127.0.0.1/app.js", { headers: { "accept-encoding": "zstd" } })),
+        handler(
+          new Request("http://127.0.0.1/app.js", {
+            headers: { "accept-encoding": "zstd" },
+          }),
+        ),
       ),
     );
     for (const res of concurrent) {
       expect(res.status).toBe(200);
       expect(res.headers.get("content-encoding")).toBe("zstd");
       const raw = new Uint8Array(await res.arrayBuffer());
-      expect(Buffer.from(Bun.zstdDecompressSync(raw)).toString("utf8")).toBe(appText);
+      expect(Buffer.from(Bun.zstdDecompressSync(raw)).toString("utf8")).toBe(
+        appText,
+      );
     }
 
     for (const accept of ["gzip, deflate, br", "gzip, deflate, br, zstd"]) {
-      const brRes = await handler(new Request("http://127.0.0.1/app.js", { headers: { "accept-encoding": accept } }));
+      const brRes = await handler(
+        new Request("http://127.0.0.1/app.js", {
+          headers: { "accept-encoding": accept },
+        }),
+      );
       expect(brRes.status).toBe(200);
       expect(brRes.headers.get("content-encoding")).toBe("br");
       expect(brRes.headers.get("vary")).toBe("Accept-Encoding");
       const brEtag = brRes.headers.get("etag")!;
       expect(brEtag).toMatch(/^"\d+-\d+-br"$/);
       const brBytes = new Uint8Array(await brRes.arrayBuffer());
-      expect(Buffer.from(brotliDecompressSync(brBytes)).toString("utf8")).toBe(appText);
+      expect(Buffer.from(brotliDecompressSync(brBytes)).toString("utf8")).toBe(
+        appText,
+      );
 
       const brNotModified = await handler(
         new Request("http://127.0.0.1/app.js", {
-          headers: { "accept-encoding": accept, "if-none-match": `W/${brEtag}` },
+          headers: {
+            "accept-encoding": accept,
+            "if-none-match": `W/${brEtag}`,
+          },
         }),
       );
       expect(brNotModified.status).toBe(304);
@@ -528,13 +767,20 @@ describe("http & server helpers", () => {
 
   test("parsePort reports the failing environment variable name and resolveDistDir respects overrides", () => {
     expect(parsePort("REX_WEB_PORT", undefined, 7298)).toBe(7298);
-    expect(() => parsePort("REX_WEB_PREVIEW_PORT", "70000", 7299)).toThrow("invalid REX_WEB_PREVIEW_PORT: 70000");
-    expect(resolveDistDir("/app/server", { REX_WEB_DIST_DIR: " /custom/dist " })).toBe("/custom/dist");
+    expect(() => parsePort("REX_WEB_PREVIEW_PORT", "70000", 7299)).toThrow(
+      "invalid REX_WEB_PREVIEW_PORT: 70000",
+    );
+    expect(
+      resolveDistDir("/app/server", { REX_WEB_DIST_DIR: " /custom/dist " }),
+    ).toBe("/custom/dist");
   });
 
   test("extractTerminalSnippet strips ANSI, APC, and charset sequences", () => {
-    const screen = "\x1b_rex1;1;{\"type\":\"ping\"}\x1b\\\x1b(B\x1b[32mbuild finished cleanly\x1b[0m";
-    expect(extractTerminalSnippet(screen, "done")).toBe("build finished cleanly");
+    const screen =
+      '\x1b_rex1;1;{"type":"ping"}\x1b\\\x1b(B\x1b[32mbuild finished cleanly\x1b[0m';
+    expect(extractTerminalSnippet(screen, "done")).toBe(
+      "build finished cleanly",
+    );
   });
 });
 
@@ -545,17 +791,25 @@ describe("launchd", () => {
       execPath: "/usr/local/bin/bun",
       workDir: "/tmp/rex&web",
       logPath: "/tmp/rex'log",
-      env: { REX_WEB_PORT: "7298", REX_WEB_ALLOWED_LOGINS: "a<b@example.com", OTHER_VAR: "ignored" },
+      env: {
+        REX_WEB_PORT: "7298",
+        REX_WEB_ALLOWED_LOGINS: "a<b@example.com",
+        OTHER_VAR: "ignored",
+      },
     });
     expect(plist).toContain("<key>REX_WEB_PORT</key><string>7298</string>");
-    expect(plist).toContain("<key>REX_WEB_ALLOWED_LOGINS</key><string>a&lt;b@example.com</string>");
+    expect(plist).toContain(
+      "<key>REX_WEB_ALLOWED_LOGINS</key><string>a&lt;b@example.com</string>",
+    );
     expect(plist).not.toContain("OTHER_VAR");
   });
 });
 
 describe("upload names", () => {
   test("uploaded file names are safe to type unquoted", () => {
-    expect(shellSafeFileName("Screenshot 2026-12-15 at 10.00.00.png")).toBe("Screenshot_2026-12-15_at_10.00.00.png");
+    expect(shellSafeFileName("Screenshot 2026-12-15 at 10.00.00.png")).toBe(
+      "Screenshot_2026-12-15_at_10.00.00.png",
+    );
     expect(shellSafeFileName("../../etc/passwd")).toBe("passwd");
     expect(shellSafeFileName("スクショ (1).JPG")).toBe("スクショ_1.JPG");
     expect(shellSafeFileName("$(rm -rf ~);.sh")).toBe("rm_-rf.sh");

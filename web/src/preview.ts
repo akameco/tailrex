@@ -1,9 +1,19 @@
 import { app, errorText, store } from "./app";
-import { collectSessionPorts, type ResolvedPort, type SessionPortsResult } from "./core/ports";
+import {
+  collectSessionPorts,
+  type ResolvedPort,
+  type SessionPortsResult,
+} from "./core/ports";
 import { $, h } from "./dom";
 import { t } from "./i18n";
 import type { SessionEntry } from "./store";
-import { menu, toast, toggleMenu, writeClipboard, type MenuItem } from "./ui/overlay";
+import {
+  menu,
+  toast,
+  toggleMenu,
+  writeClipboard,
+  type MenuItem,
+} from "./ui/overlay";
 import { blockName, windowName } from "./ui/status";
 
 type PreviewSelectResponse = {
@@ -26,7 +36,10 @@ export function getSessionPorts(): SessionPortsResult {
   });
 }
 
-export function formatPortMenuLabel(item: ResolvedPort, session: SessionEntry | undefined): string {
+export function formatPortMenuLabel(
+  item: ResolvedPort,
+  session: SessionEntry | undefined,
+): string {
   const parts = [`:${item.port}`];
   if (item.processName) parts.push(item.processName);
   let label = parts.join(" · ");
@@ -65,14 +78,24 @@ function showPreviewFallbackDialog(port: number, url: string) {
       h(
         "div",
         { className: "dialog-actions" },
-        h("button", { type: "button", className: "btn", commandfor: "dialog", command: "close" }, t("閉じる", "Close")),
+        h(
+          "button",
+          {
+            type: "button",
+            className: "btn",
+            commandfor: "dialog",
+            command: "close",
+          },
+          t("閉じる", "Close"),
+        ),
         h(
           "button",
           {
             type: "button",
             className: "btn",
             onclick: async () => {
-              if (await writeClipboard(url)) toast(t("URL をコピーしました", "Copied URL"));
+              if (await writeClipboard(url))
+                toast(t("URL をコピーしました", "Copied URL"));
             },
           },
           t("URL をコピー", "Copy URL"),
@@ -113,16 +136,26 @@ export async function openPreviewPort(item: ResolvedPort): Promise<void> {
         sessionId: app.current?.sessionId,
       }),
     });
-    const data = (await response.json().catch(() => null)) as PreviewSelectResponse | null;
+    const data = (await response
+      .json()
+      .catch(() => null)) as PreviewSelectResponse | null;
     if (!response.ok || !data?.ok || typeof data.url !== "string") {
       if (popup && !popup.closed) popup.close();
       const reason =
         response.status === 503
           ? t("プレビューサーバーが使えません", "Preview server is unavailable")
           : response.status === 404
-            ? t(`ポート :${item.port} は待ち受けていません`, `Port :${item.port} is not listening`)
+            ? t(
+                `ポート :${item.port} は待ち受けていません`,
+                `Port :${item.port} is not listening`,
+              )
             : (data?.message ?? String(response.status));
-      toast(t(`プレビューを開けません: ${reason}`, `Couldn't open preview: ${reason}`));
+      toast(
+        t(
+          `プレビューを開けません: ${reason}`,
+          `Couldn't open preview: ${reason}`,
+        ),
+      );
       return;
     }
 
@@ -135,7 +168,12 @@ export async function openPreviewPort(item: ResolvedPort): Promise<void> {
     showPreviewFallbackDialog(item.port, data.url);
   } catch (error) {
     if (popup && !popup.closed) popup.close();
-    toast(t(`プレビューを開けません: ${errorText(error)}`, `Couldn't open preview: ${errorText(error)}`));
+    toast(
+      t(
+        `プレビューを開けません: ${errorText(error)}`,
+        `Couldn't open preview: ${errorText(error)}`,
+      ),
+    );
   }
 }
 
@@ -181,7 +219,9 @@ function buildPortMenuItems(
 }
 
 export function openPreviewMenu(anchor: HTMLElement): void {
-  const session = app.current ? store.session(app.current.sessionId) : undefined;
+  const session = app.current
+    ? store.session(app.current.sessionId)
+    : undefined;
   const ports = getSessionPorts();
   if (ports.visible.length === 1) {
     const popover = $("#menu");
@@ -194,7 +234,9 @@ export function openPreviewMenu(anchor: HTMLElement): void {
 
 export async function openAllPortsMenu(anchor: HTMLElement): Promise<void> {
   await store.refreshPortsForSession(app.current?.sessionId);
-  const session = app.current ? store.session(app.current.sessionId) : undefined;
+  const session = app.current
+    ? store.session(app.current.sessionId)
+    : undefined;
   const ports = getSessionPorts();
   menu(anchor, buildPortMenuItems(ports, session, true));
 }

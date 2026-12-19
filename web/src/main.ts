@@ -1,6 +1,11 @@
 import { app, errorText, rex, setRender, store } from "./app";
 import { localizeDocument, t } from "./i18n";
-import { applyFont, paneManager, reconcile, startFromNotificationLink } from "./navigation";
+import {
+  applyFont,
+  paneManager,
+  reconcile,
+  startFromNotificationLink,
+} from "./navigation";
 import { setUpServiceWorker } from "./notifications";
 import { settings } from "./settings";
 import { shareScreenWithMac } from "./presence";
@@ -11,7 +16,12 @@ import { watchForUpdates } from "./updates";
 import { newSession } from "./actions";
 import { setUpGestures } from "./ui/gestures";
 import { renderKeybar, setUpKeybar } from "./ui/keybar";
-import { followVisualViewport, isMobileSidebarOpen, onSidebarOpen, setUpSidebar } from "./ui/layout";
+import {
+  followVisualViewport,
+  isMobileSidebarOpen,
+  onSidebarOpen,
+  setUpSidebar,
+} from "./ui/layout";
 import { setUpListSwipeBack } from "./ui/list-swipe";
 import { hidePaneMinimap } from "./ui/pane-minimap";
 import { toast } from "./ui/overlay";
@@ -30,7 +40,8 @@ let renderScheduled = false;
 
 function renderAll() {
   renderScheduled = false;
-  if (app.current && !isMobileSidebarOpen() && !document.hidden) markDoneSeen(app.current.blockId);
+  if (app.current && !isMobileSidebarOpen() && !document.hidden)
+    markDoneSeen(app.current.blockId);
   renderSidebar();
   renderTopbar();
   renderStatus();
@@ -55,7 +66,12 @@ function stayConnected() {
       reconcile();
       paneManager.poke(resumed);
     } catch (error) {
-      toast(t(`読み込みに失敗しました: ${errorText(error)}`, `Loading failed: ${errorText(error)}`));
+      toast(
+        t(
+          `読み込みに失敗しました: ${errorText(error)}`,
+          `Loading failed: ${errorText(error)}`,
+        ),
+      );
     }
   });
   store.subscribe(() => {
@@ -75,7 +91,8 @@ function stayConnected() {
   const startHeartbeat = () => {
     if (document.hidden || heartbeatTimer !== undefined) return;
     heartbeatTimer = setInterval(() => {
-      if (!document.hidden && navigator.onLine !== false) rex.probe({ quietForMs: HEARTBEAT_MS });
+      if (!document.hidden && navigator.onLine !== false)
+        rex.probe({ quietForMs: HEARTBEAT_MS });
     }, HEARTBEAT_MS);
   };
   document.addEventListener("visibilitychange", () => {
@@ -93,7 +110,8 @@ function stayConnected() {
     document.addEventListener(
       type,
       () => {
-        if (!document.hidden && navigator.onLine !== false) rex.probe({ quietForMs: INTERACTION_PROBE_QUIET_MS });
+        if (!document.hidden && navigator.onLine !== false)
+          rex.probe({ quietForMs: INTERACTION_PROBE_QUIET_MS });
       },
       { capture: true, passive: true },
     );

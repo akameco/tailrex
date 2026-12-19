@@ -37,9 +37,17 @@ export function computeAxisScrollOffset({
 /**
  * Extract the executable basename from a raw command or path token.
  */
-export function extractProcessBaseName(raw: string, stripExtension?: RegExp): string {
+export function extractProcessBaseName(
+  raw: string,
+  stripExtension?: RegExp,
+): string {
   const firstToken = raw.trim().split(/\s+/)[0] ?? "";
-  const slashIndex = Math.max(firstToken.lastIndexOf("/"), firstToken.lastIndexOf("\\"));
-  const base = (slashIndex >= 0 ? firstToken.slice(slashIndex + 1) : firstToken).replace(/^-+/, "");
+  const slashIndex = Math.max(
+    firstToken.lastIndexOf("/"),
+    firstToken.lastIndexOf("\\"),
+  );
+  const base = (
+    slashIndex >= 0 ? firstToken.slice(slashIndex + 1) : firstToken
+  ).replace(/^-+/, "");
   return stripExtension ? base.replace(stripExtension, "") : base;
 }

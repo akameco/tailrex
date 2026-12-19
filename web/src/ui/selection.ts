@@ -2,7 +2,13 @@ import { app } from "../app";
 import { extractLink, type ExtractedLink } from "../core/url";
 import { $ } from "../dom";
 import { t } from "../i18n";
-import { orderSelection, wholeScreenSelection, type LinkHit, type Point, type Selection } from "../vt";
+import {
+  orderSelection,
+  wholeScreenSelection,
+  type LinkHit,
+  type Point,
+  type Selection,
+} from "../vt";
 import { sendDrag } from "./app-drag";
 import { openFilePreview } from "./fileview";
 import { onViewportChange } from "./layout";
@@ -22,8 +28,10 @@ let selectedLink: ExtractedLink | null = null;
 // The link a tap selected: an OSC 8 link's text is not its URL.
 let selectedHit: LinkHit | null = null;
 
-const appSelection = () => (appRange ? orderSelection(appRange.anchor, appRange.head) : null);
-const selectionCopyText = () => selectedHit?.uri ?? app.view?.selectedText() ?? "";
+const appSelection = () =>
+  appRange ? orderSelection(appRange.anchor, appRange.head) : null;
+const selectionCopyText = () =>
+  selectedHit?.uri ?? app.view?.selectedText() ?? "";
 
 export function setSelection(selection: Selection | null) {
   const view = app.view;
@@ -61,7 +69,10 @@ function placeHandles() {
       ? ENDS.map((end) => ({
           end,
           handle: $(`#sel-${end}`),
-          cell: end === "start" ? view.cellClientRect(selection.startCol, selection.startRow) : view.cellClientRect(selection.endCol, selection.endRow),
+          cell:
+            end === "start"
+              ? view.cellClientRect(selection.startCol, selection.startRow)
+              : view.cellClientRect(selection.endCol, selection.endRow),
         }))
       : ENDS.map((end) => ({ end, handle: $(`#sel-${end}`), cell: null }));
   for (const { end, handle, cell } of rects) {
@@ -106,7 +117,11 @@ let appCopyInFlight = false;
 let lastAppCopy = { text: "", at: 0 };
 
 export function copyFromApp(text: string) {
-  if (text === lastAppCopy.text && performance.now() - lastAppCopy.at < REPEATED_APP_COPY_MS) return;
+  if (
+    text === lastAppCopy.text &&
+    performance.now() - lastAppCopy.at < REPEATED_APP_COPY_MS
+  )
+    return;
   pendingAppCopy = text;
   void flushAppCopy();
 }
@@ -144,9 +159,14 @@ function showSelectionBar() {
   const last = view.cellClientRect(selection.endCol, selection.endRow);
   const above = first.top - bar.offsetHeight - BAR_GAP_PX;
   const below = last.top + last.height + BAR_BELOW_OFFSET_PX;
-  const top = above > BAR_MIN_TOP_PX ? above : Math.min(below, viewportH - bar.offsetHeight - SCREEN_MARGIN_PX);
+  const top =
+    above > BAR_MIN_TOP_PX
+      ? above
+      : Math.min(below, viewportH - bar.offsetHeight - SCREEN_MARGIN_PX);
   const anchorLeft =
-    selection.startRow === selection.endRow ? first.left + (last.left + last.width - first.left - bar.offsetWidth) / 2 : first.left;
+    selection.startRow === selection.endRow
+      ? first.left + (last.left + last.width - first.left - bar.offsetWidth) / 2
+      : first.left;
   bar.style.top = `${Math.max(BAR_MIN_TOP_PX, top)}px`;
   bar.style.left = `${Math.min(Math.max(SCREEN_MARGIN_PX, anchorLeft), Math.max(SCREEN_MARGIN_PX, viewportW - bar.offsetWidth - SCREEN_MARGIN_PX))}px`;
 }
@@ -155,7 +175,10 @@ export async function copySelection() {
   const text = selectionCopyText();
   if (!text) return;
   clearSelection();
-  await copyOrShow(text, { copied: t("コピーしました", "Copied"), title: t("選択したテキスト", "Selected text") });
+  await copyOrShow(text, {
+    copied: t("コピーしました", "Copied"),
+    title: t("選択したテキスト", "Selected text"),
+  });
 }
 
 function selectWholeScreen() {
@@ -176,9 +199,13 @@ function dragHandle(end: (typeof ENDS)[number]) {
     else if (captured) sendDrag("release", appRange.head);
   };
   const fixedEndOf = (selection: Selection): Point =>
-    end === "start" ? { col: selection.endCol, row: selection.endRow } : { col: selection.startCol, row: selection.startRow };
+    end === "start"
+      ? { col: selection.endCol, row: selection.endRow }
+      : { col: selection.startCol, row: selection.startRow };
   const movingEndOf = (selection: Selection): Point =>
-    end === "start" ? { col: selection.startCol, row: selection.startRow } : { col: selection.endCol, row: selection.endRow };
+    end === "start"
+      ? { col: selection.startCol, row: selection.startRow }
+      : { col: selection.endCol, row: selection.endRow };
   let grabOffset = { x: 0, y: 0 };
   handle.addEventListener("pointerdown", (e) => {
     e.stopPropagation();
@@ -190,7 +217,10 @@ function dragHandle(end: (typeof ENDS)[number]) {
     if (!view || !shown) return;
     const moving = movingEndOf(shown);
     const target = view.cellClientRect(moving.col, moving.row);
-    grabOffset = { x: target.left + target.width / 2 - e.clientX, y: target.top + target.height / 2 - e.clientY };
+    grabOffset = {
+      x: target.left + target.width / 2 - e.clientX,
+      y: target.top + target.height / 2 - e.clientY,
+    };
     if (!appRange) return;
     const anchor = fixedEndOf(shown);
     appRange = { anchor, head: moving };
@@ -200,9 +230,13 @@ function dragHandle(end: (typeof ENDS)[number]) {
   handle.addEventListener("pointermove", (e) => {
     const { view } = app;
     if (!handle.hasPointerCapture(e.pointerId) || !view) return;
-    const cell = view.cellAt(e.clientX + grabOffset.x, e.clientY + grabOffset.y);
+    const cell = view.cellAt(
+      e.clientX + grabOffset.x,
+      e.clientY + grabOffset.y,
+    );
     if (appRange) {
-      if (cell.col === appRange.head.col && cell.row === appRange.head.row) return;
+      if (cell.col === appRange.head.col && cell.row === appRange.head.row)
+        return;
       appRange.head = cell;
       sendDrag("move", cell);
       return placeHandles();
@@ -215,9 +249,12 @@ function dragHandle(end: (typeof ENDS)[number]) {
 }
 
 const isCopyShortcut = (e: KeyboardEvent) =>
-  e.key.toLowerCase() === "c" && ((e.metaKey && !e.ctrlKey) || (e.ctrlKey && e.shiftKey));
+  e.key.toLowerCase() === "c" &&
+  ((e.metaKey && !e.ctrlKey) || (e.ctrlKey && e.shiftKey));
 
-const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const isIOS = () =>
+  /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+  (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
 export function setUpSelection() {
   document.documentElement.dataset.platform = isIOS() ? "ios" : "android";
@@ -231,7 +268,8 @@ export function setUpSelection() {
   $("#sel-copy").addEventListener("click", () => void copySelection());
   $("#sel-all").addEventListener("click", selectWholeScreen);
   $("#sel-close").addEventListener("click", clearSelection);
-  for (const button of selectionBar().querySelectorAll("button")) button.addEventListener("pointerdown", (e) => e.preventDefault());
+  for (const button of selectionBar().querySelectorAll("button"))
+    button.addEventListener("pointerdown", (e) => e.preventDefault());
 
   document.addEventListener("copy", (e) => {
     if (document.querySelector("dialog[open]")) return;
@@ -255,7 +293,8 @@ export function setUpSelection() {
   document.addEventListener(
     "keydown",
     (e) => {
-      if (!app.view?.selection || document.querySelector("dialog[open]")) return;
+      if (!app.view?.selection || document.querySelector("dialog[open]"))
+        return;
       if (isCopyShortcut(e)) void copySelection();
       else if (e.key === "Escape") clearSelection();
       else return;

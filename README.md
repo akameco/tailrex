@@ -105,17 +105,17 @@ Anyone who can open rex-web gets a shell on your Mac, so access is locked down b
 
 Passing `REX_WEB_*` environment variables when running `rex-web setup` saves them to `~/.rex-web/env` (mode `0600`) so they persist across upgrades and restarts. If you edit `~/.rex-web/env` directly, run `rex-web restart` to apply changes.
 
-| Variable | Default | Description |
-| --- | --- | --- |
-| `REX_WEB_PORT` | `7298` | Local listening port |
-| `REX_WEB_HTTPS_PORT` | `7443` | Port for `tailscale serve` (used during setup) |
-| `REX_WEB_PREVIEW_PORT` | `7299` | Local listening port for the dev-server preview proxy |
-| `REX_WEB_PREVIEW_HTTPS_PORT` | `7444` | `tailscale serve` HTTPS port for the dev-server preview proxy (used during setup and URL generation) |
-| `REX_WEB_ALLOWED_LOGINS` | Mac's Tailscale login | Comma-separated allowed Tailscale logins |
-| `REX_WEB_PUSH_MAC_IDLE_SECS` | `60` | Suppress push notifications if the Mac was active within this many seconds |
-| `REX_WEB_UPLOAD_DIR` | `/tmp/rex-web` | Directory where uploaded files are saved |
-| `REX_WEB_UPLOAD_MAX_MB` | `100` | Maximum upload size in MiB |
-| `REX_WEB_FRAME_ORIGINS` | (none) | Comma-separated origins allowed to frame the app and send text/files via `postMessage` (e.g., `chrome-extension://<ID>`) |
+| Variable                     | Default               | Description                                                                                                              |
+| ---------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `REX_WEB_PORT`               | `7298`                | Local listening port                                                                                                     |
+| `REX_WEB_HTTPS_PORT`         | `7443`                | Port for `tailscale serve` (used during setup)                                                                           |
+| `REX_WEB_PREVIEW_PORT`       | `7299`                | Local listening port for the dev-server preview proxy                                                                    |
+| `REX_WEB_PREVIEW_HTTPS_PORT` | `7444`                | `tailscale serve` HTTPS port for the dev-server preview proxy (used during setup and URL generation)                     |
+| `REX_WEB_ALLOWED_LOGINS`     | Mac's Tailscale login | Comma-separated allowed Tailscale logins                                                                                 |
+| `REX_WEB_PUSH_MAC_IDLE_SECS` | `60`                  | Suppress push notifications if the Mac was active within this many seconds                                               |
+| `REX_WEB_UPLOAD_DIR`         | `/tmp/rex-web`        | Directory where uploaded files are saved                                                                                 |
+| `REX_WEB_UPLOAD_MAX_MB`      | `100`                 | Maximum upload size in MiB                                                                                               |
+| `REX_WEB_FRAME_ORIGINS`      | (none)                | Comma-separated origins allowed to frame the app and send text/files via `postMessage` (e.g., `chrome-extension://<ID>`) |
 
 ## Notes
 

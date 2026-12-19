@@ -5,7 +5,8 @@ const DataFrame = { welcome: 0x81, reject: 0x82 } as const;
 const WELCOME_MIN_BYTES = 32;
 const NORMAL_CLOSURE = 1000;
 
-const browserSocket: SocketFactory = (url, protocol) => new WebSocket(url, protocol);
+const browserSocket: SocketFactory = (url, protocol) =>
+  new WebSocket(url, protocol);
 
 export class DownloadError extends Error {
   constructor(
@@ -28,7 +29,10 @@ function abortError(): Error {
   return new DOMException("Download aborted", "AbortError");
 }
 
-function mergeChunks(chunks: readonly Uint8Array[], total: number): Uint8Array<ArrayBuffer> {
+function mergeChunks(
+  chunks: readonly Uint8Array[],
+  total: number,
+): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(total);
   let offset = 0;
   for (const chunk of chunks) {
@@ -38,8 +42,18 @@ function mergeChunks(chunks: readonly Uint8Array[], total: number): Uint8Array<A
   return out;
 }
 
-export function downloadBytes(dataUrl: string, ticket: string, options: DownloadBytesOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
-  const { maxBytes = Infinity, expectedBytes, signal, onProgress, makeSocket = browserSocket } = options;
+export function downloadBytes(
+  dataUrl: string,
+  ticket: string,
+  options: DownloadBytesOptions = {},
+): Promise<Uint8Array<ArrayBuffer>> {
+  const {
+    maxBytes = Infinity,
+    expectedBytes,
+    signal,
+    onProgress,
+    makeSocket = browserSocket,
+  } = options;
   if (signal?.aborted) return Promise.reject(abortError());
 
   return new Promise<Uint8Array<ArrayBuffer>>((resolve, reject) => {
@@ -49,8 +63,13 @@ export function downloadBytes(dataUrl: string, ticket: string, options: Download
     ws.binaryType = "arraybuffer";
 
     const usePrealloc =
-      typeof expectedBytes === "number" && Number.isInteger(expectedBytes) && expectedBytes > 0 && expectedBytes <= maxBytes;
-    let preallocated: Uint8Array<ArrayBuffer> | null = usePrealloc ? new Uint8Array(expectedBytes) : null;
+      typeof expectedBytes === "number" &&
+      Number.isInteger(expectedBytes) &&
+      expectedBytes > 0 &&
+      expectedBytes <= maxBytes;
+    let preallocated: Uint8Array<ArrayBuffer> | null = usePrealloc
+      ? new Uint8Array(expectedBytes)
+      : null;
     const chunks: Uint8Array[] = [];
     let totalBytes = 0;
     let welcomed = false;
@@ -70,7 +89,11 @@ export function downloadBytes(dataUrl: string, ticket: string, options: Download
       settled = true;
       cleanup();
       if (preallocated) {
-        resolve(totalBytes === preallocated.length ? preallocated : preallocated.subarray(0, totalBytes));
+        resolve(
+          totalBytes === preallocated.length
+            ? preallocated
+            : preallocated.subarray(0, totalBytes),
+        );
         return;
       }
       resolve(mergeChunks(chunks, totalBytes));
@@ -84,9 +107,7 @@ export function downloadBytes(dataUrl: string, ticket: string, options: Download
     };
 
     const onAbort = () => {
-      try {
-        ws.close(NORMAL_CLOSURE);
-      } catch {}
+      closeQuietly(ws);
       finishReject(abortError());
     };
 
@@ -101,18 +122,21 @@ export function downloadBytes(dataUrl: string, ticket: string, options: Download
       if (settled) return;
       const bytes = new Uint8Array(data as ArrayBuffer);
       if (!welcomed) {
-        if (bytes[0] === DataFrame.welcome && bytes.length >= WELCOME_MIN_BYTES) {
+        if (
+          bytes[0] === DataFrame.welcome &&
+          bytes.length >= WELCOME_MIN_BYTES
+        ) {
           welcomed = true;
         } else if (bytes[0] === DataFrame.reject) {
-          try {
-            ws.close(NORMAL_CLOSURE);
-          } catch {}
-          finishReject(new DownloadError("rejected", `rejected (${bytes[1] ?? 0})`));
+          closeQuietly(ws);
+          finishReject(
+            new DownloadError("rejected", `rejected (${bytes[1] ?? 0})`),
+          );
         } else {
-          try {
-            ws.close(NORMAL_CLOSURE);
-          } catch {}
-          finishReject(new DownloadError("protocol", "unexpected stream response"));
+          closeQuietly(ws);
+          finishReject(
+            new DownloadError("protocol", "unexpected stream response"),
+          );
         }
         return;
       }
@@ -123,10 +147,10 @@ export function downloadBytes(dataUrl: string, ticket: string, options: Download
       }
 
       if (totalBytes + bytes.length > maxBytes) {
-        try {
-          ws.close(NORMAL_CLOSURE);
-        } catch {}
-        finishReject(new DownloadError("too_large", `file exceeds ${maxBytes} bytes`));
+        closeQuietly(ws);
+        finishReject(
+          new DownloadError("too_large", `file exceeds ${maxBytes} bytes`),
+        );
         return;
       }
 
@@ -159,7 +183,18 @@ export function downloadBytes(dataUrl: string, ticket: string, options: Download
         finishResolve();
         return;
       }
-      finishReject(new DownloadError("closed", reason || `stream closed (${code})`));
+      finishReject(
+        new DownloadError("closed", reason || `stream closed (${code})`),
+      );
     };
   });
+}
+
+function closeQuietly(ws: WebSocket): boolean {
+  try {
+    ws.close(NORMAL_CLOSURE);
+    return true;
+  } catch {
+    return false;
+  }
 }

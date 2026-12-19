@@ -15,13 +15,13 @@
     "build": "bun run build:vt && bun run build:web",
     "start": "bun server/server.ts",
     "dev": "bun run build && bun server/server.ts",
-    "typecheck": "bun check && bun check -p web/sw",
-    "lint": "bun lint --max-warnings=0 --ignore-pattern '.claude/**'",
-    "fmt": "bun fmt --ignore-pattern '.claude/**'",
-    "fmt:check": "bun fmt --check --ignore-pattern '.claude/**'",
+    "typecheck": "bun check --no-script && bun check --no-script -p web/sw",
+    "lint": "bun lint --max-warnings=0",
+    "fmt": "bun fmt",
+    "fmt:check": "bun fmt --no-script --check",
     "test": "bun test",
     "doctor": "bun scripts/setup.ts doctor",
-    "check": "bun run typecheck && bun run lint && bun test"
+    "check": "bun run typecheck && bun run lint && bun run fmt:check && bun test"
   },
   "devDependencies": {
     "@fontsource/fira-code": "^5.3.1",

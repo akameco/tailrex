@@ -7,14 +7,24 @@ export const MOMENTUM_STALE_MS = 80;
 export const clampVelocity = (v: number): number =>
   Math.max(-MOMENTUM_MAX_VELOCITY, Math.min(MOMENTUM_MAX_VELOCITY, v));
 
-export function sampleVelocity(prevVelocity: number, deltaPx: number, dtMs: number): number {
+export function sampleVelocity(
+  prevVelocity: number,
+  deltaPx: number,
+  dtMs: number,
+): number {
   if (dtMs <= 0) return prevVelocity;
   const instant = deltaPx / Math.max(1, dtMs);
   return clampVelocity(prevVelocity * 0.55 + instant * 0.45);
 }
 
-export function shouldStartMomentum(velocityPxPerMs: number, idleMs: number): boolean {
-  return idleMs <= MOMENTUM_STALE_MS && Math.abs(velocityPxPerMs) >= MOMENTUM_START_VELOCITY;
+export function shouldStartMomentum(
+  velocityPxPerMs: number,
+  idleMs: number,
+): boolean {
+  return (
+    idleMs <= MOMENTUM_STALE_MS &&
+    Math.abs(velocityPxPerMs) >= MOMENTUM_START_VELOCITY
+  );
 }
 
 export function stepMomentum(

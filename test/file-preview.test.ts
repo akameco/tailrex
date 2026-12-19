@@ -10,8 +10,12 @@ import {
 
 describe("classifyFile", () => {
   test("classifies raster images as image, while SVG and HTML stay text for safety", () => {
-    const sample = new TextEncoder().encode("<svg><script>alert(1)</script></svg>");
-    expect(classifyFile("shot.png", new Uint8Array([0x89, 0x50, 0x4e, 0x47]))).toEqual({
+    const sample = new TextEncoder().encode(
+      "<svg><script>alert(1)</script></svg>",
+    );
+    expect(
+      classifyFile("shot.png", new Uint8Array([0x89, 0x50, 0x4e, 0x47])),
+    ).toEqual({
       kind: "image",
       mime: "image/png",
     });
@@ -25,7 +29,9 @@ describe("classifyFile", () => {
       text: "<svg><script>alert(1)</script></svg>",
       truncated: false,
     });
-    expect(classifyFile("index.html", new TextEncoder().encode("<h1>Hi</h1>"))).toEqual({
+    expect(
+      classifyFile("index.html", new TextEncoder().encode("<h1>Hi</h1>")),
+    ).toEqual({
       kind: "text",
       mime: "text/plain;charset=utf-8",
       text: "<h1>Hi</h1>",
@@ -34,22 +40,36 @@ describe("classifyFile", () => {
   });
 
   test("falls back to binary for oversized images, PDF/ZIP/null-byte binaries", () => {
-    expect(classifyFile("huge.png", new Uint8Array(MAX_INLINE_IMAGE_BYTES + 1))).toEqual({
+    expect(
+      classifyFile("huge.png", new Uint8Array(MAX_INLINE_IMAGE_BYTES + 1)),
+    ).toEqual({
       kind: "binary",
       mime: "image/png",
     });
-    expect(classifyFile("report.pdf", new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x00]))).toEqual({
+    expect(
+      classifyFile(
+        "report.pdf",
+        new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x00]),
+      ),
+    ).toEqual({
       kind: "binary",
       mime: "application/pdf",
     });
-    expect(classifyFile("archive.zip", new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00]))).toEqual({
+    expect(
+      classifyFile(
+        "archive.zip",
+        new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00]),
+      ),
+    ).toEqual({
       kind: "binary",
       mime: "application/zip",
     });
   });
 
   test("detects extensionless UTF-8 text and truncates >2MB text on a valid UTF-8 boundary", () => {
-    expect(classifyFile("Makefile", new TextEncoder().encode("all:\n\techo ok\n"))).toEqual({
+    expect(
+      classifyFile("Makefile", new TextEncoder().encode("all:\n\techo ok\n")),
+    ).toEqual({
       kind: "text",
       mime: "text/plain;charset=utf-8",
       text: "all:\n\techo ok\n",
@@ -67,7 +87,9 @@ describe("classifyFile", () => {
     expect(result.kind).toBe("text");
     if (result.kind === "text") {
       expect(result.truncated).toBe(true);
-      expect(new TextEncoder().encode(result.text).byteLength).toBeLessThanOrEqual(INLINE_TEXT_PREVIEW_BYTES);
+      expect(
+        new TextEncoder().encode(result.text).byteLength,
+      ).toBeLessThanOrEqual(INLINE_TEXT_PREVIEW_BYTES);
       expect(result.text).not.toContain("\ufffd");
     }
   });
@@ -86,9 +108,21 @@ describe("formatByteSize", () => {
 describe("splitTextAroundLine", () => {
   test("splits first, middle, last lines and returns null when out of range", () => {
     const text = "one\ntwo\nthree";
-    expect(splitTextAroundLine(text, 1)).toEqual({ before: "", target: "one", after: "\ntwo\nthree" });
-    expect(splitTextAroundLine(text, 2)).toEqual({ before: "one\n", target: "two", after: "\nthree" });
-    expect(splitTextAroundLine(text, 3)).toEqual({ before: "one\ntwo\n", target: "three", after: "" });
+    expect(splitTextAroundLine(text, 1)).toEqual({
+      before: "",
+      target: "one",
+      after: "\ntwo\nthree",
+    });
+    expect(splitTextAroundLine(text, 2)).toEqual({
+      before: "one\n",
+      target: "two",
+      after: "\nthree",
+    });
+    expect(splitTextAroundLine(text, 3)).toEqual({
+      before: "one\ntwo\n",
+      target: "three",
+      after: "",
+    });
     expect(splitTextAroundLine(text, 0)).toBeNull();
     expect(splitTextAroundLine(text, 4)).toBeNull();
   });

@@ -4,10 +4,16 @@ import type { TerminalModes } from "./core/mouse-report";
 import { isSameTheme, normalizeTheme, type TerminalTheme } from "./core/theme";
 import type { Point } from "./core/zoom";
 import { ReflowView } from "./reflow-view";
-import type { RexControl, RexMessage } from "./rex";
+import type { DataTicket, RexControl, RexMessage } from "./rex";
 import { Renderer } from "./renderer";
 import { TermStream } from "./termstream";
-import { DecMode, VtTerminal, selectionText, type Frame, type Selection } from "./vt";
+import {
+  DecMode,
+  VtTerminal,
+  selectionText,
+  type Frame,
+  type Selection,
+} from "./vt";
 
 export type TerminalViewOptions = {
   rex: RexControl;
@@ -35,14 +41,25 @@ const RETRY_AFTER_STREAM_END_MS = 800;
 const RETRY_AFTER_ERROR_MS = 2000;
 const REPAN_AFTER_RESIZE_MS = 50;
 const CONNECTING_STATUS_DELAY_MS = 200;
-const NO_MODES: TerminalModes = { mouse: false, drags: false, sgr: false, alternateScreen: false };
+const NO_MODES: TerminalModes = {
+  mouse: false,
+  drags: false,
+  sgr: false,
+  alternateScreen: false,
+};
 
-const rgbCss = (rgb: number) => `rgb(${(rgb >> 16) & 0xff} ${(rgb >> 8) & 0xff} ${rgb & 0xff})`;
+const rgbCss = (rgb: number) =>
+  `rgb(${(rgb >> 16) & 0xff} ${(rgb >> 8) & 0xff} ${rgb & 0xff})`;
 
 function sameSelection(a: Selection | null, b: Selection | null): boolean {
   if (a === b) return true;
   if (!a || !b) return false;
-  return a.startCol === b.startCol && a.startRow === b.startRow && a.endCol === b.endCol && a.endRow === b.endRow;
+  return (
+    a.startCol === b.startCol &&
+    a.startRow === b.startRow &&
+    a.endCol === b.endCol &&
+    a.endRow === b.endRow
+  );
 }
 
 export class TerminalView {
@@ -50,7 +67,9 @@ export class TerminalView {
   readonly blockId: string;
   readonly #rex: RexControl;
   readonly #box: HTMLElement;
-  readonly #canvas = Object.assign(document.createElement("canvas"), { className: "term-canvas" });
+  readonly #canvas = Object.assign(document.createElement("canvas"), {
+    className: "term-canvas",
+  });
   readonly #renderer: Renderer;
   readonly #zoom: CanvasZoom;
   readonly #fit: BlockFit;
@@ -86,8 +105,14 @@ export class TerminalView {
     this.#box = options.container;
     this.#boxWidth = this.#box.clientWidth;
     this.#active = options.active ?? true;
-    this.#renderer = new Renderer(this.#canvas, options.fontSize, options.fontFamily);
-    this.#zoom = new CanvasZoom(this.#canvas, this.#box, (level) => this.#onZoomLevel(level));
+    this.#renderer = new Renderer(
+      this.#canvas,
+      options.fontSize,
+      options.fontFamily,
+    );
+    this.#zoom = new CanvasZoom(this.#canvas, this.#box, (level) =>
+      this.#onZoomLevel(level),
+    );
     this.#fit = new BlockFit(this, options.fit, () => this.#measureFit());
     this.#fit.background = !this.#active;
     this.#resizeObserver = new ResizeObserver((entries) => {
@@ -152,8 +177,14 @@ export class TerminalView {
   #measureFit() {
     if (!boxIsUsable(this.#box)) return null;
     return {
-      grid: this.#renderer.gridFor(this.#box.clientWidth, this.#box.clientHeight),
-      cellPx: { width: Math.round(this.#renderer.cellW * devicePixelRatio), height: Math.round(this.#renderer.cellH * devicePixelRatio) },
+      grid: this.#renderer.gridFor(
+        this.#box.clientWidth,
+        this.#box.clientHeight,
+      ),
+      cellPx: {
+        width: Math.round(this.#renderer.cellW * devicePixelRatio),
+        height: Math.round(this.#renderer.cellH * devicePixelRatio),
+      },
     };
   }
 
@@ -182,7 +213,9 @@ export class TerminalView {
   }
 
   get atBottom() {
-    return this.#reflow ? this.#reflow.linesFromBottom === 0 : (this.#lastFrame?.atBottom ?? true);
+    return this.#reflow
+      ? this.#reflow.linesFromBottom === 0
+      : (this.#lastFrame?.atBottom ?? true);
   }
 
   get reflowing() {
@@ -208,13 +241,21 @@ export class TerminalView {
     const rect = this.#canvas.getBoundingClientRect();
     const cell = this.#renderer.cellAt(clientX - rect.left, clientY - rect.top);
     if (!this.#lastFrame) return cell;
-    return { col: Math.min(cell.col, this.#lastFrame.cols - 1), row: Math.min(cell.row, this.#lastFrame.rows - 1) };
+    return {
+      col: Math.min(cell.col, this.#lastFrame.cols - 1),
+      row: Math.min(cell.row, this.#lastFrame.rows - 1),
+    };
   }
 
   cellClientRect(col: number, row: number) {
     const rect = this.#canvas.getBoundingClientRect();
     const cell = this.#renderer.cellRect(col, row);
-    return { left: rect.left + cell.x, top: rect.top + cell.y, width: cell.w, height: cell.h };
+    return {
+      left: rect.left + cell.x,
+      top: rect.top + cell.y,
+      width: cell.w,
+      height: cell.h,
+    };
   }
 
   pinchStart(fingers: Point) {
@@ -250,7 +291,9 @@ export class TerminalView {
 
   selectedText(): string {
     const selection = this.#renderer.selection;
-    return this.#lastFrame && selection ? selectionText(this.#lastFrame, selection) : "";
+    return this.#lastFrame && selection
+      ? selectionText(this.#lastFrame, selection)
+      : "";
   }
 
   #redrawAll() {
@@ -267,16 +310,19 @@ export class TerminalView {
       this.#closeStream();
       this.#connectingStatusTimer = setTimeout(() => {
         this.#connectingStatusTimer = undefined;
-        if (!this.#disposed && !this.#vt?.restored) this.#emitStatus("connecting");
+        if (!this.#disposed && !this.#vt?.restored)
+          this.#emitStatus("connecting");
       }, CONNECTING_STATUS_DELAY_MS);
       const [, vt] = await Promise.all([
-        this.#rex.call("session.attach", { session_id: this.sessionId }).catch((error) => {
-          if (error?.code !== "conflict") throw error;
-        }),
+        this.#rex
+          .call("session.attach", { session_id: this.sessionId })
+          .catch((error) => {
+            if (error?.code !== "conflict") throw error;
+          }),
         VtTerminal.create(this.options.module),
       ]);
       if (this.#disposed) return vt.dispose();
-      const { ticket } = await this.#rex.call("data.connect", {
+      const { ticket } = await this.#rex.call<DataTicket>("data.connect", {
         session_id: this.sessionId,
         block_id: this.blockId,
         data_ref_id: "terminal",
@@ -291,7 +337,10 @@ export class TerminalView {
       this.#connectingStatusTimer = undefined;
       if (!this.#disposed) {
         this.#emitStatus(`error: ${(error as Error | null)?.message ?? error}`);
-        this.#retryTimer = setTimeout(() => void this.open(), RETRY_AFTER_ERROR_MS);
+        this.#retryTimer = setTimeout(
+          () => void this.open(),
+          RETRY_AFTER_ERROR_MS,
+        );
       }
     } finally {
       this.#opening = false;
@@ -349,7 +398,10 @@ export class TerminalView {
         this.#connectingStatusTimer = undefined;
         if (reason === "block_closed") return this.#emitStatus("closed");
         this.#emitStatus(`reconnecting (${detail})`);
-        this.#retryTimer = setTimeout(() => void this.open(), RETRY_AFTER_STREAM_END_MS);
+        this.#retryTimer = setTimeout(
+          () => void this.open(),
+          RETRY_AFTER_STREAM_END_MS,
+        );
       },
     });
     return stream;
@@ -367,7 +419,8 @@ export class TerminalView {
 
   async #syncThemeToServer(vt: VtTerminal, appliedLocal: TerminalTheme) {
     await this.options.whenThemeReady?.();
-    if (this.#disposed || this.#vt !== vt || this.#receivedExternalTheme) return;
+    if (this.#disposed || this.#vt !== vt || this.#receivedExternalTheme)
+      return;
     const theme = this.options.getTheme?.();
     if (!theme) return;
     if (!isSameTheme(appliedLocal, theme)) {
@@ -396,7 +449,13 @@ export class TerminalView {
   }
 
   refreshTheme(theme: TerminalTheme) {
-    if (this.#disposed || !this.#appliedFallback || this.#receivedExternalTheme || !this.#vt?.restored) return;
+    if (
+      this.#disposed ||
+      !this.#appliedFallback ||
+      this.#receivedExternalTheme ||
+      !this.#vt?.restored
+    )
+      return;
     const normalized = normalizeTheme(theme);
     if (!normalized || isSameTheme(this.#lastSentTheme, normalized)) return;
     this.#vt.setTheme?.(normalized);
@@ -410,12 +469,17 @@ export class TerminalView {
     if (message.type === "resize") {
       const { cols, rows } = message as { cols: number; rows: number };
       this.#fit.reportedSize = { cols, rows };
-      if ("owner" in message) this.#fit.noteOwner((message.owner as string | null) ?? null, this.#rex.clientId);
+      if ("owner" in message)
+        this.#fit.noteOwner(
+          (message.owner as string | null) ?? null,
+          this.#rex.clientId,
+        );
       this.#renderer.invalidate();
     } else if (message.type === "theme") {
       this.#hasServerTheme = true;
       const normalized = normalizeTheme(message);
-      const isEcho = normalized !== null && isSameTheme(this.#lastSentTheme, normalized);
+      const isEcho =
+        normalized !== null && isSameTheme(this.#lastSentTheme, normalized);
       if (!isEcho) {
         this.#receivedExternalTheme = true;
         this.#appliedFallback = false;
@@ -424,7 +488,8 @@ export class TerminalView {
       this.#renderer.invalidate();
       this.#reflow?.rebuildNow();
     }
-    if (message.type === "child_exited") this.options.onExit((message as { exit_code: number }).exit_code);
+    if (message.type === "child_exited")
+      this.options.onExit((message as { exit_code: number }).exit_code);
     if (!this.#active && this.#mounted) {
       this.#dirty = true;
       return;
@@ -443,7 +508,8 @@ export class TerminalView {
   #draw() {
     if (!this.#vt?.restored) return;
     if (this.#reflow) {
-      if (this.#reflow.whenDue(() => this.#schedule())) void this.#drawReflowed(this.#reflow, this.#vt);
+      if (this.#reflow.whenDue(() => this.#schedule()))
+        void this.#drawReflowed(this.#reflow, this.#vt);
       return;
     }
     const frame = this.#vt.render();
@@ -452,7 +518,13 @@ export class TerminalView {
 
   async #drawReflowed(reflow: ReflowView, vt: VtTerminal) {
     const zoom = this.#zoom.level;
-    const frame = await reflow.build(vt, this.#renderer.gridFor(this.#box.clientWidth / zoom, this.#box.clientHeight / zoom));
+    const frame = await reflow.build(
+      vt,
+      this.#renderer.gridFor(
+        this.#box.clientWidth / zoom,
+        this.#box.clientHeight / zoom,
+      ),
+    );
     if (frame && this.#reflow === reflow && !this.#disposed) this.#show(frame);
   }
 
@@ -583,12 +655,21 @@ export class TerminalView {
   modes(): TerminalModes {
     const vt = this.#vt;
     if (!vt) return NO_MODES;
-    const anyOn = (...modes: number[]) => modes.some((mode) => vt.isModeOn(mode));
+    const anyOn = (...modes: number[]) =>
+      modes.some((mode) => vt.isModeOn(mode));
     return {
-      mouse: anyOn(DecMode.mouseClicks, DecMode.mouseDrags, DecMode.mouseMotion),
+      mouse: anyOn(
+        DecMode.mouseClicks,
+        DecMode.mouseDrags,
+        DecMode.mouseMotion,
+      ),
       drags: anyOn(DecMode.mouseDrags, DecMode.mouseMotion),
       sgr: anyOn(DecMode.sgrMouse),
-      alternateScreen: anyOn(DecMode.alternateScreen, DecMode.alternateScreenLegacy, DecMode.alternateScreenOriginal),
+      alternateScreen: anyOn(
+        DecMode.alternateScreen,
+        DecMode.alternateScreenLegacy,
+        DecMode.alternateScreenOriginal,
+      ),
     };
   }
 

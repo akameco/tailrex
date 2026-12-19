@@ -22,7 +22,10 @@ let cachedActiveGroup: SVGGElement | null = null;
 let cachedBaseKey = "";
 const activeRectPool: SVGRectElement[] = [];
 
-const getHost = () => (cachedHost?.isConnected ? cachedHost : (cachedHost = document.querySelector<HTMLElement>("#pane-minimap")));
+const getHost = () =>
+  cachedHost?.isConnected
+    ? cachedHost
+    : (cachedHost = document.querySelector<HTMLElement>("#pane-minimap"));
 
 function clearHideTimer() {
   clearTimeout(hideTimer);
@@ -58,7 +61,8 @@ function renderSvg(host: HTMLElement, rects: readonly MinimapSvgRect[]) {
   }
 
   let baseKey = `${rects.length}`;
-  for (const rect of rects) baseKey += `:${rect.x},${rect.y},${rect.w},${rect.h},${rect.rx}`;
+  for (const rect of rects)
+    baseKey += `:${rect.x},${rect.y},${rect.w},${rect.h},${rect.rx}`;
 
   if (baseKey !== cachedBaseKey) {
     cachedBaseKey = baseKey;
@@ -85,7 +89,8 @@ function renderSvg(host: HTMLElement, rects: readonly MinimapSvgRect[]) {
       cachedActiveGroup.append(node);
     }
     applyRectGeometry(node, rect);
-    if (rect.activeOpacity < 1) node.setAttribute("opacity", String(rect.activeOpacity));
+    if (rect.activeOpacity < 1)
+      node.setAttribute("opacity", String(rect.activeOpacity));
     else node.removeAttribute("opacity");
     activeCount++;
   }
@@ -98,7 +103,10 @@ function renderSvg(host: HTMLElement, rects: readonly MinimapSvgRect[]) {
   }
 }
 
-function drawMinimap(window: WindowView | undefined, options: MinimapRectOptions): boolean {
+function drawMinimap(
+  window: WindowView | undefined,
+  options: MinimapRectOptions,
+): boolean {
   const host = getHost();
   if (!host) return false;
   const cells = extractWindowMinimapCells(window);
@@ -127,7 +135,10 @@ export function flashPaneMinimap(
   scheduleHide(holdMs);
 }
 
-export function updatePaneMinimapSwipe(window: WindowView | undefined, state: SwipeProgress | null): void {
+export function updatePaneMinimapSwipe(
+  window: WindowView | undefined,
+  state: SwipeProgress | null,
+): void {
   if (!state) {
     swiping = false;
     if (getHost()?.classList.contains("is-visible")) {
@@ -144,7 +155,10 @@ export function updatePaneMinimapSwipe(window: WindowView | undefined, state: Sw
   getHost()?.classList.add("is-visible");
 }
 
-export function syncPaneMinimapIfVisible(window: WindowView | undefined, activeBlockId: string | undefined): void {
+export function syncPaneMinimapIfVisible(
+  window: WindowView | undefined,
+  activeBlockId: string | undefined,
+): void {
   const host = getHost();
   if (!host || !host.classList.contains("is-visible") || swiping) return;
   if (!drawMinimap(window, { activeBlockId })) {

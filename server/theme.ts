@@ -1,7 +1,13 @@
-import { formatHexColor, normalizeTheme, parseHexColor, type TerminalTheme } from "../web/src/core/theme";
+import {
+  formatHexColor,
+  normalizeTheme,
+  parseHexColor,
+  type TerminalTheme,
+} from "../web/src/core/theme";
 import { decodeXmlEntities } from "./fs-utils";
 
-const BUILTIN_THEMES_PATH = "/Applications/Rex.app/Contents/Resources/SuperUI_SuperDesignTokens.bundle/Contents/Resources/themes.json";
+const BUILTIN_THEMES_PATH =
+  "/Applications/Rex.app/Contents/Resources/SuperUI_SuperDesignTokens.bundle/Contents/Resources/themes.json";
 const DEFAULT_DARK_THEME_ID = "silver-point-dark";
 const DEFAULT_LIGHT_THEME_ID = "silver-point-light";
 const COMMAND_TIMEOUT_MS = 2_000;
@@ -19,17 +25,31 @@ let cachedMacTheme: { at: number; theme: TerminalTheme | null } | null = null;
 let inflightMacTheme: Promise<TerminalTheme | null> | null = null;
 
 function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
 }
 
 export function rgbFloatToHex(color: unknown): string | null {
   const c = asRecord(color);
   if (!c) return null;
   const { red, green, blue } = c;
-  if (typeof red !== "number" || typeof green !== "number" || typeof blue !== "number") return null;
-  if (!Number.isFinite(red) || !Number.isFinite(green) || !Number.isFinite(blue)) return null;
-  const clampByte = (v: number) => Math.min(255, Math.max(0, Math.round(v * 255)));
-  const rgb = (clampByte(red) << 16) | (clampByte(green) << 8) | clampByte(blue);
+  if (
+    typeof red !== "number" ||
+    typeof green !== "number" ||
+    typeof blue !== "number"
+  )
+    return null;
+  if (
+    !Number.isFinite(red) ||
+    !Number.isFinite(green) ||
+    !Number.isFinite(blue)
+  )
+    return null;
+  const clampByte = (v: number) =>
+    Math.min(255, Math.max(0, Math.round(v * 255)));
+  const rgb =
+    (clampByte(red) << 16) | (clampByte(green) << 8) | clampByte(blue);
   return formatHexColor(rgb);
 }
 
@@ -41,7 +61,10 @@ function colorValueToHex(value: unknown): string | null {
   return rgbFloatToHex(value);
 }
 
-function extractPaletteTheme(source: Record<string, unknown>, appearance: unknown): TerminalTheme | null {
+function extractPaletteTheme(
+  source: Record<string, unknown>,
+  appearance: unknown,
+): TerminalTheme | null {
   const raw: Record<string, unknown> = {};
   const foreground = colorValueToHex(source.foreground);
   if (foreground) raw.foreground = foreground;
@@ -91,9 +114,14 @@ export function themeFromBuiltinEntry(entry: unknown): TerminalTheme | null {
   return extractPaletteTheme(source, obj.appearance);
 }
 
-function extractPlistValue(xml: string, key: string): { tag: "string" | "data"; body: string } | null {
+function extractPlistValue(
+  xml: string,
+  key: string,
+): { tag: "string" | "data"; body: string } | null {
   const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const pattern = new RegExp(`<key>\\s*${escaped}\\s*</key>\\s*<(string|data)>([\\s\\S]*?)</\\1>`);
+  const pattern = new RegExp(
+    `<key>\\s*${escaped}\\s*</key>\\s*<(string|data)>([\\s\\S]*?)</\\1>`,
+  );
   const match = pattern.exec(xml);
   if (!match) return null;
   return { tag: match[1] as "string" | "data", body: match[2]! };
@@ -103,27 +131,46 @@ export function parseRexPreferencesXml(xml: string): RexPreferences {
   const prefs: RexPreferences = {};
   const readString = (key: string) => {
     const val = extractPlistValue(xml, key);
-    return val?.tag === "string" ? decodeXmlEntities(val.body).trim() : undefined;
+    return val?.tag === "string"
+      ? decodeXmlEntities(val.body).trim()
+      : undefined;
   };
   prefs.appearance = readString("Workspace.appearance");
   prefs.darkThemeID = readString("Workspace.darkThemeID");
   prefs.lightThemeID = readString("Workspace.lightThemeID");
 
   const customVal = extractPlistValue(xml, "Workspace.customThemes");
-  if (customVal?.tag === "data") {
-    try {
-      const cleaned = customVal.body.replace(/\s+/g, "");
-      const jsonText = Buffer.from(cleaned, "base64").toString("utf8");
-      const parsed: unknown = JSON.parse(jsonText);
-      if (Array.isArray(parsed)) prefs.customThemes = parsed;
-    } catch {}
-  }
+  if (customVal?.tag === "data")
+    prefs.customThemes = decodeCustomThemes(customVal.body);
   return prefs;
 }
 
-export function resolveMacRexTheme(prefs: RexPreferences, isDarkMode: boolean, builtinThemes: unknown[]): TerminalTheme | null {
-  const useDark = prefs.appearance === "dark" ? true : prefs.appearance === "light" ? false : isDarkMode;
-  const targetId = useDark ? (prefs.darkThemeID || DEFAULT_DARK_THEME_ID) : (prefs.lightThemeID || DEFAULT_LIGHT_THEME_ID);
+function decodeCustomThemes(base64: string): unknown[] | undefined {
+  try {
+    const jsonText = Buffer.from(base64.replace(/\s+/g, ""), "base64").toString(
+      "utf8",
+    );
+    const parsed: unknown = JSON.parse(jsonText);
+    return Array.isArray(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function resolveMacRexTheme(
+  prefs: RexPreferences,
+  isDarkMode: boolean,
+  builtinThemes: unknown[],
+): TerminalTheme | null {
+  const useDark =
+    prefs.appearance === "dark"
+      ? true
+      : prefs.appearance === "light"
+        ? false
+        : isDarkMode;
+  const targetId = useDark
+    ? prefs.darkThemeID || DEFAULT_DARK_THEME_ID
+    : prefs.lightThemeID || DEFAULT_LIGHT_THEME_ID;
 
   for (const entry of prefs.customThemes ?? []) {
     const obj = asRecord(entry);
@@ -142,7 +189,10 @@ export function resolveMacRexTheme(prefs: RexPreferences, isDarkMode: boolean, b
   return null;
 }
 
-async function runCommand(cmd: string[], stdin?: string): Promise<string | null> {
+async function runCommand(
+  cmd: string[],
+  stdin?: string,
+): Promise<string | null> {
   try {
     const proc = Bun.spawn(cmd, {
       stdin: stdin !== undefined ? Buffer.from(stdin) : "ignore",
@@ -151,7 +201,10 @@ async function runCommand(cmd: string[], stdin?: string): Promise<string | null>
     });
     const timer = setTimeout(() => proc.kill(), COMMAND_TIMEOUT_MS);
     try {
-      const [exitCode, text] = await Promise.all([proc.exited, new Response(proc.stdout).text()]);
+      const [exitCode, text] = await Promise.all([
+        proc.exited,
+        new Response(proc.stdout).text(),
+      ]);
       return exitCode === 0 ? text : null;
     } finally {
       clearTimeout(timer);
@@ -165,29 +218,46 @@ async function loadBuiltinThemes(): Promise<unknown[]> {
   try {
     const file = Bun.file(BUILTIN_THEMES_PATH);
     const { mtimeMs } = await file.stat();
-    if (cachedBuiltinThemes && cachedBuiltinThemes.mtimeMs === mtimeMs) return cachedBuiltinThemes.themes;
+    if (cachedBuiltinThemes && cachedBuiltinThemes.mtimeMs === mtimeMs)
+      return cachedBuiltinThemes.themes;
     const parsed: unknown = await file.json();
     if (Array.isArray(parsed)) {
       cachedBuiltinThemes = { mtimeMs, themes: parsed };
       return parsed;
     }
-  } catch {}
-  return [];
+    return [];
+  } catch {
+    return [];
+  }
 }
 
 async function isMacDarkMode(): Promise<boolean> {
-  const out = await runCommand(["defaults", "read", "-g", "AppleInterfaceStyle"]);
+  const out = await runCommand([
+    "defaults",
+    "read",
+    "-g",
+    "AppleInterfaceStyle",
+  ]);
   return out?.trim().toLowerCase() === "dark";
 }
 
 async function fetchMacRexTheme(): Promise<TerminalTheme | null> {
   try {
-    const exported = await runCommand(["defaults", "export", "com.superlogical.rex", "-"]);
+    const exported = await runCommand([
+      "defaults",
+      "export",
+      "com.superlogical.rex",
+      "-",
+    ]);
     if (!exported) return null;
-    const xml = await runCommand(["plutil", "-convert", "xml1", "-o", "-", "-"], exported);
+    const xml = await runCommand(
+      ["plutil", "-convert", "xml1", "-o", "-", "-"],
+      exported,
+    );
     if (!xml) return null;
     const prefs = parseRexPreferencesXml(xml);
-    const needsDarkMode = prefs.appearance !== "dark" && prefs.appearance !== "light";
+    const needsDarkMode =
+      prefs.appearance !== "dark" && prefs.appearance !== "light";
     const [darkMode, builtinThemes] = await Promise.all([
       needsDarkMode ? isMacDarkMode() : Promise.resolve(false),
       loadBuiltinThemes(),

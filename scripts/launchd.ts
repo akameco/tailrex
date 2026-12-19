@@ -1,4 +1,10 @@
-import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { resolveStateDir } from "../server/config";
@@ -32,27 +38,46 @@ export type LaunchdOptions = {
   throttleInterval?: number;
 };
 
-export function plistPath(options: { label?: string; env?: Record<string, string | undefined>; home?: string } = {}): string {
+export function plistPath(
+  options: {
+    label?: string;
+    env?: Record<string, string | undefined>;
+    home?: string;
+  } = {},
+): string {
   const env = options.env ?? process.env;
   const configured = env.REX_WEB_LAUNCHD_PLIST?.trim();
   if (configured) return configured;
-  const label = options.label ?? (env.REX_WEB_LAUNCHD_LABEL?.trim() || LAUNCHD_LABEL);
+  const label =
+    options.label ?? (env.REX_WEB_LAUNCHD_LABEL?.trim() || LAUNCHD_LABEL);
   const home = options.home ?? homedir();
   return join(home, "Library/LaunchAgents", `${label}.plist`);
 }
 
-function serviceTarget(options: { label?: string; env?: Record<string, string | undefined> } = {}) {
+function serviceTarget(
+  options: { label?: string; env?: Record<string, string | undefined> } = {},
+) {
   const env = options.env ?? process.env;
-  const label = options.label ?? (env.REX_WEB_LAUNCHD_LABEL?.trim() || LAUNCHD_LABEL);
+  const label =
+    options.label ?? (env.REX_WEB_LAUNCHD_LABEL?.trim() || LAUNCHD_LABEL);
   const domain = `gui/${process.getuid?.() ?? 0}`;
   return { label, domain, service: `${domain}/${label}` };
 }
 
-const launchctl = (...args: string[]) => Bun.spawnSync(["launchctl", ...args], { stdout: "inherit", stderr: "inherit" });
+const launchctl = (...args: string[]) =>
+  Bun.spawnSync(["launchctl", ...args], {
+    stdout: "inherit",
+    stderr: "inherit",
+  });
 const launchctlSucceeds = (...args: string[]) =>
-  Bun.spawnSync(["launchctl", ...args], { stdout: "ignore", stderr: "ignore" }).exitCode === 0;
+  Bun.spawnSync(["launchctl", ...args], { stdout: "ignore", stderr: "ignore" })
+    .exitCode === 0;
 
-function retry(attempts: number, intervalMs: number, attempt: () => boolean): boolean {
+function retry(
+  attempts: number,
+  intervalMs: number,
+  attempt: () => boolean,
+): boolean {
   for (let i = 0; i < attempts; i++) {
     if (attempt()) return true;
     Bun.sleepSync(intervalMs);
@@ -73,7 +98,11 @@ export const unescapeXml = decodeXmlEntities;
 function brewPrefixOf(path: string | undefined): string | null {
   if (!path) return null;
   if (path.startsWith("/opt/homebrew/")) return "/opt/homebrew";
-  if (path.startsWith("/usr/local/opt/") || path.startsWith("/usr/local/Cellar/")) return "/usr/local";
+  if (
+    path.startsWith("/usr/local/opt/") ||
+    path.startsWith("/usr/local/Cellar/")
+  )
+    return "/usr/local";
   return null;
 }
 
@@ -95,7 +124,10 @@ export function resolveStableBunPath(
 
   const prefix = brewPrefixOf(options.appDir);
   if (prefix) {
-    for (const candidate of [join(prefix, "opt/bun/bin/bun"), join(prefix, "bin/bun")]) {
+    for (const candidate of [
+      join(prefix, "opt/bun/bin/bun"),
+      join(prefix, "bin/bun"),
+    ]) {
       if (exists(candidate)) return candidate;
     }
   }
@@ -108,7 +140,9 @@ export function resolveStableBunPath(
 
 function buildSearchPath(execPath: string, home = homedir()): string {
   const execDir = dirname(execPath);
-  const dirs = execDir ? [execDir, ...defaultSearchPathDirs(home)] : defaultSearchPathDirs(home);
+  const dirs = execDir
+    ? [execDir, ...defaultSearchPathDirs(home)]
+    : defaultSearchPathDirs(home);
   return [...new Set(dirs)].join(":");
 }
 
@@ -116,22 +150,38 @@ export function agentEnv(
   env: Record<string, string | undefined> = process.env,
   pathValue = defaultSearchPathDirs().join(":"),
 ): string {
-  const rexWebEntries = Object.entries(env).filter(([name, value]) => name.startsWith("REX_WEB_") && value !== undefined);
-  return Object.entries({ PATH: pathValue, ...Object.fromEntries(rexWebEntries) })
-    .map(([name, value]) => `<key>${escapeXml(name)}</key><string>${escapeXml(value ?? "")}</string>`)
+  const rexWebEntries = Object.entries(env).filter(
+    ([name, value]) => name.startsWith("REX_WEB_") && value !== undefined,
+  );
+  return Object.entries({
+    PATH: pathValue,
+    ...Object.fromEntries(rexWebEntries),
+  })
+    .map(
+      ([name, value]) =>
+        `<key>${escapeXml(name)}</key><string>${escapeXml(value ?? "")}</string>`,
+    )
     .join("");
 }
 
 export function agentPlist(options: LaunchdOptions = {}): string {
   const env = options.env ?? process.env;
   const home = options.home ?? homedir();
-  const label = options.label ?? (env.REX_WEB_LAUNCHD_LABEL?.trim() || LAUNCHD_LABEL);
-  const execPath = options.execPath ?? resolveStableBunPath({ env, appDir: options.appDir });
-  const stateDir = options.stateDir ?? (options.env ? undefined : resolveStateDir(env, home));
+  const label =
+    options.label ?? (env.REX_WEB_LAUNCHD_LABEL?.trim() || LAUNCHD_LABEL);
+  const execPath =
+    options.execPath ?? resolveStableBunPath({ env, appDir: options.appDir });
+  const stateDir =
+    options.stateDir ?? (options.env ? undefined : resolveStateDir(env, home));
   const workDir = options.workDir ?? stateDir ?? root;
-  const logPath = options.logPath ?? (stateDir ? join(stateDir, "server.log") : join(resolveStateDir(env, home), "server.log"));
+  const logPath =
+    options.logPath ??
+    (stateDir
+      ? join(stateDir, "server.log")
+      : join(resolveStateDir(env, home), "server.log"));
   const serverEntry = options.serverEntry ?? "server/server.ts";
-  const throttleInterval = options.throttleInterval ?? DEFAULT_THROTTLE_INTERVAL;
+  const throttleInterval =
+    options.throttleInterval ?? DEFAULT_THROTTLE_INTERVAL;
 
   const extraEnv: Record<string, string | undefined> = { ...env };
   if (options.stateDir) extraEnv.REX_WEB_STATE_DIR = options.stateDir;
@@ -161,7 +211,9 @@ export function agentPlist(options: LaunchdOptions = {}): string {
 }
 
 export function parsePlistEnv(xml: string): Record<string, string> {
-  const dictMatch = xml.match(/<key>EnvironmentVariables<\/key>\s*<dict>([\s\S]*?)<\/dict>/);
+  const dictMatch = xml.match(
+    /<key>EnvironmentVariables<\/key>\s*<dict>([\s\S]*?)<\/dict>/,
+  );
   if (!dictMatch) return {};
   const result: Record<string, string> = {};
   const pairRegex = /<key>([^<]*)<\/key>\s*<string>([^<]*)<\/string>/g;
@@ -174,15 +226,24 @@ export function parsePlistEnv(xml: string): Record<string, string> {
 }
 
 export function parsePlistWorkDir(xml: string): string | null {
-  const match = xml.match(/<key>WorkingDirectory<\/key>\s*<string>([^<]*)<\/string>/);
+  const match = xml.match(
+    /<key>WorkingDirectory<\/key>\s*<string>([^<]*)<\/string>/,
+  );
   return match ? unescapeXml(match[1]!) : null;
 }
 
-const waitUntilUnloaded = (service: string) => retry(50, 100, () => !launchctlSucceeds("print", service));
+const waitUntilUnloaded = (service: string) =>
+  retry(50, 100, () => !launchctlSucceeds("print", service));
 const bootstrapWithRetries = (domain: string, plist: string) =>
   retry(10, 300, () => launchctlSucceeds("bootstrap", domain, plist));
 
-export function isLaunchAgentLoaded(options: { label?: string; env?: Record<string, string | undefined>; home?: string } = {}): boolean {
+export function isLaunchAgentLoaded(
+  options: {
+    label?: string;
+    env?: Record<string, string | undefined>;
+    home?: string;
+  } = {},
+): boolean {
   const plist = plistPath(options);
   const { service } = serviceTarget(options);
   return existsSync(plist) && launchctlSucceeds("print", service);
@@ -196,7 +257,9 @@ export function installLaunchAgent(options: LaunchdOptions = {}): string {
 
   mkdirSync(stateDir, { recursive: true, mode: OWNER_ONLY_DIR });
   mkdirSync(dirname(plist), { recursive: true });
-  writeFileSync(plist, agentPlist({ ...options, stateDir }), { mode: OWNER_READ_WRITE });
+  writeFileSync(plist, agentPlist({ ...options, stateDir }), {
+    mode: OWNER_READ_WRITE,
+  });
   chmodSync(plist, OWNER_READ_WRITE);
   launchctlSucceeds("bootout", service);
   waitUntilUnloaded(service);
@@ -207,7 +270,13 @@ export function installLaunchAgent(options: LaunchdOptions = {}): string {
   return plist;
 }
 
-export function restartLaunchAgent(options: { label?: string; env?: Record<string, string | undefined>; home?: string } = {}): boolean {
+export function restartLaunchAgent(
+  options: {
+    label?: string;
+    env?: Record<string, string | undefined>;
+    home?: string;
+  } = {},
+): boolean {
   const plist = plistPath(options);
   if (!existsSync(plist)) return false;
   const { domain, service } = serviceTarget(options);
@@ -217,7 +286,13 @@ export function restartLaunchAgent(options: { label?: string; env?: Record<strin
   return bootstrapWithRetries(domain, plist);
 }
 
-export function uninstallLaunchAgent(options: { label?: string; env?: Record<string, string | undefined>; home?: string } = {}): boolean {
+export function uninstallLaunchAgent(
+  options: {
+    label?: string;
+    env?: Record<string, string | undefined>;
+    home?: string;
+  } = {},
+): boolean {
   const plist = plistPath(options);
   const { service } = serviceTarget(options);
   launchctlSucceeds("bootout", service);

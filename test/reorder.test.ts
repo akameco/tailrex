@@ -20,9 +20,15 @@ describe("dropIndex", () => {
 
 describe("shiftDirection", () => {
   test("rows between the origin and the target make room", () => {
-    expect([0, 1, 2, 3].map((i) => shiftDirection(i, 0, 2))).toEqual([0, -1, -1, 0]);
-    expect([0, 1, 2, 3].map((i) => shiftDirection(i, 3, 1))).toEqual([0, 1, 1, 0]);
-    expect([0, 1, 2, 3].map((i) => shiftDirection(i, 2, 2))).toEqual([0, 0, 0, 0]);
+    expect([0, 1, 2, 3].map((i) => shiftDirection(i, 0, 2))).toEqual([
+      0, -1, -1, 0,
+    ]);
+    expect([0, 1, 2, 3].map((i) => shiftDirection(i, 3, 1))).toEqual([
+      0, 1, 1, 0,
+    ]);
+    expect([0, 1, 2, 3].map((i) => shiftDirection(i, 2, 2))).toEqual([
+      0, 0, 0, 0,
+    ]);
   });
 });
 

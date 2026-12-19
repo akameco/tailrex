@@ -28,11 +28,20 @@ describe("orderedBlocks with split.before/after", () => {
                   split_id: "s2",
                   direction: "horizontal",
                   ratio: 0.5,
-                  before: { rect: [0, 0, 0.3333333333333333, 1], block_id: "b1" },
-                  after: { rect: [0.3333333333333333, 0, 0.3333333333333333, 1], block_id: "b2" },
+                  before: {
+                    rect: [0, 0, 0.3333333333333333, 1],
+                    block_id: "b1",
+                  },
+                  after: {
+                    rect: [0.3333333333333333, 0, 0.3333333333333333, 1],
+                    block_id: "b2",
+                  },
                 },
               },
-              after: { rect: [0.6666666666666666, 0, 0.3333333333333334, 1], block_id: "b3" },
+              after: {
+                rect: [0.6666666666666666, 0, 0.3333333333333334, 1],
+                block_id: "b3",
+              },
             },
           },
           blocks: [{ block_id: "b3" }, { block_id: "b1" }, { block_id: "b2" }],
@@ -40,7 +49,11 @@ describe("orderedBlocks with split.before/after", () => {
       ],
     };
 
-    expect(orderedBlocks(window).map((b) => b.block_id)).toEqual(["b1", "b2", "b3"]);
+    expect(orderedBlocks(window).map((b) => b.block_id)).toEqual([
+      "b1",
+      "b2",
+      "b3",
+    ]);
   });
 });
 
@@ -85,7 +98,11 @@ describe("extractWindowMinimapCells", () => {
               after: { rect: [0, 0.7, 1, 0.3], block_id: "bottom" },
             },
           },
-          blocks: [{ block_id: "top-left" }, { block_id: "top-right" }, { block_id: "bottom" }],
+          blocks: [
+            { block_id: "top-left" },
+            { block_id: "top-right" },
+            { block_id: "bottom" },
+          ],
         },
       ],
     };
@@ -155,7 +172,11 @@ describe("extractWindowMinimapCells", () => {
               },
             },
           },
-          blocks: [{ block_id: "top" }, { block_id: "bottom-left" }, { block_id: "bottom-right" }],
+          blocks: [
+            { block_id: "top" },
+            { block_id: "bottom-left" },
+            { block_id: "bottom-right" },
+          ],
         },
       ],
     };
@@ -222,7 +243,10 @@ describe("extractWindowMinimapCells", () => {
       ],
     };
 
-    expect(extractWindowMinimapCells(window).map((c) => c.blockId)).toEqual(["b1", "b2"]);
+    expect(extractWindowMinimapCells(window).map((c) => c.blockId)).toEqual([
+      "b1",
+      "b2",
+    ]);
   });
 });
 
@@ -268,7 +292,11 @@ describe("computeMinimapRects", () => {
 
   test("interpolates activeOpacity during pane swipe", () => {
     const rects = computeMinimapRects(cells, {
-      swipe: { fromBlockId: "top-left", toBlockId: "top-right", progress: 0.35 },
+      swipe: {
+        fromBlockId: "top-left",
+        toBlockId: "top-right",
+        progress: 0.35,
+      },
     });
     expect(rects.map((r) => [r.blockId, r.activeOpacity])).toEqual([
       ["top-left", 0.65],

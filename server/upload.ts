@@ -9,8 +9,13 @@ const DEFAULT_MAX_UPLOAD_MB = 100;
 const BYTES_PER_MIB = 1024 * 1024;
 
 export function maxUploadBytes(): number {
-  const configuredMb = Number(process.env.REX_WEB_UPLOAD_MAX_MB ?? DEFAULT_MAX_UPLOAD_MB);
-  const validMb = Number.isFinite(configuredMb) && configuredMb > 0 ? configuredMb : DEFAULT_MAX_UPLOAD_MB;
+  const configuredMb = Number(
+    process.env.REX_WEB_UPLOAD_MAX_MB ?? DEFAULT_MAX_UPLOAD_MB,
+  );
+  const validMb =
+    Number.isFinite(configuredMb) && configuredMb > 0
+      ? configuredMb
+      : DEFAULT_MAX_UPLOAD_MB;
   return Math.floor(validMb * BYTES_PER_MIB);
 }
 
@@ -28,7 +33,9 @@ const tooLarge = () => textResponse(413, "too large");
 export function shellSafeFileName(name: string): string {
   const base = name.split(/[\\/]/).at(-1) ?? "";
   const extension = extname(base);
-  const safeExtension = extension.replace(/[^A-Za-z0-9.]/g, "").slice(0, MAX_EXTENSION_LENGTH);
+  const safeExtension = extension
+    .replace(/[^A-Za-z0-9.]/g, "")
+    .slice(0, MAX_EXTENSION_LENGTH);
   const safeStem = base
     .slice(0, base.length - extension.length)
     .normalize("NFKC")
@@ -42,12 +49,15 @@ function* candidatePaths(dir: string, name: string) {
   const extension = extname(name);
   const stem = name.slice(0, name.length - extension.length);
   yield join(dir, name);
-  for (let suffix = 2; ; suffix++) yield join(dir, `${stem}-${suffix}${extension}`);
+  for (let suffix = 2; ; suffix++)
+    yield join(dir, `${stem}-${suffix}${extension}`);
 }
 
-export const firstFreePath = (dir: string, name: string) => candidatePaths(dir, name).find((path) => !existsSync(path))!;
+export const firstFreePath = (dir: string, name: string) =>
+  candidatePaths(dir, name).find((path) => !existsSync(path))!;
 
-const isAlreadyExists = (error: unknown) => Error.isError(error) && (error as NodeJS.ErrnoException).code === "EEXIST";
+const isAlreadyExists = (error: unknown) =>
+  Error.isError(error) && (error as NodeJS.ErrnoException).code === "EEXIST";
 
 async function openUniqueFile(dir: string, name: string) {
   await mkdir(dir, { recursive: true, mode: OWNER_ONLY_DIR });
@@ -57,7 +67,8 @@ async function openUniqueFile(dir: string, name: string) {
       const handle = await open(path, FAIL_IF_EXISTS, OWNER_ONLY_FILE);
       return { path, handle };
     } catch (error) {
-      if (!isAlreadyExists(error) || attempt++ > MAX_NAME_COLLISION_RETRIES) throw error;
+      if (!isAlreadyExists(error) || attempt++ > MAX_NAME_COLLISION_RETRIES)
+        throw error;
     }
   }
   throw new Error("unreachable");
@@ -123,9 +134,15 @@ export async function upload(req: Request): Promise<Response> {
   if (contentLength === null) return lengthRequired();
   const declaredBytes = Number(contentLength);
   if (!Number.isFinite(declaredBytes)) return lengthRequired();
-  if (declaredBytes < 0 || !Number.isInteger(declaredBytes)) return badRequest("invalid content-length");
+  if (declaredBytes < 0 || !Number.isInteger(declaredBytes))
+    return badRequest("invalid content-length");
   if (declaredBytes > limit) return tooLarge();
-  const saved = await streamToUniqueFile(uploadDir(), shellSafeFileName(requestedName(req)), req.body, limit);
+  const saved = await streamToUniqueFile(
+    uploadDir(),
+    shellSafeFileName(requestedName(req)),
+    req.body,
+    limit,
+  );
   if (saved === null) return tooLarge();
   console.log(`upload: ${saved.path} (${saved.bytes} bytes)`);
   return jsonResponse({ path: saved.path });

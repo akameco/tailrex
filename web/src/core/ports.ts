@@ -53,7 +53,9 @@ export type ActivePortTarget = {
   blockId: string;
 };
 
-const NON_WEB_PORTS = new Set([5432, 3306, 6379, 27017, 5672, 11211, 9092, 2181, 9229, 9222, 5353]);
+const NON_WEB_PORTS = new Set([
+  5432, 3306, 6379, 27017, 5672, 11211, 9092, 2181, 9229, 9222, 5353,
+]);
 
 const NOISE_PROCESS_NAMES = new Set([
   "claude",
@@ -107,30 +109,60 @@ const GENERIC_ENTRY_FILES = new Set([
   "bin.ts",
 ]);
 
-const GENERIC_PARENT_DIRS = new Set(["bin", "cli", "dist", "build", "src", "lib", "out", ".bin", "node_modules"]);
+const GENERIC_PARENT_DIRS = new Set([
+  "bin",
+  "cli",
+  "dist",
+  "build",
+  "src",
+  "lib",
+  "out",
+  ".bin",
+  "node_modules",
+]);
 
 const IPV4_LOOPBACK_WILDCARD = new Set(["127.0.0.1", "0.0.0.0"]);
 
 export function isValidTcpPort(port: unknown): port is number {
-  return typeof port === "number" && Number.isInteger(port) && port >= 1 && port <= 65535;
+  return (
+    typeof port === "number" &&
+    Number.isInteger(port) &&
+    port >= 1 &&
+    port <= 65535
+  );
 }
 
-export function parseBlockPortsSnapshot(raw: unknown): BlockPortsSnapshot | null {
+export function parseBlockPortsSnapshot(
+  raw: unknown,
+): BlockPortsSnapshot | null {
   if (!raw || typeof raw !== "object") return null;
-  const candidate = raw as { status?: unknown; ports?: unknown; processes?: unknown };
+  const candidate = raw as {
+    status?: unknown;
+    ports?: unknown;
+    processes?: unknown;
+  };
   if (!Array.isArray(candidate.ports)) return null;
 
   const ports: ListeningPort[] = [];
   for (const item of candidate.ports) {
     if (!item || typeof item !== "object") continue;
     const entry = item as Record<string, unknown>;
-    if (!isValidTcpPort(entry.port) || typeof entry.address !== "string" || typeof entry.protocol !== "string") continue;
+    if (
+      !isValidTcpPort(entry.port) ||
+      typeof entry.address !== "string" ||
+      typeof entry.protocol !== "string"
+    )
+      continue;
     ports.push({
       port: entry.port,
       address: entry.address,
       protocol: entry.protocol,
-      ...(typeof entry.first_seen_at === "string" ? { first_seen_at: entry.first_seen_at } : {}),
-      ...(typeof entry.pid === "number" && Number.isInteger(entry.pid) ? { pid: entry.pid } : {}),
+      ...(typeof entry.first_seen_at === "string"
+        ? { first_seen_at: entry.first_seen_at }
+        : {}),
+      ...(typeof entry.pid === "number" && Number.isInteger(entry.pid)
+        ? { pid: entry.pid }
+        : {}),
     });
   }
 
@@ -139,14 +171,23 @@ export function parseBlockPortsSnapshot(raw: unknown): BlockPortsSnapshot | null
     for (const item of candidate.processes) {
       if (!item || typeof item !== "object") continue;
       const entry = item as Record<string, unknown>;
-      if (typeof entry.pid !== "number" || !Number.isInteger(entry.pid) || typeof entry.name !== "string") continue;
+      if (
+        typeof entry.pid !== "number" ||
+        !Number.isInteger(entry.pid) ||
+        typeof entry.name !== "string"
+      )
+        continue;
       processes.push({
         pid: entry.pid,
         name: entry.name,
-        ...(typeof entry.user_id === "number" ? { user_id: entry.user_id } : {}),
+        ...(typeof entry.user_id === "number"
+          ? { user_id: entry.user_id }
+          : {}),
         ...(typeof entry.user === "string" ? { user: entry.user } : {}),
         ...(typeof entry.path === "string" ? { path: entry.path } : {}),
-        ...(typeof entry.invoked_path === "string" ? { invoked_path: entry.invoked_path } : {}),
+        ...(typeof entry.invoked_path === "string"
+          ? { invoked_path: entry.invoked_path }
+          : {}),
         ...(typeof entry.argv0 === "string" ? { argv0: entry.argv0 } : {}),
         ...(typeof entry.script === "string" ? { script: entry.script } : {}),
         ...(typeof entry.cwd === "string" ? { cwd: entry.cwd } : {}),
@@ -167,7 +208,9 @@ export function connectHostOf(address: string): string | null {
   if (trimmed === "127.0.0.1" || trimmed === "0.0.0.0") return "127.0.0.1";
   if (trimmed === "::1" || trimmed === "::") return "[::1]";
   if (trimmed.includes(":")) {
-    return trimmed.startsWith("[") && trimmed.endsWith("]") ? trimmed : `[${trimmed}]`;
+    return trimmed.startsWith("[") && trimmed.endsWith("]")
+      ? trimmed
+      : `[${trimmed}]`;
   }
   return trimmed;
 }
@@ -182,7 +225,8 @@ function meaningfulParentOf(scriptPath: string): string | undefined {
   const segments = scriptPath.replaceAll("\\", "/").split("/").filter(Boolean);
   for (let i = segments.length - 2; i >= 0; i--) {
     const dir = segments[i]!;
-    if (GENERIC_PARENT_DIRS.has(dir.toLowerCase()) || dir.startsWith("@")) continue;
+    if (GENERIC_PARENT_DIRS.has(dir.toLowerCase()) || dir.startsWith("@"))
+      continue;
     return dir;
   }
   return undefined;
@@ -214,20 +258,34 @@ function isNoiseProcessCandidate(raw: string | undefined): boolean {
   if (normalizedBase && NOISE_PROCESS_NAMES.has(normalizedBase)) return true;
   const lowerPath = raw.toLowerCase().replaceAll("\\", "/");
   return NOISE_PACKAGE_HINTS.some(
-    (hint) => lowerPath.includes(`/${hint}/`) || lowerPath.endsWith(`/${hint}`) || lowerPath === hint,
+    (hint) =>
+      lowerPath.includes(`/${hint}/`) ||
+      lowerPath.endsWith(`/${hint}`) ||
+      lowerPath === hint,
   );
 }
 
-export function isNoisePort(port: number, proc?: PortProcess, excludedPorts?: ReadonlySet<number>): boolean {
+export function isNoisePort(
+  port: number,
+  proc?: PortProcess,
+  excludedPorts?: ReadonlySet<number>,
+): boolean {
   if (excludedPorts?.has(port)) return true;
   if (NON_WEB_PORTS.has(port)) return true;
   if (!proc) return false;
-  return [proc.name, proc.invoked_path, proc.argv0, proc.path, proc.script].some(isNoiseProcessCandidate);
+  return [
+    proc.name,
+    proc.invoked_path,
+    proc.argv0,
+    proc.path,
+    proc.script,
+  ].some(isNoiseProcessCandidate);
 }
 
 function isBetterCandidate(next: ResolvedPort, prev: ResolvedPort): boolean {
   if (next.inCurrentPane !== prev.inCurrentPane) return next.inCurrentPane;
-  if (next.inCurrentWindow !== prev.inCurrentWindow) return next.inCurrentWindow;
+  if (next.inCurrentWindow !== prev.inCurrentWindow)
+    return next.inCurrentWindow;
   const nextV4 = IPV4_LOOPBACK_WILDCARD.has(next.address);
   const prevV4 = IPV4_LOOPBACK_WILDCARD.has(prev.address);
   if (nextV4 !== prevV4) return nextV4;
@@ -241,7 +299,13 @@ export function collectSessionPorts(options: {
   currentBlockId?: string;
   excludedPorts?: ReadonlySet<number>;
 }): SessionPortsResult {
-  const { session, portsByBlock, currentWindowId, currentBlockId, excludedPorts } = options;
+  const {
+    session,
+    portsByBlock,
+    currentWindowId,
+    currentBlockId,
+    excludedPorts,
+  } = options;
   const windows = session.view?.windows ?? [];
   const deduped = new Map<number, ResolvedPort>();
 
@@ -250,7 +314,9 @@ export function collectSessionPorts(options: {
     for (const block of windowBlocks(window)) {
       const snapshot = portsByBlock.get(block.block_id);
       if (!snapshot) continue;
-      const processByPid = new Map(snapshot.processes.map((proc) => [proc.pid, proc]));
+      const processByPid = new Map(
+        snapshot.processes.map((proc) => [proc.pid, proc]),
+      );
       const inCurrentPane = block.block_id === currentBlockId;
 
       for (const entry of snapshot.ports) {
@@ -258,7 +324,8 @@ export function collectSessionPorts(options: {
         if (excludedPorts?.has(entry.port)) continue;
         const connectHost = connectHostOf(entry.address);
         if (!connectHost) continue;
-        const proc = entry.pid !== undefined ? processByPid.get(entry.pid) : undefined;
+        const proc =
+          entry.pid !== undefined ? processByPid.get(entry.pid) : undefined;
         const candidate: ResolvedPort = {
           port: entry.port,
           address: entry.address,
@@ -283,7 +350,8 @@ export function collectSessionPorts(options: {
 
   const sorted = [...deduped.values()].sort((a, b) => {
     if (a.inCurrentPane !== b.inCurrentPane) return a.inCurrentPane ? -1 : 1;
-    if (a.inCurrentWindow !== b.inCurrentWindow) return a.inCurrentWindow ? -1 : 1;
+    if (a.inCurrentWindow !== b.inCurrentWindow)
+      return a.inCurrentWindow ? -1 : 1;
     return a.port - b.port;
   });
 
@@ -296,10 +364,17 @@ export function collectSessionPorts(options: {
 export function findActivePortTarget(
   portsByBlock: ReadonlyMap<string, BlockPortsSnapshot>,
   port: number,
-  options: { preferredBlockId?: string; excludedPorts?: ReadonlySet<number> } = {},
+  options: {
+    preferredBlockId?: string;
+    excludedPorts?: ReadonlySet<number>;
+  } = {},
 ): ActivePortTarget | null {
   if (!isValidTcpPort(port) || options.excludedPorts?.has(port)) return null;
-  let best: { target: ActivePortTarget; preferred: boolean; ipv4: boolean } | null = null;
+  let best: {
+    target: ActivePortTarget;
+    preferred: boolean;
+    ipv4: boolean;
+  } | null = null;
 
   for (const [blockId, snapshot] of portsByBlock) {
     for (const entry of snapshot.ports) {

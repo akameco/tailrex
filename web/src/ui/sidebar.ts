@@ -1,16 +1,36 @@
-import { closeSession, closeWindow, moveSession, newWindow, renameSession, renameWindow } from "../actions";
+import {
+  closeSession,
+  closeWindow,
+  moveSession,
+  newWindow,
+  renameSession,
+  renameWindow,
+} from "../actions";
 import { app, rex, store } from "../app";
 import { filterSessions, hasAttentionStatus } from "../core/sidebar-filter";
 import { TOOL_META } from "../core/tool-icon";
 import { $, cx, h } from "../dom";
 import { t } from "../i18n";
 import { isSessionExpanded, select, toggleExpanded } from "../navigation";
-import { orderedBlocks, worstStatus, type SessionEntry, type WindowView } from "../store";
+import {
+  orderedBlocks,
+  worstStatus,
+  type SessionEntry,
+  type WindowView,
+} from "../store";
 import { saveSettings, settings } from "../settings";
 import { isSidebarVisible, onSidebarOpen } from "./layout";
 import { menu } from "./overlay";
 import { renderStatusList } from "./status-list";
-import { blockTool, statusLine, statusOf, windowHeadline, windowName, windowStatus, windowTool } from "./status";
+import {
+  blockTool,
+  statusLine,
+  statusOf,
+  windowHeadline,
+  windowName,
+  windowStatus,
+  windowTool,
+} from "./status";
 import { toolBadge } from "./tool-icons";
 
 let searchQuery = "";
@@ -60,10 +80,13 @@ function clickWhenBrowserDropsTap() {
     press = null;
     if (!pressed || pressed.id !== e.pointerId) return;
     if (e.timeStamp - pressed.at > TAP_MAX_MS) return;
-    if (Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) > TAP_SLOP_PX) return;
+    if (Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) > TAP_SLOP_PX)
+      return;
     const { clientX, clientY } = e;
     pending = setTimeout(() => {
-      const button = document.elementFromPoint(clientX, clientY)?.closest("button");
+      const button = document
+        .elementFromPoint(clientX, clientY)
+        ?.closest("button");
       if (!button || !list.contains(button)) return;
       suppliedAt = performance.now();
       supplying = true;
@@ -78,7 +101,8 @@ function clickWhenBrowserDropsTap() {
     "click",
     (e) => {
       clearTimeout(pending);
-      if (supplying || performance.now() - suppliedAt > DUPLICATE_CLICK_MS) return;
+      if (supplying || performance.now() - suppliedAt > DUPLICATE_CLICK_MS)
+        return;
       e.stopPropagation();
       e.preventDefault();
     },
@@ -103,15 +127,31 @@ function chevronSvg() {
   return svg;
 }
 
-const menuButton = (className: string, label: string, items: () => Parameters<typeof menu>[1]) =>
-  h("button", { className, "aria-label": label, onclick: (e: Event) => menu(e.currentTarget as HTMLElement, items()) }, "⋯");
+const menuButton = (
+  className: string,
+  label: string,
+  items: () => Parameters<typeof menu>[1],
+) =>
+  h(
+    "button",
+    {
+      className,
+      "aria-label": label,
+      onclick: (e: Event) => menu(e.currentTarget as HTMLElement, items()),
+    },
+    "⋯",
+  );
 
 function sessionHeader(session: SessionEntry, index: number, open: boolean) {
   const windows = session.view?.windows ?? [];
   const isFirst = index === 0;
   const isLast = index === store.sessions.length - 1;
   const worst = !open ? worstStatus(windows.map(windowStatus)) : null;
-  const showCollapsedDot = worst && (worst.status === "blocked" || worst.status === "error" || worst.status === "working");
+  const showCollapsedDot =
+    worst &&
+    (worst.status === "blocked" ||
+      worst.status === "error" ||
+      worst.status === "working");
   return h(
     "div",
     { className: "session-header" },
@@ -125,9 +165,23 @@ function sessionHeader(session: SessionEntry, index: number, open: boolean) {
       },
       chevronSvg(),
     ),
-    h("h3", { className: "session-title", title: session.label }, session.label),
-    !open && session.view && h("span", { className: "session-collapsed-count" }, String(windows.length)),
-    showCollapsedDot && h("span", { className: `dot dot-${worst.status}`, "aria-hidden": "true" }),
+    h(
+      "h3",
+      { className: "session-title", title: session.label },
+      session.label,
+    ),
+    !open &&
+      session.view &&
+      h(
+        "span",
+        { className: "session-collapsed-count" },
+        String(windows.length),
+      ),
+    showCollapsedDot &&
+      h("span", {
+        className: `dot dot-${worst.status}`,
+        "aria-hidden": "true",
+      }),
     h(
       "span",
       { className: "session-actions" },
@@ -141,14 +195,31 @@ function sessionHeader(session: SessionEntry, index: number, open: boolean) {
         },
         "＋",
       ),
-      menuButton("session-action-btn", t("セッションのメニュー", "Session menu"), () => [
-        { label: t("新しいタブ", "New tab"), run: () => newWindow(session) },
-        { label: t("名前を変更", "Rename"), run: () => renameSession(session) },
-        !isFirst && { label: t("上へ移動", "Move up"), run: () => moveSession(session, -1) },
-        !isLast && { label: t("下へ移動", "Move down"), run: () => moveSession(session, 1) },
-        null,
-        { label: t("セッションを閉じる", "Close session"), run: () => closeSession(session), danger: true },
-      ]),
+      menuButton(
+        "session-action-btn",
+        t("セッションのメニュー", "Session menu"),
+        () => [
+          { label: t("新しいタブ", "New tab"), run: () => newWindow(session) },
+          {
+            label: t("名前を変更", "Rename"),
+            run: () => renameSession(session),
+          },
+          !isFirst && {
+            label: t("上へ移動", "Move up"),
+            run: () => moveSession(session, -1),
+          },
+          !isLast && {
+            label: t("下へ移動", "Move down"),
+            run: () => moveSession(session, 1),
+          },
+          null,
+          {
+            label: t("セッションを閉じる", "Close session"),
+            run: () => closeSession(session),
+            danger: true,
+          },
+        ],
+      ),
     ),
   );
 }
@@ -158,7 +229,10 @@ function windowRow(session: SessionEntry, window: WindowView, index: number) {
   const paneCount = blocks.length;
   const winStatus = windowStatus(window);
   const news = windowHeadline(window);
-  const urgentBlockId = news && (news.status === "blocked" || news.status === "error") ? news.blockId : undefined;
+  const urgentBlockId =
+    news && (news.status === "blocked" || news.status === "error")
+      ? news.blockId
+      : undefined;
   return h(
     "div",
     {
@@ -172,7 +246,10 @@ function windowRow(session: SessionEntry, window: WindowView, index: number) {
       "button",
       {
         className: "window-main",
-        onclick: () => select(session.session_id, window.window_id, urgentBlockId, { focusOnMac: true }),
+        onclick: () =>
+          select(session.session_id, window.window_id, urgentBlockId, {
+            focusOnMac: true,
+          }),
       },
       toolBadge(windowTool(window), winStatus),
       h(
@@ -182,22 +259,46 @@ function windowRow(session: SessionEntry, window: WindowView, index: number) {
           "span",
           { className: "window-title-row" },
           h("span", { className: "window-title" }, windowName(window, index)),
-          paneCount > 1 && h("span", { className: "window-pane-count" }, String(paneCount)),
+          paneCount > 1 &&
+            h("span", { className: "window-pane-count" }, String(paneCount)),
         ),
-        news && h("span", { className: cx("window-sub", `status-${news.status}`), title: news.text }, news.text),
+        news &&
+          h(
+            "span",
+            {
+              className: cx("window-sub", `status-${news.status}`),
+              title: news.text,
+            },
+            news.text,
+          ),
       ),
     ),
     menuButton("window-more", t("タブのメニュー", "Tab menu"), () => [
-      { label: t("名前を変更", "Rename"), run: () => renameWindow(session, window) },
+      {
+        label: t("名前を変更", "Rename"),
+        run: () => renameWindow(session, window),
+      },
       null,
-      { label: t("タブを閉じる", "Close tab"), run: () => closeWindow(session, window), danger: true },
+      {
+        label: t("タブを閉じる", "Close tab"),
+        run: () => closeWindow(session, window),
+        danger: true,
+      },
     ]),
     h("span", { className: "row-chevron", "aria-hidden": "true" }, "›"),
   );
 }
 
-function sessionItem(session: SessionEntry, index: number, windows: WindowView[], forceOpen: boolean) {
-  const open = forceOpen || isSessionExpanded(session.session_id) || app.current?.sessionId === session.session_id;
+function sessionItem(
+  session: SessionEntry,
+  index: number,
+  windows: WindowView[],
+  forceOpen: boolean,
+) {
+  const open =
+    forceOpen ||
+    isSessionExpanded(session.session_id) ||
+    app.current?.sessionId === session.session_id;
   return h(
     "div",
     { className: "session" },
@@ -210,7 +311,17 @@ function sessionItem(session: SessionEntry, index: number, windows: WindowView[]
         { className: "windows windows-card" },
         ...(windows.length
           ? windows.map((window, i) => windowRow(session, window, i))
-          : [!searchQuery.trim() && h("button", { className: "window-add", onclick: () => newWindow(session) }, t("＋ 新しいタブ", "＋ New tab"))]),
+          : [
+              !searchQuery.trim() &&
+                h(
+                  "button",
+                  {
+                    className: "window-add",
+                    onclick: () => newWindow(session),
+                  },
+                  t("＋ 新しいタブ", "＋ New tab"),
+                ),
+            ]),
       ),
   );
 }
@@ -226,7 +337,13 @@ function renderSessionTree() {
     (id) => {
       const toolId = blockTool(id);
       const fg = store.processes.get(id)?.foreground;
-      return [TOOL_META[toolId].label, toolId, store.apps.get(id), fg?.name, fg?.argv0];
+      return [
+        TOOL_META[toolId].label,
+        toolId,
+        store.apps.get(id),
+        fg?.name,
+        fg?.argv0,
+      ];
     },
   );
   const items = filtered.map(({ session, windows }, index) =>
@@ -248,7 +365,10 @@ export function renderSidebar() {
   }
   sidebarDirty = false;
   const attention = hasAttentionStatus(store.status.values());
-  $("#attention-dot").classList.toggle("visible", !settings.statusList && attention);
+  $("#attention-dot").classList.toggle(
+    "visible",
+    !settings.statusList && attention,
+  );
   $("#sidebar-view").ariaPressed = String(settings.statusList);
   if (settings.statusList) renderStatusList(searchQuery);
   else renderSessionTree();
@@ -292,8 +412,12 @@ export function setUpSidebarView() {
     renderSidebar();
     animateListSwitch();
   });
-  $("#sidebar-search-btn").addEventListener("click", () => setSearchOpen(!$("#sidebar-search-bar").classList.contains("is-open")));
-  $("#sidebar-search-clear").addEventListener("click", () => setSearchOpen(false));
+  $("#sidebar-search-btn").addEventListener("click", () =>
+    setSearchOpen(!$("#sidebar-search-bar").classList.contains("is-open")),
+  );
+  $("#sidebar-search-clear").addEventListener("click", () =>
+    setSearchOpen(false),
+  );
   const searchInput = $<HTMLInputElement>("#sidebar-search");
   searchInput.addEventListener("input", () => {
     searchQuery = searchInput.value;

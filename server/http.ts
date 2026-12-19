@@ -7,13 +7,20 @@ export const textResponse = (status: number, message: string) =>
   new Response(`${message}\n`, { status, headers: SECURITY_HEADERS });
 
 export const jsonResponse = (data: unknown, init: ResponseInit = {}) =>
-  Response.json(data, { ...init, headers: { ...SECURITY_HEADERS, ...init.headers } });
+  Response.json(data, {
+    ...init,
+    headers: { ...SECURITY_HEADERS, ...init.headers },
+  });
 
 export const methodNotAllowed = (allowed: readonly string[]) =>
-  new Response("method not allowed\n", { status: 405, headers: { allow: allowed.join(", "), ...SECURITY_HEADERS } });
+  new Response("method not allowed\n", {
+    status: 405,
+    headers: { allow: allowed.join(", "), ...SECURITY_HEADERS },
+  });
 
 export const badRequest = (message: string) => textResponse(400, message);
-export const forbidden = (why: string) => textResponse(403, `forbidden: ${why}`);
+export const forbidden = (why: string) =>
+  textResponse(403, `forbidden: ${why}`);
 export const notFound = () => textResponse(404, "not found");
 
 export const NO_STORE = { "cache-control": "no-store" };
@@ -21,7 +28,10 @@ export const NO_STORE = { "cache-control": "no-store" };
 const DEFAULT_MAX_JSON_BYTES = 64 * 1024;
 const utf8Decoder = new TextDecoder();
 
-export async function readJson(req: Request, maxBytes = DEFAULT_MAX_JSON_BYTES): Promise<unknown> {
+export async function readJson(
+  req: Request,
+  maxBytes = DEFAULT_MAX_JSON_BYTES,
+): Promise<unknown> {
   const declared = req.headers.get("content-length");
   if (declared !== null) {
     const len = Number(declared);

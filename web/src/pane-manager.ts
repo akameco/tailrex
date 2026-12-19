@@ -115,7 +115,8 @@ export class PaneManager {
   constructor(private readonly options: PaneManagerOptions) {
     this.#maxCached = options.maxCached ?? MAX_CACHED_PANES;
     this.#fastWaitMs = options.firstFrameFastWaitMs ?? DEFAULT_FAST_WAIT_MS;
-    this.#firstFrameWaitMs = options.firstFrameWaitMs ?? DEFAULT_FIRST_FRAME_WAIT_MS;
+    this.#firstFrameWaitMs =
+      options.firstFrameWaitMs ?? DEFAULT_FIRST_FRAME_WAIT_MS;
     this.#warmDelayMs = options.warmDelayMs ?? DEFAULT_WARM_DELAY_MS;
     this.#warmStaggerMs = options.warmStaggerMs ?? DEFAULT_WARM_STAGGER_MS;
   }
@@ -132,7 +133,13 @@ export class PaneManager {
     return this.#cache.has(paneKey(sessionId, blockId));
   }
 
-  async show(target: PaneTarget | null, { animate, direction }: { animate: boolean; direction: TransitionDirection }): Promise<void> {
+  async show(
+    target: PaneTarget | null,
+    {
+      animate,
+      direction,
+    }: { animate: boolean; direction: TransitionDirection },
+  ): Promise<void> {
     const seq = ++this.#switchSeq;
     this.#clearWarmTimers();
     this.#cancelActiveTransition();
@@ -182,7 +189,13 @@ export class PaneManager {
     entry.view.prepareForShow();
 
     const reducedMotion = this.options.prefersReducedMotion?.() ?? false;
-    const shouldAnimate = Boolean(animate && direction !== "none" && prevEntry && prevEntry !== entry && !reducedMotion);
+    const shouldAnimate = Boolean(
+      animate &&
+      direction !== "none" &&
+      prevEntry &&
+      prevEntry !== entry &&
+      !reducedMotion,
+    );
 
     if (prevEntry && prevEntry !== entry) {
       prevEntry.view.setActive(false);
@@ -197,7 +210,8 @@ export class PaneManager {
     if (shouldAnimate && prevEntry) {
       await this.#animateTransition(prevEntry, entry, direction, seq);
     } else {
-      if (prevEntry && prevEntry !== entry) this.#hideSlot(prevEntry.slot, prevEntry.dim);
+      if (prevEntry && prevEntry !== entry)
+        this.#hideSlot(prevEntry.slot, prevEntry.dim);
       this.#showSlot(entry.slot, entry.dim);
     }
 
@@ -217,15 +231,27 @@ export class PaneManager {
     this.#cancelActiveTransition();
     this.cancelSwipe();
 
-    const prev = prevId ? this.#ensureEntry({ ...current, blockId: prevId }, false) : null;
-    const next = nextId ? this.#ensureEntry({ ...current, blockId: nextId }, false) : null;
+    const prev = prevId
+      ? this.#ensureEntry({ ...current, blockId: prevId }, false)
+      : null;
+    const next = nextId
+      ? this.#ensureEntry({ ...current, blockId: nextId }, false)
+      : null;
     prev?.view.prepareForShow();
     next?.view.prepareForShow();
     this.#touchLru(this.#activeEntry);
     this.#evictOverflow(this.#protectedKeysFor(current));
 
     const width = Math.max(1, this.options.getContainer().clientWidth);
-    this.#swipe = { active: this.#activeEntry, prev, next, width, lastDx: 0, canList, listActive: false };
+    this.#swipe = {
+      active: this.#activeEntry,
+      prev,
+      next,
+      width,
+      lastDx: 0,
+      canList,
+      listActive: false,
+    };
     return true;
   }
 
@@ -254,12 +280,24 @@ export class PaneManager {
       if (s.prev) this.#hideSlot(s.prev.slot, s.prev.dim);
       if (s.next) {
         const p = Math.min(1, Math.max(0, -dx / w));
-        this.#positionUnderlay(s.active, -PANE_PARALLAX_RATIO * 100 * p, PANE_DIM_OPACITY * p);
+        this.#positionUnderlay(
+          s.active,
+          -PANE_PARALLAX_RATIO * 100 * p,
+          PANE_DIM_OPACITY * p,
+        );
         this.#positionOverlay(s.next, (1 - p) * 100);
-        this.options.onSwipeProgress?.({ fromBlockId: s.active.target.blockId, toBlockId: s.next.target.blockId, progress: p });
+        this.options.onSwipeProgress?.({
+          fromBlockId: s.active.target.blockId,
+          toBlockId: s.next.target.blockId,
+          progress: p,
+        });
       } else {
         this.#positionRubberBand(s.active, rubberBandOffset(dx, w));
-        this.options.onSwipeProgress?.({ fromBlockId: s.active.target.blockId, toBlockId: null, progress: 0 });
+        this.options.onSwipeProgress?.({
+          fromBlockId: s.active.target.blockId,
+          toBlockId: null,
+          progress: 0,
+        });
       }
       return;
     }
@@ -267,19 +305,35 @@ export class PaneManager {
       if (s.next) this.#hideSlot(s.next.slot, s.next.dim);
       if (s.prev) {
         const p = Math.min(1, Math.max(0, dx / w));
-        this.#positionUnderlay(s.prev, -PANE_PARALLAX_RATIO * 100 * (1 - p), PANE_DIM_OPACITY * (1 - p));
+        this.#positionUnderlay(
+          s.prev,
+          -PANE_PARALLAX_RATIO * 100 * (1 - p),
+          PANE_DIM_OPACITY * (1 - p),
+        );
         this.#positionOverlay(s.active, p * 100);
-        this.options.onSwipeProgress?.({ fromBlockId: s.active.target.blockId, toBlockId: s.prev.target.blockId, progress: p });
+        this.options.onSwipeProgress?.({
+          fromBlockId: s.active.target.blockId,
+          toBlockId: s.prev.target.blockId,
+          progress: p,
+        });
       } else {
         this.#positionRubberBand(s.active, rubberBandOffset(dx, w));
-        this.options.onSwipeProgress?.({ fromBlockId: s.active.target.blockId, toBlockId: null, progress: 0 });
+        this.options.onSwipeProgress?.({
+          fromBlockId: s.active.target.blockId,
+          toBlockId: null,
+          progress: 0,
+        });
       }
       return;
     }
     if (s.prev) this.#hideSlot(s.prev.slot, s.prev.dim);
     if (s.next) this.#hideSlot(s.next.slot, s.next.dim);
     this.#showSlot(s.active.slot, s.active.dim);
-    this.options.onSwipeProgress?.({ fromBlockId: s.active.target.blockId, toBlockId: null, progress: 0 });
+    this.options.onSwipeProgress?.({
+      fromBlockId: s.active.target.blockId,
+      toBlockId: null,
+      progress: 0,
+    });
   }
 
   endSwipe(dx: number, velocityPxPerMs: number): void {
@@ -293,18 +347,32 @@ export class PaneManager {
       return;
     }
     this.options.onSwipeProgress?.(null);
-    const decision = decideSwipe(dx, velocityPxPerMs, s.width, Boolean(s.prev), Boolean(s.next));
+    const decision = decideSwipe(
+      dx,
+      velocityPxPerMs,
+      s.width,
+      Boolean(s.prev),
+      Boolean(s.next),
+    );
 
     if (decision === "next" && s.next) {
       const p = Math.min(1, Math.max(0, -dx / s.width));
       const seq = ++this.#switchSeq;
       if (s.prev) this.#hideSlot(s.prev.slot, s.prev.dim);
       this.#commitSwipeTarget(s.active, s.next);
-      this.#settleParallaxPair(s.active, s.next, p, 1, settleDurationMs(1 - p), seq, () => {
-        this.#hideSlot(s.active.slot, s.active.dim);
-        this.#showSlot(s.next!.slot, s.next!.dim);
-        this.#scheduleWarmSiblings(s.next!.target);
-      });
+      this.#settleParallaxPair(
+        s.active,
+        s.next,
+        p,
+        1,
+        settleDurationMs(1 - p),
+        seq,
+        () => {
+          this.#hideSlot(s.active.slot, s.active.dim);
+          this.#showSlot(s.next!.slot, s.next!.dim);
+          this.#scheduleWarmSiblings(s.next!.target);
+        },
+      );
       return;
     }
 
@@ -313,30 +381,54 @@ export class PaneManager {
       const seq = ++this.#switchSeq;
       if (s.next) this.#hideSlot(s.next.slot, s.next.dim);
       this.#commitSwipeTarget(s.active, s.prev);
-      this.#settleParallaxPair(s.prev, s.active, 1 - p, 0, settleDurationMs(1 - p), seq, () => {
-        this.#hideSlot(s.active.slot, s.active.dim);
-        this.#showSlot(s.prev!.slot, s.prev!.dim);
-        this.#scheduleWarmSiblings(s.prev!.target);
-      });
+      this.#settleParallaxPair(
+        s.prev,
+        s.active,
+        1 - p,
+        0,
+        settleDurationMs(1 - p),
+        seq,
+        () => {
+          this.#hideSlot(s.active.slot, s.active.dim);
+          this.#showSlot(s.prev!.slot, s.prev!.dim);
+          this.#scheduleWarmSiblings(s.prev!.target);
+        },
+      );
       return;
     }
 
     const seq = this.#switchSeq;
     if (dx < 0 && s.next) {
       const p = Math.min(1, Math.max(0, -dx / s.width));
-      this.#settleParallaxPair(s.active, s.next, p, 0, settleDurationMs(p), seq, () => {
-        this.#hideSlot(s.next!.slot, s.next!.dim);
-        this.#showSlot(s.active.slot, s.active.dim);
-      });
+      this.#settleParallaxPair(
+        s.active,
+        s.next,
+        p,
+        0,
+        settleDurationMs(p),
+        seq,
+        () => {
+          this.#hideSlot(s.next!.slot, s.next!.dim);
+          this.#showSlot(s.active.slot, s.active.dim);
+        },
+      );
       return;
     }
 
     if (dx > 0 && s.prev) {
       const p = Math.min(1, Math.max(0, dx / s.width));
-      this.#settleParallaxPair(s.prev, s.active, 1 - p, 1, settleDurationMs(p), seq, () => {
-        this.#hideSlot(s.prev!.slot, s.prev!.dim);
-        this.#showSlot(s.active.slot, s.active.dim);
-      });
+      this.#settleParallaxPair(
+        s.prev,
+        s.active,
+        1 - p,
+        1,
+        settleDurationMs(p),
+        seq,
+        () => {
+          this.#hideSlot(s.prev!.slot, s.prev!.dim);
+          this.#showSlot(s.active.slot, s.active.dim);
+        },
+      );
       return;
     }
 
@@ -391,7 +483,8 @@ export class PaneManager {
   }
 
   setFontFamily(family: string): void {
-    for (const entry of this.#cache.values()) entry.view.setFontFamily?.(family);
+    for (const entry of this.#cache.values())
+      entry.view.setFontFamily?.(family);
   }
 
   setReflow(on: boolean): void {
@@ -428,7 +521,8 @@ export class PaneManager {
 
   onVisibility(hidden: boolean): void {
     if (hidden) this.#clearWarmTimers();
-    else if (this.#activeEntry) this.#scheduleWarmSiblings(this.#activeEntry.target);
+    else if (this.#activeEntry)
+      this.#scheduleWarmSiblings(this.#activeEntry.target);
     for (const entry of this.#cache.values()) entry.view.onVisibility(hidden);
   }
 
@@ -500,14 +594,22 @@ export class PaneManager {
 
   #protectedKeysFor(target: PaneTarget): Set<string> {
     const keys = new Set<string>([paneKey(target.sessionId, target.blockId)]);
-    for (const sibling of pickWarmTargets(target, this.options.getSessions(), this.#maxCached)) {
+    for (const sibling of pickWarmTargets(
+      target,
+      this.options.getSessions(),
+      this.#maxCached,
+    )) {
       keys.add(paneKey(sibling.sessionId, sibling.blockId));
     }
     return keys;
   }
 
   #evictOverflow(protectedKeys: ReadonlySet<string>): void {
-    const evictKeys = selectEvictions([...this.#cache.keys()], protectedKeys, this.#maxCached);
+    const evictKeys = selectEvictions(
+      [...this.#cache.keys()],
+      protectedKeys,
+      this.#maxCached,
+    );
     for (const key of evictKeys) {
       const entry = this.#cache.get(key);
       if (entry) this.#disposeEntry(entry);
@@ -517,7 +619,12 @@ export class PaneManager {
   #disposeEntry(entry: PaneEntry): void {
     this.#cache.delete(entry.key);
     if (this.#activeEntry === entry) this.#activeEntry = null;
-    if (this.#swipe && (this.#swipe.active === entry || this.#swipe.prev === entry || this.#swipe.next === entry)) {
+    if (
+      this.#swipe &&
+      (this.#swipe.active === entry ||
+        this.#swipe.prev === entry ||
+        this.#swipe.next === entry)
+    ) {
       this.#swipe = null;
     }
     entry.view.dispose();
@@ -537,8 +644,13 @@ export class PaneManager {
 
   #scheduleWarmSiblings(target: PaneTarget): void {
     this.#clearWarmTimers();
-    const candidates = pickWarmTargets(target, this.options.getSessions(), this.#maxCached).filter(
-      (candidate) => !this.#cache.has(paneKey(candidate.sessionId, candidate.blockId)),
+    const candidates = pickWarmTargets(
+      target,
+      this.options.getSessions(),
+      this.#maxCached,
+    ).filter(
+      (candidate) =>
+        !this.#cache.has(paneKey(candidate.sessionId, candidate.blockId)),
     );
     if (!candidates.length) return;
     const seq = this.#switchSeq;
@@ -596,7 +708,11 @@ export class PaneManager {
     dim.style.willChange = "";
   }
 
-  #positionUnderlay(entry: PaneEntry, translatePct: number, dimOpacity: number): void {
+  #positionUnderlay(
+    entry: PaneEntry,
+    translatePct: number,
+    dimOpacity: number,
+  ): void {
     entry.slot.classList.remove("is-hidden", "is-elevated");
     entry.slot.style.zIndex = "1";
     entry.slot.style.transform = `translate3d(${translatePct}%, 0, 0)`;
@@ -658,12 +774,18 @@ export class PaneManager {
 
     const anims = [
       underlay.slot.animate(
-        [{ transform: `translate3d(${underFrom}, 0, 0)` }, { transform: `translate3d(${underTo}, 0, 0)` }],
+        [
+          { transform: `translate3d(${underFrom}, 0, 0)` },
+          { transform: `translate3d(${underTo}, 0, 0)` },
+        ],
         timing,
       ),
       underlay.dim.animate([{ opacity: dimFrom }, { opacity: dimTo }], timing),
       overlay.slot.animate(
-        [{ transform: `translate3d(${overFrom}, 0, 0)` }, { transform: `translate3d(${overTo}, 0, 0)` }],
+        [
+          { transform: `translate3d(${overFrom}, 0, 0)` },
+          { transform: `translate3d(${overTo}, 0, 0)` },
+        ],
         timing,
       ),
     ];
@@ -726,7 +848,9 @@ export class PaneManager {
     durationMs: number,
     onDone: () => void,
   ): Promise<void> {
-    const canAnimate = !this.options.prefersReducedMotion?.() && tracks.every((t) => typeof t.entry.slot.animate === "function");
+    const canAnimate =
+      !this.options.prefersReducedMotion?.() &&
+      tracks.every((t) => typeof t.entry.slot.animate === "function");
     if (!canAnimate) {
       onDone();
       return;
@@ -745,13 +869,21 @@ export class PaneManager {
       track.entry.slot.style.willChange = "transform";
       anims.push(
         track.entry.slot.animate(
-          [{ transform: `translate3d(${track.fromX}, 0, 0)` }, { transform: `translate3d(${track.toX}, 0, 0)` }],
+          [
+            { transform: `translate3d(${track.fromX}, 0, 0)` },
+            { transform: `translate3d(${track.toX}, 0, 0)` },
+          ],
           timing,
         ),
       );
       if (track.fromDim !== track.toDim) {
         track.entry.dim.style.willChange = "opacity";
-        anims.push(track.entry.dim.animate([{ opacity: track.fromDim }, { opacity: track.toDim }], timing));
+        anims.push(
+          track.entry.dim.animate(
+            [{ opacity: track.fromDim }, { opacity: track.toDim }],
+            timing,
+          ),
+        );
       } else {
         track.entry.dim.style.opacity = String(track.toDim);
       }

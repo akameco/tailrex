@@ -3,7 +3,12 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { rexSocketPath, rexSocketUrl } from "../server/rexsocket";
-import { RexControl, type SocketFactory } from "../web/src/rex";
+import {
+  RexControl,
+  type AttachedSession,
+  type SessionCreated,
+  type SocketFactory,
+} from "../web/src/rex";
 import { DownloadError, downloadBytes } from "../web/src/rex-bytes";
 
 type MockSocket = {
@@ -64,7 +69,9 @@ function makeWelcomeFrame() {
 }
 
 describe("downloadBytes (unit)", () => {
-  const ticket = new Uint8Array(16).fill(0xab).toBase64({ alphabet: "base64url", omitPadding: true });
+  const ticket = new Uint8Array(16)
+    .fill(0xab)
+    .toBase64({ alphabet: "base64url", omitPadding: true });
 
   test("sends hello frame, merges chunks, and reports progress", async () => {
     const { makeSocket, socket } = createMockSocketFactory();
@@ -94,7 +101,9 @@ describe("downloadBytes (unit)", () => {
 
   test("resolves empty Uint8Array for 0-byte files", async () => {
     const { makeSocket, socket } = createMockSocketFactory();
-    const promise = downloadBytes("ws://localhost/api/data", ticket, { makeSocket });
+    const promise = downloadBytes("ws://localhost/api/data", ticket, {
+      makeSocket,
+    });
     const sock = socket();
     sock.emitOpen();
     sock.emitBytes(makeWelcomeFrame());
@@ -108,7 +117,9 @@ describe("downloadBytes (unit)", () => {
     // REJECT frame
     {
       const { makeSocket, socket } = createMockSocketFactory();
-      const promise = downloadBytes("ws://localhost/api/data", ticket, { makeSocket });
+      const promise = downloadBytes("ws://localhost/api/data", ticket, {
+        makeSocket,
+      });
       const sock = socket();
       sock.emitOpen();
       sock.emitBytes(new Uint8Array([0x82, 4]));
@@ -118,7 +129,9 @@ describe("downloadBytes (unit)", () => {
     // Abnormal close
     {
       const { makeSocket, socket } = createMockSocketFactory();
-      const promise = downloadBytes("ws://localhost/api/data", ticket, { makeSocket });
+      const promise = downloadBytes("ws://localhost/api/data", ticket, {
+        makeSocket,
+      });
       const sock = socket();
       sock.emitOpen();
       sock.emitBytes(makeWelcomeFrame());
@@ -130,7 +143,10 @@ describe("downloadBytes (unit)", () => {
     // Exceeds maxBytes
     {
       const { makeSocket, socket } = createMockSocketFactory();
-      const promise = downloadBytes("ws://localhost/api/data", ticket, { makeSocket, maxBytes: 4 });
+      const promise = downloadBytes("ws://localhost/api/data", ticket, {
+        makeSocket,
+        maxBytes: 4,
+      });
       const sock = socket();
       sock.emitOpen();
       sock.emitBytes(makeWelcomeFrame());
@@ -149,7 +165,10 @@ describe("downloadBytes (unit)", () => {
     {
       const { makeSocket, socket } = createMockSocketFactory();
       const ac = new AbortController();
-      const promise = downloadBytes("ws://localhost/api/data", ticket, { makeSocket, signal: ac.signal });
+      const promise = downloadBytes("ws://localhost/api/data", ticket, {
+        makeSocket,
+        signal: ac.signal,
+      });
       const sock = socket();
       sock.emitOpen();
       ac.abort();
@@ -161,7 +180,9 @@ describe("downloadBytes (unit)", () => {
 
 const sock = rexSocketPath();
 const enabled = existsSync(sock);
-const tempDir = enabled ? mkdtempSync(join(tmpdir(), "rex-web-bytes-test-")) : "";
+const tempDir = enabled
+  ? mkdtempSync(join(tmpdir(), "rex-web-bytes-test-"))
+  : "";
 const url = enabled ? rexSocketUrl(sock, tempDir) : (p: string) => p;
 
 let rex: RexControl;
@@ -170,39 +191,63 @@ let blockId = "";
 
 beforeAll(async () => {
   if (!enabled) return;
-  rex = new RexControl(url("/api/control"), { name: "rex-web-test", version: "0", platform: "other" });
+  rex = new RexControl(url("/api/control"), {
+    name: "rex-web-test",
+    version: "0",
+    platform: "other",
+  });
   await rex.connect();
-  const created = await rex.call("session.create", {
+  const created = await rex.call<SessionCreated>("session.create", {
     label: "rex-web-bytes-test",
-    initial_windows: [{ window_label: "t", layout: { block: { flavor: "com.superlogical.terminal.shell" } } }],
+    initial_windows: [
+      {
+        window_label: "t",
+        layout: { block: { flavor: "com.superlogical.terminal.shell" } },
+      },
+    ],
   });
   sessionId = created.session_id;
-  const view = await rex.call("session.attach", { session_id: sessionId });
-  blockId = view.view?.windows?.[0]?.focused_block_id ?? view.windows?.[0]?.focused_block_id;
+  const view = await rex.call<AttachedSession>("session.attach", {
+    session_id: sessionId,
+  });
+  blockId =
+    view.view?.windows?.[0]?.focused_block_id ??
+    view.windows?.[0]?.focused_block_id ??
+    "";
 });
 
 afterAll(async () => {
   if (enabled) {
-    if (sessionId) await rex.call("session.destroy", { session_id: sessionId }).catch(() => {});
+    if (sessionId)
+      await rex
+        .call("session.destroy", { session_id: sessionId })
+        .catch(() => {});
     rex.close();
   }
   if (tempDir) rmSync(tempDir, { recursive: true, force: true });
 });
 
-test.skipIf(!enabled)("download_begin + downloadBytes streams exact bytes from live Rex", async () => {
-  const sampleFile = join(tempDir, "hello.txt");
-  const expected = new TextEncoder().encode("hello rex download\n日本語\n");
-  writeFileSync(sampleFile, expected);
+test.skipIf(!enabled)(
+  "download_begin + downloadBytes streams exact bytes from live Rex",
+  async () => {
+    const sampleFile = join(tempDir, "hello.txt");
+    const expected = new TextEncoder().encode("hello rex download\n日本語\n");
+    writeFileSync(sampleFile, expected);
 
-  const meta = await rex.call("block.method", {
-    session_id: sessionId,
-    block_id: blockId,
-    method: "download_begin",
-    args: { ref: `download:${crypto.randomUUID()}`, path: sampleFile },
-  });
-  expect(meta.name).toBe("hello.txt");
-  expect(meta.size).toBe(expected.byteLength);
+    const meta = await rex.call<{ name: string; size: number; ticket: string }>(
+      "block.method",
+      {
+        session_id: sessionId,
+        block_id: blockId,
+        method: "download_begin",
+        args: { ref: `download:${crypto.randomUUID()}`, path: sampleFile },
+      },
+    );
+    expect(meta.name).toBe("hello.txt");
+    expect(meta.size).toBe(expected.byteLength);
 
-  const bytes = await downloadBytes(url("/api/data"), meta.ticket);
-  expect(bytes).toEqual(expected);
-}, 15000);
+    const bytes = await downloadBytes(url("/api/data"), meta.ticket);
+    expect(bytes).toEqual(expected);
+  },
+  15000,
+);

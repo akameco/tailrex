@@ -23,7 +23,12 @@ describe("ports core", () => {
         { port: 70000, address: "127.0.0.1", protocol: "tcp" },
       ],
       processes: [
-        { pid: 100, name: "node", script: "/app/node_modules/.bin/vite", cwd: "/app" },
+        {
+          pid: 100,
+          name: "node",
+          script: "/app/node_modules/.bin/vite",
+          cwd: "/app",
+        },
         { pid: "bad", name: "x" },
       ],
     });
@@ -31,7 +36,14 @@ describe("ports core", () => {
     expect(parsed).toEqual({
       status: "ok",
       ports: [{ port: 5173, address: "127.0.0.1", protocol: "tcp", pid: 100 }],
-      processes: [{ pid: 100, name: "node", script: "/app/node_modules/.bin/vite", cwd: "/app" }],
+      processes: [
+        {
+          pid: 100,
+          name: "node",
+          script: "/app/node_modules/.bin/vite",
+          cwd: "/app",
+        },
+      ],
     });
   });
 
@@ -45,10 +57,34 @@ describe("ports core", () => {
   });
 
   test("formatPortProcessLabel extracts meaningful names from script, invoked_path, argv0, and name", () => {
-    expect(formatPortProcessLabel({ pid: 1, name: "node", script: "/repo/node_modules/.bin/vite" })).toBe("vite");
-    expect(formatPortProcessLabel({ pid: 1, name: "node", script: "/repo/node_modules/next/dist/bin/next" })).toBe("next");
-    expect(formatPortProcessLabel({ pid: 1, name: "node", script: "/repo/node_modules/astro/dist/cli/index.js" })).toBe("astro");
-    expect(formatPortProcessLabel({ pid: 1, name: "bun", script: "/repo/server.ts" })).toBe("server.ts");
+    expect(
+      formatPortProcessLabel({
+        pid: 1,
+        name: "node",
+        script: "/repo/node_modules/.bin/vite",
+      }),
+    ).toBe("vite");
+    expect(
+      formatPortProcessLabel({
+        pid: 1,
+        name: "node",
+        script: "/repo/node_modules/next/dist/bin/next",
+      }),
+    ).toBe("next");
+    expect(
+      formatPortProcessLabel({
+        pid: 1,
+        name: "node",
+        script: "/repo/node_modules/astro/dist/cli/index.js",
+      }),
+    ).toBe("astro");
+    expect(
+      formatPortProcessLabel({
+        pid: 1,
+        name: "bun",
+        script: "/repo/server.ts",
+      }),
+    ).toBe("server.ts");
     expect(
       formatPortProcessLabel({
         pid: 1,
@@ -62,7 +98,9 @@ describe("ports core", () => {
   test("isNoisePort filters agents, IDEs, databases, excluded ports, and non-web ports", () => {
     expect(isNoisePort(5432, { pid: 1, name: "postgres" })).toBe(true);
     expect(isNoisePort(9229, { pid: 1, name: "node" })).toBe(true);
-    expect(isNoisePort(7298, { pid: 1, name: "bun" }, new Set([7298, 7299]))).toBe(true);
+    expect(
+      isNoisePort(7298, { pid: 1, name: "bun" }, new Set([7298, 7299])),
+    ).toBe(true);
     expect(
       isNoisePort(64328, {
         pid: 1,
@@ -72,7 +110,13 @@ describe("ports core", () => {
       }),
     ).toBe(true);
     expect(isNoisePort(57714, { pid: 2, name: "agy" })).toBe(true);
-    expect(isNoisePort(5173, { pid: 3, name: "node", script: "/repo/node_modules/.bin/vite" })).toBe(false);
+    expect(
+      isNoisePort(5173, {
+        pid: 3,
+        name: "node",
+        script: "/repo/node_modules/.bin/vite",
+      }),
+    ).toBe(false);
   });
 
   test("collectSessionPorts deduplicates, prioritizes current pane/window, excludes rex-web, and separates noise", () => {
@@ -91,7 +135,10 @@ describe("ports core", () => {
               {
                 layer_id: "l1",
                 kind: "tile",
-                blocks: [{ block_id: "b1", label: "agent" }, { block_id: "b2", label: "dev" }],
+                blocks: [
+                  { block_id: "b1", label: "agent" },
+                  { block_id: "b2", label: "dev" },
+                ],
               },
             ],
           },
@@ -135,7 +182,14 @@ describe("ports core", () => {
             { port: 5173, address: "::1", protocol: "tcp", pid: 20 },
             { port: 5173, address: "127.0.0.1", protocol: "tcp", pid: 20 },
           ],
-          processes: [{ pid: 20, name: "node", script: "/repo/node_modules/.bin/vite", cwd: "/repo" }],
+          processes: [
+            {
+              pid: 20,
+              name: "node",
+              script: "/repo/node_modules/.bin/vite",
+              cwd: "/repo",
+            },
+          ],
         },
       ],
       [
@@ -162,7 +216,14 @@ describe("ports core", () => {
       excludedPorts: new Set([7298, 7299]),
     });
 
-    expect(result.visible.map((p) => [p.port, p.connectHost, p.processName, p.inCurrentWindow])).toEqual([
+    expect(
+      result.visible.map((p) => [
+        p.port,
+        p.connectHost,
+        p.processName,
+        p.inCurrentWindow,
+      ]),
+    ).toEqual([
       [5173, "127.0.0.1", "vite", true],
       [3000, "[::1]", "server.ts", false],
     ]);
@@ -195,17 +256,25 @@ describe("ports core", () => {
       ],
     ]);
 
-    expect(findActivePortTarget(portsByBlock, 3000, { preferredBlockId: "b2" })).toEqual({
+    expect(
+      findActivePortTarget(portsByBlock, 3000, { preferredBlockId: "b2" }),
+    ).toEqual({
       port: 3000,
       connectHost: "127.0.0.1",
       blockId: "b2",
     });
-    expect(findActivePortTarget(portsByBlock, 3000, { preferredBlockId: "b1" })).toEqual({
+    expect(
+      findActivePortTarget(portsByBlock, 3000, { preferredBlockId: "b1" }),
+    ).toEqual({
       port: 3000,
       connectHost: "[::1]",
       blockId: "b1",
     });
-    expect(findActivePortTarget(portsByBlock, 3000, { excludedPorts: new Set([3000]) })).toBeNull();
+    expect(
+      findActivePortTarget(portsByBlock, 3000, {
+        excludedPorts: new Set([3000]),
+      }),
+    ).toBeNull();
     expect(findActivePortTarget(portsByBlock, 9999)).toBeNull();
   });
 });

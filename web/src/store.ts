@@ -8,14 +8,31 @@ import {
   type SessionView,
   type WindowView,
 } from "./core/model";
-import { parseBlockPortsSnapshot, type BlockPortsSnapshot, type ListeningPort, type PortProcess } from "./core/ports";
-import type { RexControl, RexEvent } from "./rex";
+import {
+  parseBlockPortsSnapshot,
+  type BlockPortsSnapshot,
+  type ListeningPort,
+  type PortProcess,
+} from "./core/ports";
+import type { RexControl, RexEvent, SessionEvent } from "./rex";
 
 export * from "./core/model";
-export type { BlockPortsSnapshot, ListeningPort, PortProcess, ResolvedPort, SessionPortsResult } from "./core/ports";
+export type {
+  BlockPortsSnapshot,
+  ListeningPort,
+  PortProcess,
+  ResolvedPort,
+  SessionPortsResult,
+} from "./core/ports";
 
 function samePort(a: ListeningPort, b: ListeningPort): boolean {
-  return a.port === b.port && a.address === b.address && a.protocol === b.protocol && a.first_seen_at === b.first_seen_at && a.pid === b.pid;
+  return (
+    a.port === b.port &&
+    a.address === b.address &&
+    a.protocol === b.protocol &&
+    a.first_seen_at === b.first_seen_at &&
+    a.pid === b.pid
+  );
 }
 
 function sameProcess(a: PortProcess, b: PortProcess): boolean {
@@ -32,18 +49,58 @@ function sameProcess(a: PortProcess, b: PortProcess): boolean {
   );
 }
 
-function portsSnapshotEqual(a: BlockPortsSnapshot | undefined, b: BlockPortsSnapshot): boolean {
-  if (!a || a.status !== b.status || a.ports.length !== b.ports.length || a.processes.length !== b.processes.length) return false;
-  for (let i = 0; i < a.ports.length; i++) if (!samePort(a.ports[i]!, b.ports[i]!)) return false;
-  for (let i = 0; i < a.processes.length; i++) if (!sameProcess(a.processes[i]!, b.processes[i]!)) return false;
+function portsSnapshotEqual(
+  a: BlockPortsSnapshot | undefined,
+  b: BlockPortsSnapshot,
+): boolean {
+  if (
+    !a ||
+    a.status !== b.status ||
+    a.ports.length !== b.ports.length ||
+    a.processes.length !== b.processes.length
+  )
+    return false;
+  for (let i = 0; i < a.ports.length; i++)
+    if (!samePort(a.ports[i]!, b.ports[i]!)) return false;
+  for (let i = 0; i < a.processes.length; i++)
+    if (!sameProcess(a.processes[i]!, b.processes[i]!)) return false;
   return true;
 }
 
-const STATUS_RANK: Partial<Record<string, number>> = { blocked: 4, error: 3, working: 2, done: 1 };
+const STATUS_RANK: Partial<Record<string, number>> = {
+  blocked: 4,
+  error: 3,
+  working: 2,
+  done: 1,
+};
 const rank = (status: ProgramStatus) => STATUS_RANK[status.status] ?? 0;
 const QUIET_STATES = new Set(["", "idle", "none"]);
 
-type StatusRecord = { state?: string; title?: string; msg?: string; kind?: string; app?: string; effective_app?: string; progress?: number | null; updated_at?: string };
+type BlockEventPayload = {
+  name?: string;
+  block_id: string;
+  payload?: {
+    title?: unknown;
+    foreground?: ProcessEntry | null;
+    ancestors?: ProcessEntry[] | null;
+  };
+};
+type ProcessResult = {
+  foreground?: ProcessEntry | null;
+  child?: ProcessEntry | null;
+  ancestors?: ProcessEntry[] | null;
+};
+
+type StatusRecord = {
+  state?: string;
+  title?: string;
+  msg?: string;
+  kind?: string;
+  app?: string;
+  effective_app?: string;
+  progress?: number | null;
+  updated_at?: string;
+};
 
 export function pickStatus(records: StatusRecord[]): ProgramStatus | null {
   const statuses = records
@@ -65,14 +122,23 @@ export function pickApp(records: StatusRecord[]): string | null {
     const app = (record.effective_app ?? record.app)?.trim();
     return app || null;
   };
-  const active = records.find((record) => !QUIET_STATES.has(String(record.state ?? "")) && nonEmpty(record));
+  const active = records.find(
+    (record) =>
+      !QUIET_STATES.has(String(record.state ?? "")) && nonEmpty(record),
+  );
   if (active) return nonEmpty(active);
   const anyRecord = records.find((record) => nonEmpty(record));
   return anyRecord ? nonEmpty(anyRecord) : null;
 }
 
-export const worstStatus = (statuses: (ProgramStatus | null | undefined)[]): ProgramStatus | null =>
-  statuses.reduce<ProgramStatus | null>((worst, status) => (status && (!worst || rank(status) > rank(worst)) ? status : worst), null);
+export const worstStatus = (
+  statuses: (ProgramStatus | null | undefined)[],
+): ProgramStatus | null =>
+  statuses.reduce<ProgramStatus | null>(
+    (worst, status) =>
+      status && (!worst || rank(status) > rank(worst)) ? status : worst,
+    null,
+  );
 
 const COALESCE_MS = { list: 60, session: 60, status: 80 } as const;
 
@@ -143,22 +209,34 @@ export class Store {
     return this.sessions.find((s) => s.session_id === id);
   }
 
-  findBlock(blockId: string): { session: SessionEntry; window: WindowView; block: BlockInfo } | null {
+  findBlock(
+    blockId: string,
+  ): { session: SessionEntry; window: WindowView; block: BlockInfo } | null {
     for (const session of this.sessions)
       for (const window of session.view?.windows ?? [])
-        for (const block of windowBlocks(window)) if (block.block_id === blockId) return { session, window, block };
+        for (const block of windowBlocks(window))
+          if (block.block_id === blockId) return { session, window, block };
     return null;
   }
 
   async load() {
-    const { sessions = [] } = await this.rex.call<{ sessions?: SessionSummary[] }>("session.attach_all", { event_scope: "all" });
+    const { sessions = [] } = await this.rex.call<{
+      sessions?: SessionSummary[];
+    }>("session.attach_all", {
+      event_scope: "all",
+    });
     this.#replaceList(sessions);
-    await Promise.all(this.sessions.map((s) => this.refreshSession(s.session_id)));
+    await Promise.all(
+      this.sessions.map((s) => this.refreshSession(s.session_id)),
+    );
   }
 
   #replaceList(list: SessionSummary[]) {
     const known = new Map(this.sessions.map((s) => [s.session_id, s.view]));
-    this.sessions = list.map((s) => ({ ...s, view: known.get(s.session_id) ?? null }));
+    this.sessions = list.map((s) => ({
+      ...s,
+      view: known.get(s.session_id) ?? null,
+    }));
     this.#pruneDetachedBlocks();
     this.#emit();
   }
@@ -171,32 +249,49 @@ export class Store {
         for (const block of windowBlocks(window)) alive.add(block.block_id);
       }
     }
-    for (const blockId of this.status.keys()) if (!alive.has(blockId)) this.status.delete(blockId);
-    for (const blockId of this.titles.keys()) if (!alive.has(blockId)) this.titles.delete(blockId);
-    for (const blockId of this.processes.keys()) if (!alive.has(blockId)) this.processes.delete(blockId);
-    for (const blockId of this.apps.keys()) if (!alive.has(blockId)) this.apps.delete(blockId);
-    for (const blockId of this.ports.keys()) if (!alive.has(blockId)) this.ports.delete(blockId);
+    for (const blockId of this.status.keys())
+      if (!alive.has(blockId)) this.status.delete(blockId);
+    for (const blockId of this.titles.keys())
+      if (!alive.has(blockId)) this.titles.delete(blockId);
+    for (const blockId of this.processes.keys())
+      if (!alive.has(blockId)) this.processes.delete(blockId);
+    for (const blockId of this.apps.keys())
+      if (!alive.has(blockId)) this.apps.delete(blockId);
+    for (const blockId of this.ports.keys())
+      if (!alive.has(blockId)) this.ports.delete(blockId);
   }
 
   async #reloadList() {
-    const { sessions = [] } = await this.rex.call<{ sessions?: SessionSummary[] }>("session.list").catch(() => ({ sessions: undefined }));
+    const { sessions = [] } = await this.rex
+      .call<{ sessions?: SessionSummary[] }>("session.list")
+      .catch(() => ({ sessions: undefined }));
     if (!sessions) return;
     this.#replaceList(sessions);
-    for (const s of this.sessions) if (!s.view) this.#sessionRefresh.run(s.session_id, () => this.refreshSession(s.session_id));
+    for (const s of this.sessions)
+      if (!s.view)
+        this.#sessionRefresh.run(s.session_id, () =>
+          this.refreshSession(s.session_id),
+        );
   }
 
   async refreshSession(id: string) {
     try {
-      const view = await this.rex.call<SessionView>("session.view", { session_id: id });
+      const view = await this.rex.call<SessionView>("session.view", {
+        session_id: id,
+      });
       const session = this.session(id);
-      if (!session || (session.view && view.revision < session.view.revision)) return;
+      if (!session || (session.view && view.revision < session.view.revision))
+        return;
       session.view = view;
       session.label = view.label;
       this.#pruneDetachedBlocks();
       this.#emit();
-      for (const window of view.windows) for (const block of windowBlocks(window)) this.#loadStatusSoon(id, block.block_id);
+      for (const window of view.windows)
+        for (const block of windowBlocks(window))
+          this.#loadStatusSoon(id, block.block_id);
     } catch (error) {
-      if ((error as { code?: string } | null)?.code !== "session_not_found") return;
+      if ((error as { code?: string } | null)?.code !== "session_not_found")
+        return;
       this.sessions = this.sessions.filter((s) => s.session_id !== id);
       this.#pruneDetachedBlocks();
       this.#emit();
@@ -204,15 +299,24 @@ export class Store {
   }
 
   #loadStatusSoon(sessionId: string, blockId: string) {
-    this.#statusLoad.run(blockId, () => void this.#loadStatus(sessionId, blockId).catch(() => {}));
+    this.#statusLoad.run(
+      blockId,
+      () => void this.#loadStatus(sessionId, blockId).catch(() => {}),
+    );
   }
 
   async #loadStatus(sessionId: string, blockId: string) {
-    const blockMethod = (method: string) => this.rex.call("block.method", { session_id: sessionId, block_id: blockId, method, args: {} });
+    const blockMethod = <T>(method: string) =>
+      this.rex.call<T>("block.method", {
+        session_id: sessionId,
+        block_id: blockId,
+        method,
+        args: {},
+      });
     const [statusResult, processResult, portsResult] = await Promise.all([
-      blockMethod("program_status"),
-      blockMethod("process").catch(() => null),
-      blockMethod("ports").catch(() => null),
+      blockMethod<{ records?: StatusRecord[] }>("program_status"),
+      blockMethod<ProcessResult | null>("process").catch(() => null),
+      blockMethod<unknown>("ports").catch(() => null),
     ]);
     const records: StatusRecord[] = statusResult?.records ?? [];
     const status = pickStatus(records);
@@ -231,19 +335,24 @@ export class Store {
     const portsSnapshot = parseBlockPortsSnapshot(portsResult);
     if (portsSnapshot) this.ports.set(blockId, portsSnapshot);
     if (!this.titles.has(blockId)) {
-      const { title } = await blockMethod("title");
+      const { title } = await blockMethod<{ title?: unknown }>("title");
       if (typeof title === "string") this.titles.set(blockId, title);
     }
     this.#emit();
   }
 
   async refreshPortsForSession(sessionId?: string): Promise<void> {
-    const targetSessions = sessionId ? this.sessions.filter((s) => s.session_id === sessionId) : this.sessions;
+    const targetSessions = sessionId
+      ? this.sessions.filter((s) => s.session_id === sessionId)
+      : this.sessions;
     const targets: { sessionId: string; blockId: string }[] = [];
     for (const session of targetSessions) {
       for (const window of session.view?.windows ?? []) {
         for (const block of windowBlocks(window)) {
-          targets.push({ sessionId: session.session_id, blockId: block.block_id });
+          targets.push({
+            sessionId: session.session_id,
+            blockId: block.block_id,
+          });
         }
       }
     }
@@ -252,7 +361,12 @@ export class Store {
     await Promise.all(
       targets.map(async ({ sessionId: sId, blockId }) => {
         const result = await this.rex
-          .call("block.method", { session_id: sId, block_id: blockId, method: "ports", args: {} })
+          .call("block.method", {
+            session_id: sId,
+            block_id: blockId,
+            method: "ports",
+            args: {},
+          })
           .catch(() => null);
         const snapshot = parseBlockPortsSnapshot(result);
         if (!snapshot) return;
@@ -267,18 +381,26 @@ export class Store {
   }
 
   #onEvent({ type, payload }: RexEvent) {
-    if (type === "session_created" || type === "session_destroyed" || type === "session_moved") {
+    if (
+      type === "session_created" ||
+      type === "session_destroyed" ||
+      type === "session_moved"
+    ) {
       this.#listReload.run("list", () => void this.#reloadList());
     } else if (type === "session_event") {
-      this.#onSessionEvent(payload.session_id, payload.event);
+      const { session_id, event } = payload as SessionEvent;
+      this.#onSessionEvent(session_id, event);
     }
   }
 
   #onSessionEvent(sessionId: string, event: RexEvent) {
-    if (event.type === "block_event") return this.#onBlockEvent(sessionId, event.payload ?? {});
-    if (event.type === "session_label_changed") this.#relabel(sessionId, event.payload?.label);
+    const payload = event.payload as Record<string, unknown> | undefined;
+    if (event.type === "block_event")
+      return this.#onBlockEvent(sessionId, event.payload as BlockEventPayload);
+    if (event.type === "session_label_changed")
+      this.#relabel(sessionId, payload?.label);
     if (event.type === "block_closed") {
-      const closedId = event.payload?.block_id;
+      const closedId = payload?.block_id;
       if (typeof closedId === "string") {
         this.#statusLoad.cancel(closedId);
         this.status.delete(closedId);
@@ -293,17 +415,10 @@ export class Store {
 
   #onBlockEvent(
     sessionId: string,
-    {
-      name = "",
-      block_id: blockId,
-      payload,
-    }: {
-      name?: string;
-      block_id: string;
-      payload?: { title?: unknown; foreground?: ProcessEntry | null; ancestors?: ProcessEntry[] | null };
-    },
+    { name = "", block_id: blockId, payload }: BlockEventPayload,
   ) {
-    if (name.startsWith("program_status")) this.#loadStatusSoon(sessionId, blockId);
+    if (name.startsWith("program_status"))
+      this.#loadStatusSoon(sessionId, blockId);
     if (name === "process_changed") {
       this.processes.set(blockId, {
         foreground: payload?.foreground ?? null,

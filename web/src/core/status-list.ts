@@ -14,8 +14,10 @@ export type ListedPane = {
 
 export type StatusGroup = { status: ListedStatus; panes: ListedPane[] };
 
-const isListed = (status: string): status is ListedStatus => (STATUS_ORDER as readonly string[]).includes(status);
-const updatedAt = (pane: ListedPane) => Date.parse(pane.status.updatedAt ?? "") || 0;
+const isListed = (status: string): status is ListedStatus =>
+  (STATUS_ORDER as readonly string[]).includes(status);
+const updatedAt = (pane: ListedPane) =>
+  Date.parse(pane.status.updatedAt ?? "") || 0;
 
 export function groupByStatus(panes: ListedPane[]): StatusGroup[] {
   const groups = Map.groupBy(
@@ -36,7 +38,11 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-export function timeAgo(iso: string | undefined, now: number, justNow: string): string {
+export function timeAgo(
+  iso: string | undefined,
+  now: number,
+  justNow: string,
+): string {
   const elapsed = now - Date.parse(iso ?? "");
   if (!Number.isFinite(elapsed)) return "";
   if (elapsed < MINUTE) return justNow;

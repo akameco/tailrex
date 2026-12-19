@@ -3,8 +3,10 @@ import { DEFAULT_FONT, isFontChoice } from "./core/fonts";
 const PREFIX = "rex-web.";
 
 export const storageKey = (name: string) => PREFIX + name;
-const read = (name: string) => globalThis.localStorage?.getItem(PREFIX + name) ?? null;
-const write = (name: string, value: string) => localStorage.setItem(PREFIX + name, value);
+const read = (name: string) =>
+  globalThis.localStorage?.getItem(PREFIX + name) ?? null;
+const write = (name: string, value: string) =>
+  localStorage.setItem(PREFIX + name, value);
 
 function flag(name: string, fallback: boolean) {
   const value = read(name);
@@ -16,7 +18,8 @@ const savedFont = () => {
   return isFontChoice(id) ? id : DEFAULT_FONT;
 };
 
-const defaultFontSize = () => (matchMedia("(max-width: 700px)").matches ? 12 : 14);
+const defaultFontSize = () =>
+  matchMedia("(max-width: 700px)").matches ? 12 : 14;
 
 export const FONT_SIZE_RANGE = { min: 8, max: 28 } as const;
 
@@ -32,7 +35,13 @@ export const settings = {
 };
 
 type Flag = Exclude<keyof typeof settings, "fontSize" | "font">;
-const FLAGS: Flag[] = ["fit", "followFocus", "reflow", "yieldToMac", "statusList"];
+const FLAGS: Flag[] = [
+  "fit",
+  "followFocus",
+  "reflow",
+  "yieldToMac",
+  "statusList",
+];
 
 export function saveSettings() {
   write("fontSize", String(settings.fontSize));
@@ -40,7 +49,10 @@ export function saveSettings() {
   for (const name of FLAGS) write(name, settings[name] ? "1" : "0");
 }
 
-export function readJson<T>(name: string, isValid: (value: unknown) => value is T): T | null {
+export function readJson<T>(
+  name: string,
+  isValid: (value: unknown) => value is T,
+): T | null {
   try {
     const value: unknown = JSON.parse(read(name) ?? "null");
     return isValid(value) ? value : null;
@@ -49,6 +61,8 @@ export function readJson<T>(name: string, isValid: (value: unknown) => value is 
   }
 }
 
-export const writeJson = (name: string, value: unknown) => write(name, JSON.stringify(value));
+export const writeJson = (name: string, value: unknown) =>
+  write(name, JSON.stringify(value));
 
-export const isStringArray = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === "string");
+export const isStringArray = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");

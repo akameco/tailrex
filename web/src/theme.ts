@@ -1,11 +1,19 @@
-import { DEFAULT_THEME, isSameTheme, normalizeTheme, type TerminalTheme } from "./core/theme";
+import {
+  DEFAULT_THEME,
+  isSameTheme,
+  normalizeTheme,
+  type TerminalTheme,
+} from "./core/theme";
 import { readJson, writeJson } from "./settings";
 
 const THEME_LOAD_TIMEOUT_MS = 500;
 const THEME_FETCH_TIMEOUT_MS = 5_000;
 
 let serverTheme: TerminalTheme | null = null;
-let learnedTheme: TerminalTheme | null = readJson("theme", (v): v is TerminalTheme => normalizeTheme(v) !== null);
+let learnedTheme: TerminalTheme | null = readJson(
+  "theme",
+  (v): v is TerminalTheme => normalizeTheme(v) !== null,
+);
 if (learnedTheme) learnedTheme = normalizeTheme(learnedTheme);
 
 let activeLoad: Promise<TerminalTheme> | null = null;
@@ -16,7 +24,9 @@ export function getPreferredTheme(): TerminalTheme {
   return serverTheme ?? learnedTheme ?? DEFAULT_THEME;
 }
 
-export function onThemeChange(listener: (theme: TerminalTheme) => void): () => void {
+export function onThemeChange(
+  listener: (theme: TerminalTheme) => void,
+): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
@@ -34,20 +44,24 @@ export function rememberLiveTheme(theme: TerminalTheme) {
   }
 }
 
+async function refreshServerTheme(): Promise<void> {
+  const response = await fetch("./api/theme", {
+    cache: "no-store",
+    signal: AbortSignal.timeout(THEME_FETCH_TIMEOUT_MS),
+  });
+  if (!response.ok) return;
+  const data = (await response.json()) as { theme?: unknown };
+  const next = normalizeTheme(data?.theme);
+  if (next && !isSameTheme(serverTheme, next)) {
+    serverTheme = next;
+    notifyListeners(next);
+  }
+}
+
 export function loadTheme(): Promise<TerminalTheme> {
   if (activeLoad) return activeLoad;
   const run = (async () => {
-    try {
-      const response = await fetch("./api/theme", { cache: "no-store", signal: AbortSignal.timeout(THEME_FETCH_TIMEOUT_MS) });
-      if (response.ok) {
-        const data = (await response.json()) as { theme?: unknown };
-        const next = normalizeTheme(data?.theme);
-        if (next && !isSameTheme(serverTheme, next)) {
-          serverTheme = next;
-          notifyListeners(next);
-        }
-      }
-    } catch {}
+    await refreshServerTheme().catch(() => {});
     return getPreferredTheme();
   })().finally(() => {
     if (activeLoad === run) activeLoad = null;

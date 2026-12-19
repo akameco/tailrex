@@ -46,7 +46,8 @@ export function parseEnvFile(content: string): Record<string, string> {
   for (const rawLine of content.split(/\r?\n/)) {
     let line = rawLine.trim();
     if (!line || line.startsWith("#")) continue;
-    if (line.startsWith("export ")) line = line.slice("export ".length).trimStart();
+    if (line.startsWith("export "))
+      line = line.slice("export ".length).trimStart();
     const eq = line.indexOf("=");
     if (eq <= 0) continue;
     const key = line.slice(0, eq).trim();
@@ -80,7 +81,10 @@ export function readEnvFile(stateDir: string): Record<string, string> {
   return parseEnvFile(readFileSync(path, "utf8"));
 }
 
-export function writeEnvFile(stateDir: string, entries: Record<string, string>): void {
+export function writeEnvFile(
+  stateDir: string,
+  entries: Record<string, string>,
+): void {
   mkdirSync(stateDir, { recursive: true, mode: OWNER_ONLY_DIR });
   writeOwnerOnlyFileSync(envFilePath(stateDir), formatEnvFile(entries));
 }

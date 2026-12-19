@@ -1,8 +1,13 @@
 import { existsSync } from "node:fs";
 
-export const TAILSCALE_APP_CLI = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
+export const TAILSCALE_APP_CLI =
+  "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
 
-const CANDIDATE_PATHS = [TAILSCALE_APP_CLI, "/opt/homebrew/bin/tailscale", "/usr/local/bin/tailscale"] as const;
+const CANDIDATE_PATHS = [
+  TAILSCALE_APP_CLI,
+  "/opt/homebrew/bin/tailscale",
+  "/usr/local/bin/tailscale",
+] as const;
 
 export type TailscaleStatus = {
   Self?: {
@@ -30,7 +35,10 @@ export function findTailscaleCli(
 
 export function readTailscaleStatusSync(cli: string): TailscaleStatus | null {
   try {
-    const proc = Bun.spawnSync([cli, "status", "--self", "--json"], { stdout: "pipe", stderr: "pipe" });
+    const proc = Bun.spawnSync([cli, "status", "--self", "--json"], {
+      stdout: "pipe",
+      stderr: "pipe",
+    });
     if (proc.exitCode !== 0) return null;
     return JSON.parse(proc.stdout.toString()) as TailscaleStatus;
   } catch {
@@ -40,12 +48,20 @@ export function readTailscaleStatusSync(cli: string): TailscaleStatus | null {
 
 const TAILSCALE_TIMEOUT_MS = 5_000;
 
-export async function readTailscaleStatus(cli: string): Promise<TailscaleStatus | null> {
+export async function readTailscaleStatus(
+  cli: string,
+): Promise<TailscaleStatus | null> {
   try {
-    const proc = Bun.spawn([cli, "status", "--self", "--json"], { stdout: "pipe", stderr: "pipe" });
+    const proc = Bun.spawn([cli, "status", "--self", "--json"], {
+      stdout: "pipe",
+      stderr: "pipe",
+    });
     const timer = setTimeout(() => proc.kill(), TAILSCALE_TIMEOUT_MS);
     try {
-      const [exitCode, json] = await Promise.all([proc.exited, new Response(proc.stdout).json().catch(() => null)]);
+      const [exitCode, json] = await Promise.all([
+        proc.exited,
+        new Response(proc.stdout).json().catch(() => null),
+      ]);
       return exitCode === 0 ? (json as TailscaleStatus | null) : null;
     } finally {
       clearTimeout(timer);
@@ -65,7 +81,9 @@ export function dnsNameFromStatus(status: TailscaleStatus | null): string {
   return String(status?.Self?.DNSName ?? "").replace(/\.$/, "");
 }
 
-export async function tailscaleSelfLogin(cli?: string | null): Promise<string | null> {
+export async function tailscaleSelfLogin(
+  cli?: string | null,
+): Promise<string | null> {
   const resolved = cli === undefined ? findTailscaleCli() : cli;
   if (!resolved) return null;
   return loginFromStatus(await readTailscaleStatus(resolved));

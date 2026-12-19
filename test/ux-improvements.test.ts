@@ -7,7 +7,11 @@ import {
   shouldStartMomentum,
   stepMomentum,
 } from "../web/src/core/momentum";
-import { PaneManager, type PaneView, type SwipeProgress } from "../web/src/pane-manager";
+import {
+  PaneManager,
+  type PaneView,
+  type SwipeProgress,
+} from "../web/src/pane-manager";
 import type { ProgramStatus, SessionEntry } from "../web/src/store";
 
 describe("scroll momentum physics", () => {
@@ -56,7 +60,13 @@ describe("summarizeOtherAttention", () => {
         windows: [
           {
             window_id: "w1",
-            layers: [{ layer_id: "l1", kind: "tiled", blocks: [{ block_id: "b1" }, { block_id: "b2" }] }],
+            layers: [
+              {
+                layer_id: "l1",
+                kind: "tiled",
+                blocks: [{ block_id: "b1" }, { block_id: "b2" }],
+              },
+            ],
           },
         ],
       },
@@ -71,7 +81,13 @@ describe("summarizeOtherAttention", () => {
         windows: [
           {
             window_id: "w2",
-            layers: [{ layer_id: "l2", kind: "tiled", blocks: [{ block_id: "b3" }, { block_id: "b4" }] }],
+            layers: [
+              {
+                layer_id: "l2",
+                kind: "tiled",
+                blocks: [{ block_id: "b3" }, { block_id: "b4" }],
+              },
+            ],
           },
         ],
       },
@@ -80,16 +96,48 @@ describe("summarizeOtherAttention", () => {
 
   test("excludes current pane, counts other sessions, and prioritizes blocked over error and newer timestamps", () => {
     const statuses = new Map<string, ProgramStatus>([
-      ["b1", { status: "blocked", msg: "current pane", updatedAt: "2026-12-16T03:00:00Z" }],
-      ["b2", { status: "error", msg: "same session err", updatedAt: "2026-12-16T03:05:00Z" }],
-      ["b3", { status: "blocked", msg: "older blocked", updatedAt: "2026-12-16T03:01:00Z" }],
-      ["b4", { status: "blocked", msg: "newer blocked", updatedAt: "2026-12-16T03:04:00Z" }],
+      [
+        "b1",
+        {
+          status: "blocked",
+          msg: "current pane",
+          updatedAt: "2026-12-16T03:00:00Z",
+        },
+      ],
+      [
+        "b2",
+        {
+          status: "error",
+          msg: "same session err",
+          updatedAt: "2026-12-16T03:05:00Z",
+        },
+      ],
+      [
+        "b3",
+        {
+          status: "blocked",
+          msg: "older blocked",
+          updatedAt: "2026-12-16T03:01:00Z",
+        },
+      ],
+      [
+        "b4",
+        {
+          status: "blocked",
+          msg: "newer blocked",
+          updatedAt: "2026-12-16T03:04:00Z",
+        },
+      ],
     ]);
 
     const summary = summarizeOtherAttention(
       sessions,
       (id) => statuses.get(id),
-      { sessionId: "s1", windowId: "w1", blockId: "b1" },
+      {
+        sessionId: "s1",
+        windowId: "w1",
+        blockId: "b1",
+      },
     );
 
     expect(summary.total).toBe(3);
@@ -109,7 +157,11 @@ describe("summarizeOtherAttention", () => {
     const summary = summarizeOtherAttention(
       sessions,
       (id) => statuses.get(id),
-      { sessionId: "s1", windowId: "w1", blockId: "b1" },
+      {
+        sessionId: "s1",
+        windowId: "w1",
+        blockId: "b1",
+      },
     );
 
     expect(summary).toEqual({
@@ -129,10 +181,29 @@ describe("PaneManager swipe progress callback", () => {
     globalThis.document = originalDocument;
   });
 
+  type StubEl = {
+    tagName: string;
+    style: Record<string, string>;
+    clientWidth: number;
+    children: StubEl[];
+    parent: StubEl | null;
+    classList: {
+      add(...names: string[]): void;
+      remove(...names: string[]): void;
+      toggle(name: string, force?: boolean): unknown;
+      contains(name: string): boolean;
+    };
+    className: string;
+    setAttribute(name: string, value: string): void;
+    append(...nodes: StubEl[]): void;
+    remove(): void;
+    replaceChildren(...nodes: StubEl[]): void;
+  };
+
   function installStubDom() {
-    const makeEl = (tag: string) => {
+    const makeEl = (tag: string): StubEl => {
       const classes = new Set<string>();
-      const el: any = {
+      const el: StubEl = {
         tagName: tag.toUpperCase(),
         style: {},
         clientWidth: 320,
@@ -140,19 +211,30 @@ describe("PaneManager swipe progress callback", () => {
         parent: null,
         classList: {
           add: (...names: string[]) => names.forEach((n) => classes.add(n)),
-          remove: (...names: string[]) => names.forEach((n) => classes.delete(n)),
-          toggle: (n: string, f?: boolean) => (f === undefined ? (classes.has(n) ? classes.delete(n) : classes.add(n)) : f ? classes.add(n) : classes.delete(n)),
+          remove: (...names: string[]) =>
+            names.forEach((n) => classes.delete(n)),
+          toggle: (n: string, f?: boolean) =>
+            f === undefined
+              ? classes.has(n)
+                ? classes.delete(n)
+                : classes.add(n)
+              : f
+                ? classes.add(n)
+                : classes.delete(n),
           contains: (n: string) => classes.has(n),
         },
         set className(val: string) {
           classes.clear();
-          val.split(/\s+/).filter(Boolean).forEach((n) => classes.add(n));
+          val
+            .split(/\s+/)
+            .filter(Boolean)
+            .forEach((n) => classes.add(n));
         },
         get className() {
           return [...classes].join(" ");
         },
         setAttribute: () => {},
-        append(...nodes: any[]) {
+        append(...nodes: StubEl[]) {
           for (const node of nodes) {
             node.parent = el;
             el.children.push(node);
@@ -160,17 +242,19 @@ describe("PaneManager swipe progress callback", () => {
         },
         remove() {
           if (!el.parent) return;
-          el.parent.children = el.parent.children.filter((c: any) => c !== el);
+          el.parent.children = el.parent.children.filter((c) => c !== el);
           el.parent = null;
         },
-        replaceChildren(...nodes: any[]) {
+        replaceChildren(...nodes: StubEl[]) {
           el.children = [];
           el.append(...nodes);
         },
       };
       return el;
     };
-    Object.assign(globalThis, { document: { createElement: (tag: string) => makeEl(tag) } });
+    Object.assign(globalThis, {
+      document: { createElement: (tag: string) => makeEl(tag) },
+    });
     return makeEl("div");
   }
 
@@ -187,7 +271,13 @@ describe("PaneManager swipe progress callback", () => {
           windows: [
             {
               window_id: "w1",
-              layers: [{ layer_id: "l1", kind: "tiled", blocks: [{ block_id: "b0" }, { block_id: "b1" }] }],
+              layers: [
+                {
+                  layer_id: "l1",
+                  kind: "tiled",
+                  blocks: [{ block_id: "b0" }, { block_id: "b1" }],
+                },
+              ],
             },
           ],
         },
@@ -223,7 +313,10 @@ describe("PaneManager swipe progress callback", () => {
       warmDelayMs: 500,
     });
 
-    await manager.show({ sessionId: "s1", windowId: "w1", blockId: "b0" }, { animate: false, direction: "none" });
+    await manager.show(
+      { sessionId: "s1", windowId: "w1", blockId: "b0" },
+      { animate: false, direction: "none" },
+    );
     progressEvents.length = 0;
 
     expect(manager.beginSwipe()).toBe(true);

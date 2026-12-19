@@ -1,7 +1,19 @@
-import { clearScreen, closePane, newWindow, reloadApp, splitPane } from "../actions";
+import { tryCapturePointer, tryReleasePointer, tryVibrate } from "../dom.ts";
+import {
+  clearScreen,
+  closePane,
+  newWindow,
+  reloadApp,
+  splitPane,
+} from "../actions";
 import { app, rex, store } from "../app";
 import { summarizeOtherAttention, type AttentionPane } from "../core/attention";
-import { computeSheetPosition, computeVerticalScrollTop, pickPaneStackTools, pickTabStackTools } from "../core/dock";
+import {
+  computeSheetPosition,
+  computeVerticalScrollTop,
+  pickPaneStackTools,
+  pickTabStackTools,
+} from "../core/dock";
 import { computeContainerScrollLeft } from "../core/pill-scroll";
 import { TOOL_META, type ToolId } from "../core/tool-icon";
 import { $, h } from "../dom";
@@ -9,27 +21,49 @@ import { t } from "../i18n";
 import { lastBlockForWindow, select } from "../navigation";
 import type { SwipeProgress } from "../pane-manager";
 import { openAllPortsMenu, openPreviewMenu, getSessionPorts } from "../preview";
-import { orderedBlocks, worstStatus, type ProgramStatus, type SessionEntry, type WindowView } from "../store";
+import {
+  orderedBlocks,
+  worstStatus,
+  type ProgramStatus,
+  type SessionEntry,
+  type WindowView,
+} from "../store";
 import { renderAttachSheet, setUpAttachSheet } from "../uploads";
 import { onViewportChange } from "./layout";
 import { menu } from "./overlay";
 import { renderSnippetsSheet, setUpSnippetsSheet } from "./snippets";
 import { syncPaneMinimapIfVisible } from "./pane-minimap";
-import { blockName, blockTool, statusOf, windowHeadline, windowName, windowStatus, windowTool } from "./status";
+import {
+  blockName,
+  blockTool,
+  statusOf,
+  windowHeadline,
+  windowName,
+  windowStatus,
+  windowTool,
+} from "./status";
 import { toolBadge, toolIcon } from "./tool-icons";
 
 let renderedTitleKey = "";
 
-function renderTitle(session: SessionEntry | undefined, window: WindowView | undefined, windowIndex: number) {
+function renderTitle(
+  session: SessionEntry | undefined,
+  window: WindowView | undefined,
+  windowIndex: number,
+) {
   const sessionName = session?.label ?? "Rex";
   if (!window) {
     const key = `${sessionName}\0`;
     if (key === renderedTitleKey) return;
     renderedTitleKey = key;
-    $("#title").replaceChildren(h("span", { className: "title-primary" }, sessionName));
+    $("#title").replaceChildren(
+      h("span", { className: "title-primary" }, sessionName),
+    );
     return;
   }
-  const activeTool = app.current?.blockId ? blockTool(app.current.blockId) : windowTool(window);
+  const activeTool = app.current?.blockId
+    ? blockTool(app.current.blockId)
+    : windowTool(window);
   const title = windowName(window, windowIndex);
   const key = `${sessionName}\0${window.window_id}\0${title}\0${activeTool}`;
   if (key === renderedTitleKey) return;
@@ -48,9 +82,16 @@ function renderTitle(session: SessionEntry | undefined, window: WindowView | und
 
 let renderedTabKey = "";
 let renderedPaneKey = "";
-let swipePillCache: { key: string; fromLeft: number; fromWidth: number; toLeft: number; toWidth: number } | null = null;
+let swipePillCache: {
+  key: string;
+  fromLeft: number;
+  fromWidth: number;
+  toLeft: number;
+  toWidth: number;
+} | null = null;
 let nextAttentionTarget: AttentionPane | null = null;
-const badgeKey = (tool: string, status: ProgramStatus | null | undefined) => `${tool}:${status?.status ?? ""}`;
+const badgeKey = (tool: string, status: ProgramStatus | null | undefined) =>
+  `${tool}:${status?.status ?? ""}`;
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -73,7 +114,13 @@ function checkSvg(): SVGSVGElement {
 }
 
 export function closeDockPopovers() {
-  for (const id of ["#tab-popover", "#attach-popover", "#snippets-popover", "#settings-popover", "#menu"]) {
+  for (const id of [
+    "#tab-popover",
+    "#attach-popover",
+    "#snippets-popover",
+    "#settings-popover",
+    "#menu",
+  ]) {
     const el = document.querySelector<HTMLElement>(id);
     if (el?.matches(":popover-open")) el.hidePopover();
   }
@@ -112,8 +159,13 @@ function scrollActiveTabIntoView(list: HTMLElement, activeIndex: number) {
   if (nextTop !== list.scrollTop) list.scrollTop = nextTop;
 }
 
-function syncPillIndicator(buttonsHost: HTMLElement, indicator: HTMLElement, activeIndex: number) {
-  const activeBtn = buttonsHost.children[activeIndex] as HTMLElement | undefined;
+function syncPillIndicator(
+  buttonsHost: HTMLElement,
+  indicator: HTMLElement,
+  activeIndex: number,
+) {
+  const activeBtn = buttonsHost.children[activeIndex] as
+    HTMLElement | undefined;
   if (!activeBtn) {
     indicator.style.width = "0px";
     indicator.style.transform = "translateX(0px)";
@@ -139,7 +191,8 @@ function syncPillIndicator(buttonsHost: HTMLElement, indicator: HTMLElement, act
     }
     indicator.style.width = `${width}px`;
     indicator.style.transform = `translateX(${left}px)`;
-    if (scroller && nextScrollLeft !== null) scroller.scrollLeft = nextScrollLeft;
+    if (scroller && nextScrollLeft !== null)
+      scroller.scrollLeft = nextScrollLeft;
   };
   if (activeBtn.offsetWidth > 0) apply();
   else requestAnimationFrame(apply);
@@ -151,7 +204,9 @@ export function setPanePillSwipeProgress(state: SwipeProgress | null) {
   if (!state) {
     swipePillCache = null;
     indicator.classList.remove("is-dragging");
-    const activeIndex = [...buttonsHost.children].findIndex((el) => el.classList.contains("current"));
+    const activeIndex = [...buttonsHost.children].findIndex((el) =>
+      el.classList.contains("current"),
+    );
     syncPillIndicator(buttonsHost, indicator, Math.max(0, activeIndex));
     return;
   }
@@ -159,9 +214,13 @@ export function setPanePillSwipeProgress(state: SwipeProgress | null) {
   let metrics = swipePillCache;
   if (!metrics || metrics.key !== cacheKey) {
     const children = [...buttonsHost.children] as HTMLElement[];
-    const fromBtn = children.find((el) => el.dataset.blockId === state.fromBlockId);
+    const fromBtn = children.find(
+      (el) => el.dataset.blockId === state.fromBlockId,
+    );
     if (!fromBtn || !fromBtn.offsetWidth) return;
-    const toBtn = state.toBlockId ? children.find((el) => el.dataset.blockId === state.toBlockId) : undefined;
+    const toBtn = state.toBlockId
+      ? children.find((el) => el.dataset.blockId === state.toBlockId)
+      : undefined;
     metrics = {
       key: cacheKey,
       fromLeft: fromBtn.offsetLeft,
@@ -190,7 +249,10 @@ function windowStackTools(win: WindowView): ToolId[] {
   );
 }
 
-function tabRowBadge(tools: readonly ToolId[], status: ProgramStatus | null | undefined): HTMLElement {
+function tabRowBadge(
+  tools: readonly ToolId[],
+  status: ProgramStatus | null | undefined,
+): HTMLElement {
   return h(
     "span",
     { className: "tab-row-stack", "aria-hidden": "true" },
@@ -199,7 +261,12 @@ function tabRowBadge(tools: readonly ToolId[], status: ProgramStatus | null | un
         "span",
         { className: "tab-stack-item" },
         toolIcon(tool),
-        i === 0 && status && h("span", { className: `tool-status dot dot-${status.status}`, "aria-hidden": "true" }),
+        i === 0 &&
+          status &&
+          h("span", {
+            className: `tool-status dot dot-${status.status}`,
+            "aria-hidden": "true",
+          }),
       ),
     ),
   );
@@ -208,7 +275,10 @@ function tabRowBadge(tools: readonly ToolId[], status: ProgramStatus | null | un
 function renderTabSheet(session: SessionEntry) {
   const windows = session.view?.windows ?? [];
   const listHost = $("#tab-pill-buttons");
-  const maxStack = Math.min(3, Math.max(1, ...windows.map((w) => Math.max(1, orderedBlocks(w).length))));
+  const maxStack = Math.min(
+    3,
+    Math.max(1, ...windows.map((w) => Math.max(1, orderedBlocks(w).length))),
+  );
   listHost.dataset.maxStack = String(maxStack);
   const key = `${session.session_id}:${windows.map((w) => w.window_id).join(",")}`;
   if (key !== renderedTabKey) {
@@ -232,7 +302,9 @@ function renderTabSheet(session: SessionEntry) {
             "data-badge-key": badgeKey(stackTools.join(","), status),
             onpointerdown: (e: Event) => e.preventDefault(),
             onclick: () => {
-              select(session.session_id, win.window_id, undefined, { focusOnMac: true });
+              select(session.session_id, win.window_id, undefined, {
+                focusOnMac: true,
+              });
               closeDockPopovers();
             },
           },
@@ -244,9 +316,15 @@ function renderTabSheet(session: SessionEntry) {
               "span",
               { className: "tab-sheet-title-row" },
               h("span", { className: "tab-sheet-title" }, label),
-              paneCount > 1 && h("span", { className: "tab-sheet-panes" }, String(paneCount)),
+              paneCount > 1 &&
+                h("span", { className: "tab-sheet-panes" }, String(paneCount)),
             ),
-            news && h("span", { className: `tab-sheet-sub status-${news.status}` }, news.text),
+            news &&
+              h(
+                "span",
+                { className: `tab-sheet-sub status-${news.status}` },
+                news.text,
+              ),
           ),
           checkSvg(),
         );
@@ -273,14 +351,18 @@ function renderTabSheet(session: SessionEntry) {
         const titleRow = meta.firstElementChild;
         if (titleRow) {
           const titleEl = titleRow.firstElementChild;
-          if (titleEl && titleEl.textContent !== label) titleEl.textContent = label;
+          if (titleEl && titleEl.textContent !== label)
+            titleEl.textContent = label;
           const paneCount = orderedBlocks(win).length;
           const existingCount = titleRow.querySelector(".tab-sheet-panes");
           if (paneCount > 1) {
             if (existingCount) {
-              if (existingCount.textContent !== String(paneCount)) existingCount.textContent = String(paneCount);
+              if (existingCount.textContent !== String(paneCount))
+                existingCount.textContent = String(paneCount);
             } else {
-              titleRow.append(h("span", { className: "tab-sheet-panes" }, String(paneCount)));
+              titleRow.append(
+                h("span", { className: "tab-sheet-panes" }, String(paneCount)),
+              );
             }
           } else {
             existingCount?.remove();
@@ -291,8 +373,10 @@ function renderTabSheet(session: SessionEntry) {
         if (news) {
           const nextCls = `tab-sheet-sub status-${news.status}`;
           if (existingSub) {
-            if (existingSub.className !== nextCls) existingSub.className = nextCls;
-            if (existingSub.textContent !== news.text) existingSub.textContent = news.text;
+            if (existingSub.className !== nextCls)
+              existingSub.className = nextCls;
+            if (existingSub.textContent !== news.text)
+              existingSub.textContent = news.text;
           } else {
             meta.append(h("span", { className: nextCls }, news.text));
           }
@@ -302,7 +386,10 @@ function renderTabSheet(session: SessionEntry) {
       }
     }
   }
-  const activeIndex = Math.max(0, windows.findIndex((w) => w.window_id === app.current?.windowId));
+  const activeIndex = Math.max(
+    0,
+    windows.findIndex((w) => w.window_id === app.current?.windowId),
+  );
   for (const [i, btn] of [...listHost.children].entries()) {
     const isCurrent = i === activeIndex;
     btn.classList.toggle("current", isCurrent);
@@ -315,7 +402,10 @@ function renderTabSheet(session: SessionEntry) {
   }
 }
 
-function renderBottomDock(session: SessionEntry | undefined, window: WindowView | undefined) {
+function renderBottomDock(
+  session: SessionEntry | undefined,
+  window: WindowView | undefined,
+) {
   const dock = $("#bottom-dock");
   const tabTrigger = $<HTMLButtonElement>("#tab-trigger");
   tabTrigger.disabled = !session?.view;
@@ -325,13 +415,24 @@ function renderBottomDock(session: SessionEntry | undefined, window: WindowView 
     return;
   }
   const windows = session.view.windows;
-  const activeTabIndex = Math.max(0, windows.findIndex((w) => w.window_id === app.current?.windowId));
+  const activeTabIndex = Math.max(
+    0,
+    windows.findIndex((w) => w.window_id === app.current?.windowId),
+  );
   const stackEl = $("#tab-trigger-stack");
   const stackTools = pickTabStackTools(
     windows.map((w) => {
-      const preferredId = w.window_id === app.current?.windowId ? app.current.blockId : lastBlockForWindow(w.window_id);
-      const hasPreferred = Boolean(preferredId && orderedBlocks(w).some((b) => b.block_id === preferredId));
-      return { windowId: w.window_id, tool: hasPreferred ? blockTool(preferredId!) : windowTool(w) };
+      const preferredId =
+        w.window_id === app.current?.windowId
+          ? app.current.blockId
+          : lastBlockForWindow(w.window_id);
+      const hasPreferred = Boolean(
+        preferredId && orderedBlocks(w).some((b) => b.block_id === preferredId),
+      );
+      return {
+        windowId: w.window_id,
+        tool: hasPreferred ? blockTool(preferredId!) : windowTool(w),
+      };
     }),
     app.current?.windowId,
     3,
@@ -339,13 +440,25 @@ function renderBottomDock(session: SessionEntry | undefined, window: WindowView 
   const stackKey = stackTools.join(",");
   if (stackEl.dataset.stackKey !== stackKey) {
     stackEl.dataset.stackKey = stackKey;
-    stackEl.replaceChildren(...stackTools.map((tool) => h("span", { className: "tab-stack-item" }, toolIcon(tool))));
+    stackEl.replaceChildren(
+      ...stackTools.map((tool) =>
+        h("span", { className: "tab-stack-item" }, toolIcon(tool)),
+      ),
+    );
   }
-  $("#tab-trigger-count").textContent = windows.length > 1 ? `${activeTabIndex + 1}/${windows.length}` : String(windows.length);
-  const otherStatus = worstStatus(windows.filter((w) => w.window_id !== app.current?.windowId).map(windowStatus));
+  $("#tab-trigger-count").textContent =
+    windows.length > 1
+      ? `${activeTabIndex + 1}/${windows.length}`
+      : String(windows.length);
+  const otherStatus = worstStatus(
+    windows
+      .filter((w) => w.window_id !== app.current?.windowId)
+      .map(windowStatus),
+  );
   const triggerDot = $("#tab-trigger-dot");
   triggerDot.hidden = !otherStatus;
-  if (otherStatus) triggerDot.className = `tab-trigger-dot dot dot-${otherStatus.status}`;
+  if (otherStatus)
+    triggerDot.className = `tab-trigger-dot dot dot-${otherStatus.status}`;
 
   renderPreviewButton();
 
@@ -377,7 +490,10 @@ function renderBottomDock(session: SessionEntry | undefined, window: WindowView 
             "data-block-id": block.block_id,
             "data-badge-key": badgeKey(tool, status),
             onpointerdown: (e: Event) => e.preventDefault(),
-            onclick: () => select(session.session_id, window.window_id, block.block_id, { focusOnMac: true }),
+            onclick: () =>
+              select(session.session_id, window.window_id, block.block_id, {
+                focusOnMac: true,
+              }),
           },
           toolBadge(tool, status),
         );
@@ -400,7 +516,10 @@ function renderBottomDock(session: SessionEntry | undefined, window: WindowView 
       }
     }
   }
-  const activeIndex = Math.max(0, blocks.findIndex((b) => b.block_id === app.current?.blockId));
+  const activeIndex = Math.max(
+    0,
+    blocks.findIndex((b) => b.block_id === app.current?.blockId),
+  );
   for (const [i, btn] of [...buttonsHost.children].entries()) {
     const isCurrent = i === activeIndex;
     btn.classList.toggle("current", isCurrent);
@@ -430,13 +549,20 @@ function renderPreviewButton() {
           `開発サーバーを開く (:${first.port}${first.processName ? ` · ${first.processName}` : ""})`,
           `Open dev server (:${first.port}${first.processName ? ` · ${first.processName}` : ""})`,
         )
-      : t(`開発サーバーを開く (${visible.length}件)`, `Open dev server (${visible.length})`);
+      : t(
+          `開発サーバーを開く (${visible.length}件)`,
+          `Open dev server (${visible.length})`,
+        );
   btn.title = title;
   btn.ariaLabel = title;
 }
 
 function renderAttentionIndicator() {
-  const summary = summarizeOtherAttention(store.sessions, statusOf, app.current);
+  const summary = summarizeOtherAttention(
+    store.sessions,
+    statusOf,
+    app.current,
+  );
   nextAttentionTarget = summary.nextTarget;
 
   const menuDot = $("#menu-attention-dot");
@@ -456,15 +582,22 @@ function renderAttentionIndicator() {
 
   $("#attention-jump-dot").className = `dot dot-${summary.worstStatus}`;
   $("#attention-jump-count").textContent = String(summary.total);
-  const label = t(`入力待ちのペインへ移動（${summary.total}件）`, `Jump to waiting pane (${summary.total})`);
+  const label = t(
+    `入力待ちのペインへ移動（${summary.total}件）`,
+    `Jump to waiting pane (${summary.total})`,
+  );
   jumpBtn.ariaLabel = label;
   jumpBtn.title = label;
 }
 
 export function renderTopbar() {
-  const session = app.current ? store.session(app.current.sessionId) : undefined;
+  const session = app.current
+    ? store.session(app.current.sessionId)
+    : undefined;
   const windows = session?.view?.windows ?? [];
-  const windowIndex = windows.findIndex((w) => w.window_id === app.current?.windowId);
+  const windowIndex = windows.findIndex(
+    (w) => w.window_id === app.current?.windowId,
+  );
   const window = windows[windowIndex];
   renderTitle(session, window, windowIndex);
   if (!session?.view) {
@@ -478,15 +611,24 @@ export function renderTopbar() {
   renderAttentionIndicator();
 }
 
-const CONNECTION_TITLE = { open: t("接続中", "Connected"), connecting: t("接続しています", "Connecting"), closed: t("切断", "Disconnected") };
-const CONNECTION_BANNER = { open: "", connecting: t("接続しています…", "Connecting…"), closed: t("切断されました。再接続します…", "Disconnected. Reconnecting…") };
+const CONNECTION_TITLE = {
+  open: t("接続中", "Connected"),
+  connecting: t("接続しています", "Connecting"),
+  closed: t("切断", "Disconnected"),
+};
+const CONNECTION_BANNER = {
+  open: "",
+  connecting: t("接続しています…", "Connecting…"),
+  closed: t("切断されました。再接続します…", "Disconnected. Reconnecting…"),
+};
 
 function terminalBanner() {
   if (rex.state !== "open") return CONNECTION_BANNER[rex.state];
   const status = app.terminalStatus;
   if (status === "ready") return "";
   if (status === "connecting") return t("接続しています…", "Connecting…");
-  if (status === "closed") return t("このペインは閉じられました", "This pane was closed");
+  if (status === "closed")
+    return t("このペインは閉じられました", "This pane was closed");
   if (status.startsWith("reconnecting (")) {
     const detail = status.slice("reconnecting (".length, -1);
     return t(`再接続しています（${detail}）…`, `Reconnecting (${detail})…`);
@@ -533,21 +675,30 @@ export function setUpPaneMenu() {
   $("#pane-add-btn").addEventListener("pointerdown", (e) => e.preventDefault());
 
   const positionOpenSheets = () => {
-    if (tabPopover.matches(":popover-open")) positionDockPopover(tabPopover, tabTrigger, "left", 292);
-    if (attachPopover.matches(":popover-open")) positionDockPopover(attachPopover, attachTrigger, "right", 296);
-    if (snippetsPopover.matches(":popover-open")) positionDockPopover(snippetsPopover, snippetsTrigger, "right", 296);
+    if (tabPopover.matches(":popover-open"))
+      positionDockPopover(tabPopover, tabTrigger, "left", 292);
+    if (attachPopover.matches(":popover-open"))
+      positionDockPopover(attachPopover, attachTrigger, "right", 296);
+    if (snippetsPopover.matches(":popover-open"))
+      positionDockPopover(snippetsPopover, snippetsTrigger, "right", 296);
   };
 
   tabPopover.addEventListener("beforetoggle", (e) => {
-    if ((e as ToggleEvent).newState === "open") positionDockPopover(tabPopover, tabTrigger, "left", 292);
+    if ((e as ToggleEvent).newState === "open")
+      positionDockPopover(tabPopover, tabTrigger, "left", 292);
   });
   tabPopover.addEventListener("toggle", (e) => {
     const isOpen = (e as ToggleEvent).newState === "open";
     tabTrigger.setAttribute("aria-expanded", String(isOpen));
     if (!isOpen) return;
-    const session = app.current ? store.session(app.current.sessionId) : undefined;
+    const session = app.current
+      ? store.session(app.current.sessionId)
+      : undefined;
     const windows = session?.view?.windows ?? [];
-    const activeIndex = Math.max(0, windows.findIndex((w) => w.window_id === app.current?.windowId));
+    const activeIndex = Math.max(
+      0,
+      windows.findIndex((w) => w.window_id === app.current?.windowId),
+    );
     scrollActiveTabIntoView($("#tab-pill-buttons"), activeIndex);
   });
 
@@ -576,19 +727,33 @@ export function setUpPaneMenu() {
 
   onViewportChange(positionOpenSheets);
   $("#tab-add-btn").addEventListener("click", () => {
-    const session = app.current ? store.session(app.current.sessionId) : undefined;
+    const session = app.current
+      ? store.session(app.current.sessionId)
+      : undefined;
     if (session) void newWindow(session);
     closeDockPopovers();
   });
-  $("#pane-add-btn").addEventListener("click", () => void splitPane("horizontal"));
+  $("#pane-add-btn").addEventListener(
+    "click",
+    () => void splitPane("horizontal"),
+  );
   const dockPreview = $("#dock-preview");
   dockPreview.addEventListener("pointerdown", (e) => e.preventDefault());
   attachTrigger.addEventListener("pointerdown", (e) => e.preventDefault());
   snippetsTrigger.addEventListener("pointerdown", (e) => e.preventDefault());
-  dockPreview.addEventListener("click", (e) => openPreviewMenu(e.currentTarget as HTMLElement));
+  dockPreview.addEventListener("click", (e) =>
+    openPreviewMenu(e.currentTarget as HTMLElement),
+  );
   $("#attention-jump").addEventListener("click", () => {
     if (nextAttentionTarget) {
-      select(nextAttentionTarget.sessionId, nextAttentionTarget.windowId, nextAttentionTarget.blockId, { focusOnMac: true });
+      select(
+        nextAttentionTarget.sessionId,
+        nextAttentionTarget.windowId,
+        nextAttentionTarget.blockId,
+        {
+          focusOnMac: true,
+        },
+      );
     }
   });
 
@@ -597,17 +762,32 @@ export function setUpPaneMenu() {
   let scrubStartX = 0;
   let scrubbing = false;
   let suppressNextPillClick = false;
-  let scrubTargets: { blockId: string; left: number; right: number; mid: number }[] | null = null;
+  let scrubTargets:
+    { blockId: string; left: number; right: number; mid: number }[] | null =
+    null;
   const selectPaneAtClientX = (clientX: number) => {
-    const session = app.current ? store.session(app.current.sessionId) : undefined;
-    const window = session?.view?.windows.find((w) => w.window_id === app.current?.windowId);
+    const session = app.current
+      ? store.session(app.current.sessionId)
+      : undefined;
+    const window = session?.view?.windows.find(
+      (w) => w.window_id === app.current?.windowId,
+    );
     if (!session || !window) return;
     if (!scrubTargets) {
-      scrubTargets = ([...$("#pane-pill-buttons").children] as HTMLElement[]).flatMap((btn) => {
+      scrubTargets = (
+        [...$("#pane-pill-buttons").children] as HTMLElement[]
+      ).flatMap((btn) => {
         const blockId = btn.dataset.blockId;
         if (!blockId) return [];
         const rect = btn.getBoundingClientRect();
-        return [{ blockId, left: rect.left, right: rect.right, mid: (rect.left + rect.right) / 2 }];
+        return [
+          {
+            blockId,
+            left: rect.left,
+            right: rect.right,
+            mid: (rect.left + rect.right) / 2,
+          },
+        ];
       });
     }
     if (!scrubTargets.length) return;
@@ -625,10 +805,10 @@ export function setUpPaneMenu() {
       }
     }
     if (best.blockId !== app.current?.blockId) {
-      try {
-        navigator.vibrate?.(6);
-      } catch {}
-      select(session.session_id, window.window_id, best.blockId, { focusOnMac: true });
+      tryVibrate(6);
+      select(session.session_id, window.window_id, best.blockId, {
+        focusOnMac: true,
+      });
     }
   };
   pillWrap.addEventListener("pointerdown", (e) => {
@@ -644,9 +824,7 @@ export function setUpPaneMenu() {
     if (!scrubbing) {
       if (Math.abs(e.clientX - scrubStartX) < 6) return;
       scrubbing = true;
-      try {
-        pillWrap.setPointerCapture(e.pointerId);
-      } catch {}
+      tryCapturePointer(pillWrap, e.pointerId);
     }
     selectPaneAtClientX(e.clientX);
   });
@@ -656,9 +834,7 @@ export function setUpPaneMenu() {
     scrubPointerId = null;
     scrubbing = false;
     scrubTargets = null;
-    try {
-      if (pillWrap.hasPointerCapture(e.pointerId)) pillWrap.releasePointerCapture(e.pointerId);
-    } catch {}
+    tryReleasePointer(pillWrap, e.pointerId);
   };
   pillWrap.addEventListener("pointerup", endScrub);
   pillWrap.addEventListener("pointercancel", endScrub);
@@ -676,13 +852,23 @@ export function setUpPaneMenu() {
   $("#pane-menu").addEventListener("click", (e) => {
     const anchor = e.currentTarget as HTMLElement;
     menu(anchor, [
-      { label: t("右に分割", "Split right"), run: () => splitPane("horizontal") },
+      {
+        label: t("右に分割", "Split right"),
+        run: () => splitPane("horizontal"),
+      },
       { label: t("下に分割", "Split down"), run: () => splitPane("vertical") },
-      { label: t("開発サーバーを開く…", "Open dev server…"), run: () => openAllPortsMenu(anchor) },
+      {
+        label: t("開発サーバーを開く…", "Open dev server…"),
+        run: () => openAllPortsMenu(anchor),
+      },
       { label: t("画面をクリア", "Clear screen"), run: clearScreen },
       { label: t("再読み込み", "Reload"), run: reloadApp },
       null,
-      { label: t("ペインを閉じる", "Close pane"), run: closePane, danger: true },
+      {
+        label: t("ペインを閉じる", "Close pane"),
+        run: closePane,
+        danger: true,
+      },
     ]);
   });
 }

@@ -7,7 +7,12 @@ const ROOT = join(import.meta.dir, "..");
 
 function pixelAt(img: ReturnType<typeof decodePng>, x: number, y: number) {
   const index = (y * img.width + x) * img.bpp;
-  return [img.px[index], img.px[index + 1], img.px[index + 2], img.px[index + 3]];
+  return [
+    img.px[index],
+    img.px[index + 1],
+    img.px[index + 2],
+    img.px[index + 3],
+  ];
 }
 
 describe("notification badge", () => {

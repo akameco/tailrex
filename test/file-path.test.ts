@@ -1,10 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { extractFilePath, findFilePaths, stripGitDiffPrefix } from "../web/src/core/file-path";
+import {
+  extractFilePath,
+  findFilePaths,
+  stripGitDiffPrefix,
+} from "../web/src/core/file-path";
 import { extractLink, extractUrl, findLinks } from "../web/src/core/url";
 
 describe("findFilePaths", () => {
   test("extracts relative, absolute, home, and file:// paths", () => {
-    const text = "Saved out/report.pdf, ./shot.png, ../README.md, /tmp/rex-web/a.png, /etc/hosts, and ~/Desktop/note.txt.";
+    const text =
+      "Saved out/report.pdf, ./shot.png, ../README.md, /tmp/rex-web/a.png, /etc/hosts, and ~/Desktop/note.txt.";
     expect(findFilePaths(text).map((m) => m.path)).toEqual([
       "out/report.pdf",
       "./shot.png",
@@ -16,8 +21,15 @@ describe("findFilePaths", () => {
   });
 
   test("splits :line, :line:col, and #Lline suffixes", () => {
-    const text = "Error at src/app.ts:42:10, warning in web/src/core/url.ts:12 and docs/guide.md#L5.";
-    expect(findFilePaths(text).map(({ path, line, column }) => ({ path, line, column }))).toEqual([
+    const text =
+      "Error at src/app.ts:42:10, warning in web/src/core/url.ts:12 and docs/guide.md#L5.";
+    expect(
+      findFilePaths(text).map(({ path, line, column }) => ({
+        path,
+        line,
+        column,
+      })),
+    ).toEqual([
       { path: "src/app.ts", line: 42, column: 10 },
       { path: "web/src/core/url.ts", line: 12, column: null },
       { path: "docs/guide.md", line: 5, column: null },
@@ -27,13 +39,25 @@ describe("findFilePaths", () => {
   test("parses file:/// URLs and percent-decodes the pathname", () => {
     const text = "Open file:///Users/akameco/out%201.png#L3";
     expect(findFilePaths(text)).toEqual([
-      { path: "/Users/akameco/out 1.png", line: 3, column: null, index: 5, length: 36 },
+      {
+        path: "/Users/akameco/out 1.png",
+        line: 3,
+        column: null,
+        index: 5,
+        length: 36,
+      },
     ]);
   });
 
   test("extracts bare filenames with known extensions and key=value paths", () => {
-    const text = "Created screenshot.png, package.json, error.log, --out=dist/app.js, saved=shot.webp";
-    expect(findFilePaths(text).map((m) => ({ path: m.path, slice: text.slice(m.index, m.index + m.length) }))).toEqual([
+    const text =
+      "Created screenshot.png, package.json, error.log, --out=dist/app.js, saved=shot.webp";
+    expect(
+      findFilePaths(text).map((m) => ({
+        path: m.path,
+        slice: text.slice(m.index, m.index + m.length),
+      })),
+    ).toEqual([
       { path: "screenshot.png", slice: "screenshot.png" },
       { path: "package.json", slice: "package.json" },
       { path: "error.log", slice: "error.log" },
@@ -51,7 +75,9 @@ describe("findFilePaths", () => {
   test("respects excluded ranges so paths inside URLs are not re-matched", () => {
     const text = "https://example.com/assets/logo.png and local/logo.png";
     const urlEnd = "https://example.com/assets/logo.png".length;
-    expect(findFilePaths(text, [{ start: 0, end: urlEnd }]).map((m) => m.path)).toEqual(["local/logo.png"]);
+    expect(
+      findFilePaths(text, [{ start: 0, end: urlEnd }]).map((m) => m.path),
+    ).toEqual(["local/logo.png"]);
   });
 });
 
@@ -67,7 +93,11 @@ describe("extractFilePath", () => {
       line: 4,
       column: null,
     });
-    expect(extractFilePath("Makefile")).toEqual({ path: "Makefile", line: null, column: null });
+    expect(extractFilePath("Makefile")).toEqual({
+      path: "Makefile",
+      line: null,
+      column: null,
+    });
     expect(extractFilePath("hello world")).toBeNull();
     expect(extractFilePath("/help")).toBeNull();
   });
@@ -87,11 +117,26 @@ describe("link integration (url + file path)", () => {
     const text = "See https://example.com/a.png and out/report.pdf";
     expect(findLinks(text)).toEqual([
       { kind: "url", url: "https://example.com/a.png", index: 4, length: 25 },
-      { kind: "file", path: "out/report.pdf", line: null, column: null, index: 34, length: 14 },
+      {
+        kind: "file",
+        path: "out/report.pdf",
+        line: null,
+        column: null,
+        index: 34,
+        length: 14,
+      },
     ]);
 
-    expect(extractLink("https://example.com/a.png")).toEqual({ kind: "url", url: "https://example.com/a.png" });
-    expect(extractLink("out/report.pdf:10")).toEqual({ kind: "file", path: "out/report.pdf", line: 10, column: null });
+    expect(extractLink("https://example.com/a.png")).toEqual({
+      kind: "url",
+      url: "https://example.com/a.png",
+    });
+    expect(extractLink("out/report.pdf:10")).toEqual({
+      kind: "file",
+      path: "out/report.pdf",
+      line: 10,
+      column: null,
+    });
   });
 
   test("splits paths separated by Japanese punctuation without merging them", () => {
@@ -107,17 +152,23 @@ describe("link integration (url + file path)", () => {
   test("joins hard-wrapped file paths and URLs across newlines and indentation without merging separate lines", () => {
     const wrappedPaths =
       "  dev/\n  github.com/akameco/rex-web/web/icon-512.png、dev/githu\n  b.com/akameco/rex-web/web/icon.svg";
-    expect(findLinks(wrappedPaths).map((m) => (m.kind === "file" ? m.path : m.url))).toEqual([
+    expect(
+      findLinks(wrappedPaths).map((m) => (m.kind === "file" ? m.path : m.url)),
+    ).toEqual([
       "dev/github.com/akameco/rex-web/web/icon-512.png",
       "dev/github.com/akameco/rex-web/web/icon.svg",
     ]);
 
-    expect(extractFilePath("dev/\n  github.com/akameco/rex-web/web/icon-512.png")).toEqual({
+    expect(
+      extractFilePath("dev/\n  github.com/akameco/rex-web/web/icon-512.png"),
+    ).toEqual({
       path: "dev/github.com/akameco/rex-web/web/icon-512.png",
       line: null,
       column: null,
     });
-    expect(extractFilePath("dev/githu\n  b.com/akameco/rex-web/web/icon.svg")).toEqual({
+    expect(
+      extractFilePath("dev/githu\n  b.com/akameco/rex-web/web/icon.svg"),
+    ).toEqual({
       path: "dev/github.com/akameco/rex-web/web/icon.svg",
       line: null,
       column: null,
@@ -125,11 +176,16 @@ describe("link integration (url + file path)", () => {
     expect(extractFilePath("Please open\nreadme.md")).toBeNull();
     expect(extractFilePath("/tmp/a.png\n/tmp/b.png")).toBeNull();
 
-    expect(extractUrl("https://example.com/very/long/\n  path?x=1")).toBe("https://example.com/very/long/path?x=1");
+    expect(extractUrl("https://example.com/very/long/\n  path?x=1")).toBe(
+      "https://example.com/very/long/path?x=1",
+    );
     expect(extractUrl("https://a.example\nhttps://b.example")).toBeNull();
 
-    const mixed = "https://example.com/very/long/\n  path?x=1\nhttps://a.example\nhttps://b.example\nPlease open\nreadme.md";
-    expect(findLinks(mixed).map((m) => (m.kind === "url" ? m.url : m.path))).toEqual([
+    const mixed =
+      "https://example.com/very/long/\n  path?x=1\nhttps://a.example\nhttps://b.example\nPlease open\nreadme.md";
+    expect(
+      findLinks(mixed).map((m) => (m.kind === "url" ? m.url : m.path)),
+    ).toEqual([
       "https://example.com/very/long/path?x=1",
       "https://a.example",
       "https://b.example",

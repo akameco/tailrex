@@ -24,12 +24,21 @@ type DownloadBeginResult = {
   version?: string;
 };
 
-async function beginDownload(target: PaneTarget, path: string): Promise<DownloadBeginResult> {
+async function beginDownload(
+  target: PaneTarget,
+  path: string,
+): Promise<DownloadBeginResult> {
   const ref = `download:${crypto.randomUUID()}`;
-  return (await blockMethod(target, "download_begin", { ref, path })) as unknown as DownloadBeginResult;
+  return (await blockMethod(target, "download_begin", {
+    ref,
+    path,
+  })) as unknown as DownloadBeginResult;
 }
 
-async function beginDownloadWithFallback(target: PaneTarget, rawPath: string): Promise<DownloadBeginResult> {
+async function beginDownloadWithFallback(
+  target: PaneTarget,
+  rawPath: string,
+): Promise<DownloadBeginResult> {
   try {
     return await beginDownload(target, rawPath);
   } catch (error) {
@@ -44,12 +53,17 @@ async function beginDownloadWithFallback(target: PaneTarget, rawPath: string): P
 export async function downloadFile(
   target: PaneTarget,
   rawPath: string,
-  options: { signal?: AbortSignal; onProgress?: (received: number, total: number) => void } = {},
+  options: {
+    signal?: AbortSignal;
+    onProgress?: (received: number, total: number) => void;
+  } = {},
 ): Promise<DownloadedFile> {
-  if (options.signal?.aborted) throw new DOMException("Download aborted", "AbortError");
+  if (options.signal?.aborted)
+    throw new DOMException("Download aborted", "AbortError");
 
   const meta = await beginDownloadWithFallback(target, rawPath);
-  if (options.signal?.aborted) throw new DOMException("Download aborted", "AbortError");
+  if (options.signal?.aborted)
+    throw new DOMException("Download aborted", "AbortError");
 
   if (meta.size > MAX_DOWNLOAD_BYTES) {
     throw new DownloadError(

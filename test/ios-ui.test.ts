@@ -1,15 +1,31 @@
 import { describe, expect, test } from "bun:test";
-import { isKeybarExpanded, keyboardWasDismissed } from "../web/src/core/keybar-state";
-import { MobileNavStack, type HistoryLike, type NavView } from "../web/src/core/nav-stack";
+import {
+  isKeybarExpanded,
+  keyboardWasDismissed,
+} from "../web/src/core/keybar-state";
+import {
+  MobileNavStack,
+  type HistoryLike,
+  type NavView,
+} from "../web/src/core/nav-stack";
 import { computeContainerScrollLeft } from "../web/src/core/pill-scroll";
-import { filterListedPanes, filterSessions, hasAttentionStatus, matchesQuery } from "../web/src/core/sidebar-filter";
+import {
+  filterListedPanes,
+  filterSessions,
+  hasAttentionStatus,
+  matchesQuery,
+} from "../web/src/core/sidebar-filter";
 import type { ListedPane } from "../web/src/core/status-list";
 import type { ProgramStatus, SessionEntry } from "../web/src/store";
 
 describe("sidebar filter", () => {
   test("hasAttentionStatus detects blocked and error panes", () => {
-    expect(hasAttentionStatus([{ status: "working" }, { status: "done" }])).toBe(false);
-    expect(hasAttentionStatus([{ status: "working" }, { status: "blocked" }])).toBe(true);
+    expect(
+      hasAttentionStatus([{ status: "working" }, { status: "done" }]),
+    ).toBe(false);
+    expect(
+      hasAttentionStatus([{ status: "working" }, { status: "blocked" }]),
+    ).toBe(true);
     expect(hasAttentionStatus([{ status: "error" }])).toBe(true);
   });
 
@@ -29,8 +45,20 @@ describe("sidebar filter", () => {
           session_id: "s1",
           label: "backend",
           windows: [
-            { window_id: "w1", label: "api", layers: [{ layer_id: "l1", kind: "tiled", blocks: [{ block_id: "b1" }] }] },
-            { window_id: "w2", label: "db", layers: [{ layer_id: "l2", kind: "tiled", blocks: [{ block_id: "b2" }] }] },
+            {
+              window_id: "w1",
+              label: "api",
+              layers: [
+                { layer_id: "l1", kind: "tiled", blocks: [{ block_id: "b1" }] },
+              ],
+            },
+            {
+              window_id: "w2",
+              label: "db",
+              layers: [
+                { layer_id: "l2", kind: "tiled", blocks: [{ block_id: "b2" }] },
+              ],
+            },
           ],
         },
       },
@@ -41,20 +69,42 @@ describe("sidebar filter", () => {
           revision: 1,
           session_id: "s2",
           label: "mobile",
-          windows: [{ window_id: "w3", label: "ios", layers: [{ layer_id: "l3", kind: "tiled", blocks: [{ block_id: "b3" }] }] }],
+          windows: [
+            {
+              window_id: "w3",
+              label: "ios",
+              layers: [
+                { layer_id: "l3", kind: "tiled", blocks: [{ block_id: "b3" }] },
+              ],
+            },
+          ],
         },
       },
     ];
     const titles = new Map([["b2", "postgres"]]);
-    const statuses = new Map<string, ProgramStatus>([["b1", { status: "blocked", app: "claude-code", msg: "Run tests?" }]]);
+    const statuses = new Map<string, ProgramStatus>([
+      ["b1", { status: "blocked", app: "claude-code", msg: "Run tests?" }],
+    ]);
 
-    const bySession = filterSessions(sessions, "back", (id) => titles.get(id), (id) => statuses.get(id));
+    const bySession = filterSessions(
+      sessions,
+      "back",
+      (id) => titles.get(id),
+      (id) => statuses.get(id),
+    );
     expect(bySession.map((entry) => entry.session.session_id)).toEqual(["s1"]);
     expect(bySession[0]?.windows).toHaveLength(2);
     expect(bySession[0]?.matchedSession).toBe(true);
 
-    const byMessage = filterSessions(sessions, "run tests", (id) => titles.get(id), (id) => statuses.get(id));
-    expect(byMessage.map((entry) => entry.windows.map((w) => w.window_id))).toEqual([["w1"]]);
+    const byMessage = filterSessions(
+      sessions,
+      "run tests",
+      (id) => titles.get(id),
+      (id) => statuses.get(id),
+    );
+    expect(
+      byMessage.map((entry) => entry.windows.map((w) => w.window_id)),
+    ).toEqual([["w1"]]);
     expect(byMessage[0]?.matchedSession).toBe(false);
   });
 
@@ -77,9 +127,16 @@ describe("sidebar filter", () => {
         status: { status: "working", app: "kubectl" },
       },
     ];
-    expect(filterListedPanes(panes, "bash").map((p) => p.blockId)).toEqual(["b1"]);
-    expect(filterListedPanes(panes, "infra").map((p) => p.blockId)).toEqual(["b2"]);
-    expect(filterListedPanes(panes, "").map((p) => p.blockId)).toEqual(["b1", "b2"]);
+    expect(filterListedPanes(panes, "bash").map((p) => p.blockId)).toEqual([
+      "b1",
+    ]);
+    expect(filterListedPanes(panes, "infra").map((p) => p.blockId)).toEqual([
+      "b2",
+    ]);
+    expect(filterListedPanes(panes, "").map((p) => p.blockId)).toEqual([
+      "b1",
+      "b2",
+    ]);
   });
 });
 
@@ -113,12 +170,19 @@ describe("MobileNavStack", () => {
   test("syncs initial terminal state on mobile and navigates back to list via history", () => {
     const history = new FakeHistory();
     const views: NavView[] = [];
-    const stack = new MobileNavStack(history, () => true, (view) => views.push(view));
+    const stack = new MobileNavStack(
+      history,
+      () => true,
+      (view) => views.push(view),
+    );
     history.onPop = () => stack.handlePopState();
 
     stack.syncInitial("terminal");
     expect(views).toEqual(["terminal"]);
-    expect(history.entries).toEqual([{ rexView: "list" }, { rexView: "terminal" }]);
+    expect(history.entries).toEqual([
+      { rexView: "list" },
+      { rexView: "terminal" },
+    ]);
 
     stack.openList();
     expect(views).toEqual(["terminal", "list"]);
@@ -127,19 +191,30 @@ describe("MobileNavStack", () => {
     stack.openTerminal();
     stack.openTerminal();
     expect(views).toEqual(["terminal", "list", "terminal"]);
-    expect(history.entries).toEqual([{ rexView: "list" }, { rexView: "terminal" }]);
+    expect(history.entries).toEqual([
+      { rexView: "list" },
+      { rexView: "terminal" },
+    ]);
   });
 
   test("switches views directly without touching history when history is null or desktop", () => {
     const views: NavView[] = [];
-    const embedded = new MobileNavStack(null, () => true, (view) => views.push(view));
+    const embedded = new MobileNavStack(
+      null,
+      () => true,
+      (view) => views.push(view),
+    );
     embedded.syncInitial("terminal");
     embedded.openList();
     embedded.openTerminal();
     expect(views).toEqual(["terminal", "list", "terminal"]);
 
     const history = new FakeHistory();
-    const desktop = new MobileNavStack(history, () => false, (view) => views.push(view));
+    const desktop = new MobileNavStack(
+      history,
+      () => false,
+      (view) => views.push(view),
+    );
     desktop.syncInitial("list");
     desktop.handlePopState();
     expect(history.entries).toEqual([null]);
@@ -148,16 +223,56 @@ describe("MobileNavStack", () => {
 
 describe("isKeybarExpanded", () => {
   test("collapses to one row unless IME composition or active keyboard input is open", () => {
-    expect(isKeybarExpanded({ imeFocused: false, composing: false, keyboardOpen: false, touchScreen: true })).toBe(false);
-    expect(isKeybarExpanded({ imeFocused: true, composing: false, keyboardOpen: false, touchScreen: true })).toBe(false);
-    expect(isKeybarExpanded({ imeFocused: true, composing: false, keyboardOpen: true, touchScreen: true })).toBe(true);
-    expect(isKeybarExpanded({ imeFocused: false, composing: true, keyboardOpen: false, touchScreen: true })).toBe(true);
-    expect(isKeybarExpanded({ imeFocused: true, composing: false, keyboardOpen: false, touchScreen: false })).toBe(true);
+    expect(
+      isKeybarExpanded({
+        imeFocused: false,
+        composing: false,
+        keyboardOpen: false,
+        touchScreen: true,
+      }),
+    ).toBe(false);
+    expect(
+      isKeybarExpanded({
+        imeFocused: true,
+        composing: false,
+        keyboardOpen: false,
+        touchScreen: true,
+      }),
+    ).toBe(false);
+    expect(
+      isKeybarExpanded({
+        imeFocused: true,
+        composing: false,
+        keyboardOpen: true,
+        touchScreen: true,
+      }),
+    ).toBe(true);
+    expect(
+      isKeybarExpanded({
+        imeFocused: false,
+        composing: true,
+        keyboardOpen: false,
+        touchScreen: true,
+      }),
+    ).toBe(true);
+    expect(
+      isKeybarExpanded({
+        imeFocused: true,
+        composing: false,
+        keyboardOpen: false,
+        touchScreen: false,
+      }),
+    ).toBe(true);
   });
 });
 
 describe("keyboardWasDismissed", () => {
-  const closed = { imeFocused: true, keyboardOpen: false, touchScreen: true, width: 390 };
+  const closed = {
+    imeFocused: true,
+    keyboardOpen: false,
+    touchScreen: true,
+    width: 390,
+  };
 
   test("reports a keyboard that closed while the input kept focus", () => {
     expect(keyboardWasDismissed({ width: 390 }, closed)).toBe(true);
@@ -166,9 +281,15 @@ describe("keyboardWasDismissed", () => {
   test("ignores a keyboard that has not been seen open, a rotation, and non-touch screens", () => {
     expect(keyboardWasDismissed(null, closed)).toBe(false);
     expect(keyboardWasDismissed({ width: 844 }, closed)).toBe(false);
-    expect(keyboardWasDismissed({ width: 390 }, { ...closed, touchScreen: false })).toBe(false);
-    expect(keyboardWasDismissed({ width: 390 }, { ...closed, imeFocused: false })).toBe(false);
-    expect(keyboardWasDismissed({ width: 390 }, { ...closed, keyboardOpen: true })).toBe(false);
+    expect(
+      keyboardWasDismissed({ width: 390 }, { ...closed, touchScreen: false }),
+    ).toBe(false);
+    expect(
+      keyboardWasDismissed({ width: 390 }, { ...closed, imeFocused: false }),
+    ).toBe(false);
+    expect(
+      keyboardWasDismissed({ width: 390 }, { ...closed, keyboardOpen: true }),
+    ).toBe(false);
   });
 });
 

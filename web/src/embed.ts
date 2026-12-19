@@ -21,18 +21,27 @@ async function deliver(message: SendMessage) {
   if (message.enter) pressKey("enter");
 }
 
+async function fetchFrameOrigins(): Promise<string[]> {
+  const body = (await (await fetch("./api/frame-origins")).json()) as {
+    origins?: string[];
+  };
+  return body.origins ?? [];
+}
+
 export async function setUpEmbedding() {
   if (!embedded) return;
   document.documentElement.classList.add("embedded");
-  let origins: string[] = [];
-  try {
-    origins = (await (await fetch("./api/frame-origins")).json()).origins ?? [];
-  } catch {}
+  const origins = await fetchFrameOrigins().catch((): string[] => []);
   addEventListener("message", async (event) => {
-    if (event.source !== window.parent || !origins.includes(event.origin)) return;
+    if (event.source !== window.parent || !origins.includes(event.origin))
+      return;
     const message = parseSend(event.data);
     if (!message) return;
-    const reply = (result: { ok: boolean; error?: string }) => window.parent.postMessage({ type: "rex-web:sent", id: message.id, ...result }, event.origin);
+    const reply = (result: { ok: boolean; error?: string }) =>
+      window.parent.postMessage(
+        { type: "rex-web:sent", id: message.id, ...result },
+        event.origin,
+      );
     try {
       await deliver(message);
       reply({ ok: true });
@@ -40,5 +49,6 @@ export async function setUpEmbedding() {
       reply({ ok: false, error: errorText(error) });
     }
   });
-  for (const origin of origins) window.parent.postMessage({ type: "rex-web:ready" }, origin);
+  for (const origin of origins)
+    window.parent.postMessage({ type: "rex-web:ready" }, origin);
 }

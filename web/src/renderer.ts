@@ -26,16 +26,28 @@ const SQUEEZE_WIDER_THAN = 1.05;
 const SELECTION_FILL = "rgba(122,162,247,0.38)";
 const SEARCH_MATCH_FILL = "rgba(120,160,255,0.45)";
 const HOVER_LINK_COLOR = "#7aa2f7";
-const UNDERLINE = { single: 1, double: 2, curly: 3, dotted: 4, dashed: 5 } as const;
+const UNDERLINE = {
+  single: 1,
+  double: 2,
+  curly: 3,
+  dotted: 4,
+  dashed: 5,
+} as const;
 const MAX_COLOR_CACHE = 2048;
 const MAX_WIDTH_CACHE = 4096;
 const FAINT_CACHE_FLAG = 0x1000000;
 
 const CursorStyle = { bar: 0, block: 1, underline: 2, hollow: 3 } as const;
 
-const formatRgb = (rgb: number, alpha = 1) => `rgb(${(rgb >> 16) & 0xff} ${(rgb >> 8) & 0xff} ${rgb & 0xff} / ${alpha})`;
+const formatRgb = (rgb: number, alpha = 1) =>
+  `rgb(${(rgb >> 16) & 0xff} ${(rgb >> 8) & 0xff} ${rgb & 0xff} / ${alpha})`;
 
-function textPoolEqual(aWords: Uint32Array, aText: number, bWords: Uint32Array, bText: number): boolean {
+function textPoolEqual(
+  aWords: Uint32Array,
+  aText: number,
+  bWords: Uint32Array,
+  bText: number,
+): boolean {
   const aStart = aText & ~TEXT_POOL;
   const bStart = bText & ~TEXT_POOL;
   const len = aWords[aStart]!;
@@ -61,8 +73,13 @@ function rowUnchanged(previous: Frame, f: Frame, row: number): boolean {
     ) {
       return false;
     }
-    if ((aText & TEXT_POOL) || (bText & TEXT_POOL)) {
-      if (!(aText & TEXT_POOL) || !(bText & TEXT_POOL) || !textPoolEqual(prevWords, aText, currWords, bText)) return false;
+    if (aText & TEXT_POOL || bText & TEXT_POOL) {
+      if (
+        !(aText & TEXT_POOL) ||
+        !(bText & TEXT_POOL) ||
+        !textPoolEqual(prevWords, aText, currWords, bText)
+      )
+        return false;
     } else if (aText !== bText) {
       return false;
     }
@@ -71,8 +88,10 @@ function rowUnchanged(previous: Frame, f: Frame, row: number): boolean {
 }
 
 const cursorRow = (f: Frame) => (f.cursor.visible ? f.cursor.y : -1);
-const rowInRange = (row: number, sel: Selection | null) => sel !== null && row >= sel.startRow && row <= sel.endRow;
-const fontIndexFor = (attrs: number) => ((attrs & ATTR.italic) ? 2 : 0) | ((attrs & ATTR.bold) ? 1 : 0);
+const rowInRange = (row: number, sel: Selection | null) =>
+  sel !== null && row >= sel.startRow && row <= sel.endRow;
+const fontIndexFor = (attrs: number) =>
+  (attrs & ATTR.italic ? 2 : 0) | (attrs & ATTR.bold ? 1 : 0);
 
 export class Renderer {
   fontSize: number;
@@ -115,7 +134,10 @@ export class Renderer {
   }
 
   setFontSize(px: number) {
-    this.fontSize = Math.min(FONT_SIZE_LIMITS.max, Math.max(FONT_SIZE_LIMITS.min, px));
+    this.fontSize = Math.min(
+      FONT_SIZE_LIMITS.max,
+      Math.max(FONT_SIZE_LIMITS.min, px),
+    );
     this.#measure();
     this.invalidate();
   }
@@ -196,11 +218,17 @@ export class Renderer {
   }
 
   gridFor(width: number, height: number) {
-    return { cols: Math.max(MIN_GRID.cols, Math.floor(width / this.cellW)), rows: Math.max(MIN_GRID.rows, Math.floor(height / this.cellH)) };
+    return {
+      cols: Math.max(MIN_GRID.cols, Math.floor(width / this.cellW)),
+      rows: Math.max(MIN_GRID.rows, Math.floor(height / this.cellH)),
+    };
   }
 
   cellAt(x: number, y: number) {
-    return { col: Math.max(0, Math.floor(x / (this.cellW * this.#scale))), row: Math.max(0, Math.floor(y / (this.cellH * this.#scale))) };
+    return {
+      col: Math.max(0, Math.floor(x / (this.cellW * this.#scale))),
+      row: Math.max(0, Math.floor(y / (this.cellH * this.#scale))),
+    };
   }
 
   get effectiveCellH() {
@@ -209,7 +237,12 @@ export class Renderer {
 
   cellRect(col: number, row: number) {
     const s = this.#scale;
-    return { x: col * this.cellW * s, y: row * this.cellH * s, w: this.cellW * s, h: this.cellH * s };
+    return {
+      x: col * this.cellW * s,
+      y: row * this.cellH * s,
+      w: this.cellW * s,
+      h: this.cellH * s,
+    };
   }
 
   #fitCanvas(f: Frame, boxWidth: number) {
@@ -222,10 +255,16 @@ export class Renderer {
     const pixelWidth = Math.round(cssWidth * devicePixelRatio);
     const pixelHeight = Math.round(cssHeight * devicePixelRatio);
     const unchanged =
-      this.canvas.width === pixelWidth && this.canvas.height === pixelHeight && this.#devicePixelRatio === devicePixelRatio && this.#scale === scale;
+      this.canvas.width === pixelWidth &&
+      this.canvas.height === pixelHeight &&
+      this.#devicePixelRatio === devicePixelRatio &&
+      this.#scale === scale;
     if (unchanged) return;
     Object.assign(this.canvas, { width: pixelWidth, height: pixelHeight });
-    Object.assign(this.canvas.style, { width: `${cssWidth}px`, height: `${cssHeight}px` });
+    Object.assign(this.canvas.style, {
+      width: `${cssWidth}px`,
+      height: `${cssHeight}px`,
+    });
     this.#devicePixelRatio = devicePixelRatio;
     this.#scale = scale;
     this.invalidate();
@@ -262,7 +301,8 @@ export class Renderer {
       previous.fg === f.fg
         ? previous
         : null;
-    for (let row = 0; row < f.rows; row++) if (!this.#canSkipRow(comparable, f, row)) this.#drawRow(f, row);
+    for (let row = 0; row < f.rows; row++)
+      if (!this.#canSkipRow(comparable, f, row)) this.#drawRow(f, row);
     if (!this.hideCursor) this.#drawCursor(f);
     if (this.hoverLink) this.#drawHoverLink(f, this.hoverLink);
     if (this.selection) this.#drawSelection(f, this.selection);
@@ -274,19 +314,45 @@ export class Renderer {
 
   #drawHoverLink(f: Frame, selection: Selection) {
     this.#setFillStyle(HOVER_LINK_COLOR);
-    for (let row = Math.max(0, selection.startRow); row <= Math.min(selection.endRow, f.rows - 1); row++) {
+    for (
+      let row = Math.max(0, selection.startRow);
+      row <= Math.min(selection.endRow, f.rows - 1);
+      row++
+    ) {
       const from = row === selection.startRow ? selection.startCol : 0;
-      const to = row === selection.endRow ? Math.min(selection.endCol, f.cols - 1) : f.cols - 1;
-      if (to >= from) this.#ctx.fillRect(from * this.cellW, (row + 1) * this.cellH - 1, (to - from + 1) * this.cellW, 1);
+      const to =
+        row === selection.endRow
+          ? Math.min(selection.endCol, f.cols - 1)
+          : f.cols - 1;
+      if (to >= from)
+        this.#ctx.fillRect(
+          from * this.cellW,
+          (row + 1) * this.cellH - 1,
+          (to - from + 1) * this.cellW,
+          1,
+        );
     }
   }
 
   #drawSelection(f: Frame, selection: Selection) {
     this.#setFillStyle(SELECTION_FILL);
-    for (let row = Math.max(0, selection.startRow); row <= Math.min(selection.endRow, f.rows - 1); row++) {
+    for (
+      let row = Math.max(0, selection.startRow);
+      row <= Math.min(selection.endRow, f.rows - 1);
+      row++
+    ) {
       const from = row === selection.startRow ? selection.startCol : 0;
-      const to = row === selection.endRow ? Math.min(selection.endCol, f.cols - 1) : f.cols - 1;
-      if (to >= from) this.#ctx.fillRect(from * this.cellW, row * this.cellH, (to - from + 1) * this.cellW, this.cellH);
+      const to =
+        row === selection.endRow
+          ? Math.min(selection.endCol, f.cols - 1)
+          : f.cols - 1;
+      if (to >= from)
+        this.#ctx.fillRect(
+          from * this.cellW,
+          row * this.cellH,
+          (to - from + 1) * this.cellW,
+          this.cellH,
+        );
     }
   }
 
@@ -312,11 +378,17 @@ export class Renderer {
       const attrs = words[base + CellWord.attrs]!;
       const selected = (attrs & SELECTED) !== 0;
       let cellBg = colorOf(words[base + CellWord.background]!) ?? f.bg;
-      if (attrs & ATTR.inverse) cellBg = colorOf(words[base + CellWord.foreground]!) ?? f.fg;
+      if (attrs & ATTR.inverse)
+        cellBg = colorOf(words[base + CellWord.foreground]!) ?? f.fg;
       if (cellBg === f.bg && !selected) {
         if (bgRunStart >= 0) {
           this.#setFillStyle(bgRunStyle);
-          ctx.fillRect(bgRunStart * cellW, top, (bgRunEnd - bgRunStart) * cellW, cellH);
+          ctx.fillRect(
+            bgRunStart * cellW,
+            top,
+            (bgRunEnd - bgRunStart) * cellW,
+            cellH,
+          );
           bgRunStart = -1;
         }
         continue;
@@ -328,7 +400,12 @@ export class Renderer {
       } else {
         if (bgRunStart >= 0) {
           this.#setFillStyle(bgRunStyle);
-          ctx.fillRect(bgRunStart * cellW, top, (bgRunEnd - bgRunStart) * cellW, cellH);
+          ctx.fillRect(
+            bgRunStart * cellW,
+            top,
+            (bgRunEnd - bgRunStart) * cellW,
+            cellH,
+          );
         }
         bgRunStart = col;
         bgRunEnd = col + span;
@@ -337,7 +414,12 @@ export class Renderer {
     }
     if (bgRunStart >= 0) {
       this.#setFillStyle(bgRunStyle);
-      ctx.fillRect(bgRunStart * cellW, top, (bgRunEnd - bgRunStart) * cellW, cellH);
+      ctx.fillRect(
+        bgRunStart * cellW,
+        top,
+        (bgRunEnd - bgRunStart) * cellW,
+        cellH,
+      );
     }
 
     // Pass 2: foreground glyphs (batch monospace ASCII runs into a single fillText).
@@ -357,7 +439,7 @@ export class Renderer {
     for (let col = 0; col < cols; col++) {
       const base = rowBase + col * CELL_WORDS;
       const attrs = words[base + CellWord.attrs]!;
-      if (isSpacer(attrs) || (attrs & ATTR.invisible)) {
+      if (isSpacer(attrs) || attrs & ATTR.invisible) {
         flushRun();
         continue;
       }
@@ -370,7 +452,10 @@ export class Renderer {
         continue;
       }
 
-      const fg = attrs & ATTR.inverse ? (colorOf(words[base + CellWord.background]!) ?? f.bg) : (colorOf(words[base + CellWord.foreground]!) ?? f.fg);
+      const fg =
+        attrs & ATTR.inverse
+          ? (colorOf(words[base + CellWord.background]!) ?? f.bg)
+          : (colorOf(words[base + CellWord.foreground]!) ?? f.fg);
       const wide = widthOf(attrs) === WIDE.wide;
       const faint = (attrs & ATTR.faint) !== 0;
       const fontIdx = fontIndexFor(attrs);
@@ -386,7 +471,12 @@ export class Renderer {
         text <= 0x7e
       ) {
         if (text === 0x20 && !runText) continue;
-        if (runText && runFg === fg && runFaint === faint && runFontIdx === fontIdx) {
+        if (
+          runText &&
+          runFg === fg &&
+          runFaint === faint &&
+          runFontIdx === fontIdx
+        ) {
           runText += String.fromCharCode(text);
         } else {
           flushRun();
@@ -430,7 +520,8 @@ export class Renderer {
     if (style === UNDERLINE.curly) {
       const midY = top + this.cellH - 2;
       ctx.moveTo(left, midY);
-      for (let x = 0; x <= width; x += 2) ctx.lineTo(left + x, midY + Math.sin((x / 3) * Math.PI) * 1.2);
+      for (let x = 0; x <= width; x += 2)
+        ctx.lineTo(left + x, midY + Math.sin((x / 3) * Math.PI) * 1.2);
     } else {
       ctx.setLineDash(style === UNDERLINE.dotted ? [1, 2] : [4, 2]);
       ctx.moveTo(left, y + 0.5);
@@ -442,10 +533,21 @@ export class Renderer {
     this.#lastFillStyle = "";
   }
 
-  #drawGlyphWord(words: Uint32Array, textWord: number, fontIdx: number, left: number, top: number, width: number) {
+  #drawGlyphWord(
+    words: Uint32Array,
+    textWord: number,
+    fontIdx: number,
+    left: number,
+    top: number,
+    width: number,
+  ) {
     const ctx = this.#ctx;
     const text = cellText(words, textWord);
-    if (text.length === 1 && drawBoxGlyphAt(ctx, text, left, top, width, this.cellH)) return;
+    if (
+      text.length === 1 &&
+      drawBoxGlyphAt(ctx, text, left, top, width, this.cellH)
+    )
+      return;
     const codePoint = textWord & TEXT_POOL ? -1 : textWord;
     if (this.#isMonospace && codePoint >= 0x20 && codePoint <= 0x7e) {
       this.#setFont(fontIdx);
@@ -479,11 +581,15 @@ export class Renderer {
     const x = cursor.x * cellW;
     const y = cursor.y * cellH;
     const color = this.#colorCss(cursor.color ?? f.fg);
-    const style = !this.focused && cursor.style === CursorStyle.block ? CursorStyle.hollow : cursor.style;
+    const style =
+      !this.focused && cursor.style === CursorStyle.block
+        ? CursorStyle.hollow
+        : cursor.style;
     this.#setFillStyle(color);
     ctx.strokeStyle = color;
     if (style === CursorStyle.bar) return ctx.fillRect(x, y, 2, cellH);
-    if (style === CursorStyle.underline) return ctx.fillRect(x, y + cellH - 2, width, 2);
+    if (style === CursorStyle.underline)
+      return ctx.fillRect(x, y + cellH - 2, width, 2);
     if (style === CursorStyle.hollow) {
       ctx.lineWidth = 1;
       return ctx.strokeRect(x + 0.5, y + 0.5, width - 1, cellH - 1);

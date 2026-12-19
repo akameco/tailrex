@@ -1,4 +1,11 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -70,8 +77,10 @@ export function resolveInstallContext(
   } = {},
 ): InstallContext {
   const env = options.env ?? process.env;
-  const appDir = options.appDir ?? (env.REX_WEB_INSTALL_DIR?.trim() || import.meta.dir);
-  const stateDir = options.stateDir ?? resolveStateDir(env, options.home ?? homedir());
+  const appDir =
+    options.appDir ?? (env.REX_WEB_INSTALL_DIR?.trim() || import.meta.dir);
+  const stateDir =
+    options.stateDir ?? resolveStateDir(env, options.home ?? homedir());
   return {
     appDir,
     installMode: detectInstallMode(appDir),
@@ -99,9 +108,9 @@ export function migrateLegacyState(options: {
   }
 
   const targetResolved = resolve(stateDir);
-  const uniqueSources = [...new Set(candidates.map((dir) => resolve(dir)))].filter(
-    (dir) => dir !== targetResolved && existsSync(dir),
-  );
+  const uniqueSources = [
+    ...new Set(candidates.map((dir) => resolve(dir))),
+  ].filter((dir) => dir !== targetResolved && existsSync(dir));
 
   const copiedFiles: string[] = [];
   for (const file of LEGACY_STATE_FILES) {
@@ -119,7 +128,9 @@ export function migrateLegacyState(options: {
 
   const updates: Record<string, string | undefined> = {};
   if (options.existingPlistXml) {
-    for (const [key, value] of Object.entries(parsePlistEnv(options.existingPlistXml))) {
+    for (const [key, value] of Object.entries(
+      parsePlistEnv(options.existingPlistXml),
+    )) {
       if (isPersistableRexWebEnvKey(key)) updates[key] = value;
     }
   }
@@ -144,13 +155,21 @@ function runSync(cmd: string[], quiet = false) {
 
 function tailnetUrl(tailscaleCli: string, httpsPort: string): string {
   const dnsName = tailscaleSelfDnsName(tailscaleCli);
-  return dnsName ? `https://${dnsName}:${httpsPort}/` : `https://<this-mac>.<tailnet>.ts.net:${httpsPort}/`;
+  return dnsName
+    ? `https://${dnsName}:${httpsPort}/`
+    : `https://<this-mac>.<tailnet>.ts.net:${httpsPort}/`;
 }
 
 async function waitForServer(localUrl: string): Promise<boolean> {
   for (let attempt = 0; attempt < SERVER_START_ATTEMPTS; attempt++) {
     await Bun.sleep(SERVER_START_INTERVAL_MS);
-    if (await fetch(`${localUrl}/api/health`).then((res) => res.ok, () => false)) return true;
+    if (
+      await fetch(`${localUrl}/api/health`).then(
+        (res) => res.ok,
+        () => false,
+      )
+    )
+      return true;
   }
   return false;
 }
@@ -172,13 +191,21 @@ function checkRequirements(skipsTailscaleServe: boolean): string | null {
   if (process.platform !== "darwin") fail("rex-web runs next to Rex on macOS.");
   const sock = rexSocketPath();
   if (existsSync(sock)) ok("Rex is running");
-  else warn(`Rex's socket isn't at ${sock}. Start Rex; the server will connect when it's up.`);
+  else
+    warn(
+      `Rex's socket isn't at ${sock}. Start Rex; the server will connect when it's up.`,
+    );
 
   const tailscale = findTailscaleCli();
   if (skipsTailscaleServe) return tailscale;
-  if (!tailscale) fail("Tailscale isn't installed. Install it from https://tailscale.com/download, or pass --no-serve.");
+  if (!tailscale)
+    fail(
+      "Tailscale isn't installed. Install it from https://tailscale.com/download, or pass --no-serve.",
+    );
   if (!tailscaleSelfDnsName(tailscale)) {
-    fail("Tailscale isn't logged in. Open Tailscale on this Mac, log in, and run again.");
+    fail(
+      "Tailscale isn't logged in. Open Tailscale on this Mac, log in, and run again.",
+    );
   }
   ok("Tailscale is logged in");
   return tailscale;
@@ -191,13 +218,33 @@ function publishOnTailnet(
   previewLocalUrl: string,
   previewHttpsPort: string,
 ): void {
-  if (!runSync([tailscale, "serve", "--bg", `--https=${httpsPort}`, localUrl], true).ok) {
-    fail(`tailscale serve failed. Is Tailscale logged in? Try: ${tailscale} serve --bg --https=${httpsPort} ${localUrl}`);
+  if (
+    !runSync(
+      [tailscale, "serve", "--bg", `--https=${httpsPort}`, localUrl],
+      true,
+    ).ok
+  ) {
+    fail(
+      `tailscale serve failed. Is Tailscale logged in? Try: ${tailscale} serve --bg --https=${httpsPort} ${localUrl}`,
+    );
   }
   const url = tailnetUrl(tailscale, httpsPort);
   ok("published on your tailnet (not the internet)");
-  if (runSync([tailscale, "serve", "--bg", `--https=${previewHttpsPort}`, previewLocalUrl], true).ok) {
-    ok(`published dev-server preview on ${tailnetUrl(tailscale, previewHttpsPort)}`);
+  if (
+    runSync(
+      [
+        tailscale,
+        "serve",
+        "--bg",
+        `--https=${previewHttpsPort}`,
+        previewLocalUrl,
+      ],
+      true,
+    ).ok
+  ) {
+    ok(
+      `published dev-server preview on ${tailnetUrl(tailscale, previewHttpsPort)}`,
+    );
   } else {
     warn(
       `couldn't publish preview proxy on https:${previewHttpsPort} (another service may use it; set REX_WEB_PREVIEW_HTTPS_PORT to customize)`,
@@ -211,18 +258,24 @@ ${bold("Done.")} On your phone:
 `);
 }
 
-async function cmdSetup(ctx: InstallContext, args: readonly string[]): Promise<never> {
+async function cmdSetup(
+  ctx: InstallContext,
+  args: readonly string[],
+): Promise<never> {
   const skipsTailscaleServe = args.includes("--no-serve");
   const legacyDirs = flagValues(args, "--legacy-dir");
   const serverEntry = join(ctx.appDir, "server.js");
 
   console.log(bold(`rex-web setup (${ctx.buildInfo.version})\n`));
-  if (!existsSync(serverEntry)) fail(`server bundle not found at ${serverEntry}`);
+  if (!existsSync(serverEntry))
+    fail(`server bundle not found at ${serverEntry}`);
 
   const tailscale = checkRequirements(skipsTailscaleServe);
 
   const plist = plistPath({ env: process.env });
-  const existingPlistXml = existsSync(plist) ? readFileSync(plist, "utf8") : null;
+  const existingPlistXml = existsSync(plist)
+    ? readFileSync(plist, "utf8")
+    : null;
   const migration = migrateLegacyState({
     stateDir: ctx.stateDir,
     legacyDirs,
@@ -257,8 +310,16 @@ async function cmdSetup(ctx: InstallContext, args: readonly string[]): Promise<n
   }
   ok(`server running on ${localUrl} (LaunchAgent ${LAUNCHD_LABEL})`);
 
-  if (skipsTailscaleServe || !tailscale) console.log(`\nOpen ${localUrl}/ on this Mac.`);
-  else publishOnTailnet(tailscale, localUrl, httpsPort, previewLocalUrl, previewHttpsPort);
+  if (skipsTailscaleServe || !tailscale)
+    console.log(`\nOpen ${localUrl}/ on this Mac.`);
+  else
+    publishOnTailnet(
+      tailscale,
+      localUrl,
+      httpsPort,
+      previewLocalUrl,
+      previewHttpsPort,
+    );
   process.exit(0);
 }
 
@@ -266,9 +327,12 @@ async function cmdRestart(ctx: InstallContext): Promise<never> {
   applyStateEnv(ctx.stateDir);
   const port = process.env.REX_WEB_PORT ?? "7298";
   const localUrl = `http://127.0.0.1:${port}`;
-  if (!restartLaunchAgent()) fail(`LaunchAgent ${LAUNCHD_LABEL} is not installed (run: rex-web setup)`);
+  if (!restartLaunchAgent())
+    fail(`LaunchAgent ${LAUNCHD_LABEL} is not installed (run: rex-web setup)`);
   if (!(await waitForServer(localUrl))) {
-    fail(`the server didn't respond after restart. See ${join(ctx.stateDir, "server.log")}`);
+    fail(
+      `the server didn't respond after restart. See ${join(ctx.stateDir, "server.log")}`,
+    );
   }
   ok(`restarted ${LAUNCHD_LABEL} (${localUrl})`);
   process.exit(0);
@@ -277,12 +341,17 @@ async function cmdRestart(ctx: InstallContext): Promise<never> {
 async function cmdUpdate(ctx: InstallContext): Promise<never> {
   if (ctx.installMode !== "homebrew") {
     warn("rex-web was installed from source.");
-    console.log("Run `git pull && bun run setup` in your repository, or install via Homebrew.");
+    console.log(
+      "Run `git pull && bun run setup` in your repository, or install via Homebrew.",
+    );
     process.exit(1);
   }
   if (Bun.which("brew") === null) fail("Homebrew is not installed.");
   console.log("Upgrading rex-web via Homebrew…");
-  if (!runSync(["brew", "upgrade", "akameco/tap/rex-web"]).ok && !runSync(["brew", "upgrade", "rex-web"]).ok) {
+  if (
+    !runSync(["brew", "upgrade", "akameco/tap/rex-web"]).ok &&
+    !runSync(["brew", "upgrade", "rex-web"]).ok
+  ) {
     fail("brew upgrade failed");
   }
   ok("Homebrew upgrade complete");
@@ -308,20 +377,43 @@ async function cmdDoctor(ctx: InstallContext): Promise<never> {
     }
   };
 
-  check(process.platform === "darwin", "macOS", `unsupported platform: ${process.platform}`);
-  ok(`install: ${ctx.installMode} (${ctx.appDir}, v${ctx.buildInfo.version} ${ctx.buildInfo.commit})`);
+  check(
+    process.platform === "darwin",
+    "macOS",
+    `unsupported platform: ${process.platform}`,
+  );
+  ok(
+    `install: ${ctx.installMode} (${ctx.appDir}, v${ctx.buildInfo.version} ${ctx.buildInfo.commit})`,
+  );
 
   const sock = rexSocketPath();
-  check(existsSync(sock), `Rex socket found at ${sock}`, `Rex socket missing at ${sock}`);
+  check(
+    existsSync(sock),
+    `Rex socket found at ${sock}`,
+    `Rex socket missing at ${sock}`,
+  );
 
   const serverJs = join(ctx.appDir, "server.js");
   const distIndex = join(ctx.appDir, "dist/index.html");
   const wasmPath = join(ctx.appDir, "dist/rexvt.wasm");
-  check(existsSync(serverJs), `server bundle ready at ${serverJs}`, `server.js missing at ${serverJs}`);
-  check(existsSync(distIndex), `dist/ bundle is ready at ${join(ctx.appDir, "dist")}`, `dist/index.html missing in ${ctx.appDir}`);
+  check(
+    existsSync(serverJs),
+    `server bundle ready at ${serverJs}`,
+    `server.js missing at ${serverJs}`,
+  );
+  check(
+    existsSync(distIndex),
+    `dist/ bundle is ready at ${join(ctx.appDir, "dist")}`,
+    `dist/index.html missing in ${ctx.appDir}`,
+  );
   const wasmValid =
-    existsSync(wasmPath) && hasWasmMagic(await Bun.file(wasmPath).slice(0, WASM_MAGIC.length).bytes());
-  check(wasmValid, `rexvt.wasm ready at ${wasmPath}`, `rexvt.wasm missing or invalid at ${wasmPath}`);
+    existsSync(wasmPath) &&
+    hasWasmMagic(await Bun.file(wasmPath).slice(0, WASM_MAGIC.length).bytes());
+  check(
+    wasmValid,
+    `rexvt.wasm ready at ${wasmPath}`,
+    `rexvt.wasm missing or invalid at ${wasmPath}`,
+  );
 
   ok(`state dir: ${ctx.stateDir}`);
   const envPath = envFilePath(ctx.stateDir);
@@ -331,7 +423,9 @@ async function cmdDoctor(ctx: InstallContext): Promise<never> {
   else warn(`LaunchAgent ${LAUNCHD_LABEL} is not loaded (run: rex-web setup)`);
 
   try {
-    const res = await fetch(`${localUrl}/api/health`, { signal: AbortSignal.timeout(2000) });
+    const res = await fetch(`${localUrl}/api/health`, {
+      signal: AbortSignal.timeout(2000),
+    });
     if (res.ok) {
       const health = (await res.json()) as {
         ok?: boolean;
@@ -349,11 +443,15 @@ async function cmdDoctor(ctx: InstallContext): Promise<never> {
         problems++;
       }
       if (health.authReady === false) {
-        bad("allowed Tailscale logins are empty; check Tailscale login or REX_WEB_ALLOWED_LOGINS");
+        bad(
+          "allowed Tailscale logins are empty; check Tailscale login or REX_WEB_ALLOWED_LOGINS",
+        );
         problems++;
       }
       if (health.version && health.version !== ctx.buildInfo.version) {
-        warn(`running server is v${health.version}, installed is v${ctx.buildInfo.version} (run: rex-web restart)`);
+        warn(
+          `running server is v${health.version}, installed is v${ctx.buildInfo.version} (run: rex-web restart)`,
+        );
       }
     } else {
       bad(`server at ${localUrl}/api/health returned ${res.status}`);
@@ -370,7 +468,11 @@ async function cmdDoctor(ctx: InstallContext): Promise<never> {
     problems++;
   } else {
     const dnsName = tailscaleSelfDnsName(tailscale);
-    check(Boolean(dnsName), `Tailscale logged in (${tailnetUrl(tailscale, httpsPort)})`, "Tailscale is installed but not logged in");
+    check(
+      Boolean(dnsName),
+      `Tailscale logged in (${tailnetUrl(tailscale, httpsPort)})`,
+      "Tailscale is installed but not logged in",
+    );
   }
 
   process.exit(problems === 0 ? 0 : 1);
@@ -382,7 +484,10 @@ function cmdLogs(ctx: InstallContext, args: readonly string[]): never {
   const follow = args.includes("-f") || args.includes("--follow");
   const lines = flagValue(args, "-n") ?? "100";
   const tailArgs = ["-n", lines, ...(follow ? ["-f"] : []), logPath];
-  const proc = Bun.spawnSync(["tail", ...tailArgs], { stdout: "inherit", stderr: "inherit" });
+  const proc = Bun.spawnSync(["tail", ...tailArgs], {
+    stdout: "inherit",
+    stderr: "inherit",
+  });
   process.exit(proc.exitCode ?? 0);
 }
 
@@ -400,15 +505,22 @@ function cmdUninstall(ctx: InstallContext): never {
   if (ctx.installMode === "source") {
     const managedAppDir = join(ctx.stateDir, "app");
     const managedBin = join(ctx.stateDir, "bin", "rex-web");
-    if (resolve(ctx.appDir) === resolve(managedAppDir) && existsSync(managedAppDir)) {
+    if (
+      resolve(ctx.appDir) === resolve(managedAppDir) &&
+      existsSync(managedAppDir)
+    ) {
       rmSync(managedAppDir, { recursive: true, force: true });
     }
     if (existsSync(managedBin)) rmSync(managedBin, { force: true });
   }
 
-  ok(`stopped. Settings, keys, and logs in ${ctx.stateDir} are kept; delete the folder to forget them.`);
+  ok(
+    `stopped. Settings, keys, and logs in ${ctx.stateDir} are kept; delete the folder to forget them.`,
+  );
   if (ctx.installMode === "homebrew") {
-    console.log("To uninstall the Homebrew package too: brew uninstall rex-web");
+    console.log(
+      "To uninstall the Homebrew package too: brew uninstall rex-web",
+    );
   }
   process.exit(0);
 }
@@ -437,7 +549,12 @@ export async function runCli(
     console.log(`rex-web ${ctx.buildInfo.version} (${ctx.buildInfo.commit})`);
     return;
   }
-  if (!command || command === "--help" || command === "-h" || command === "help") {
+  if (
+    !command ||
+    command === "--help" ||
+    command === "-h" ||
+    command === "help"
+  ) {
     printHelp(ctx);
     return;
   }

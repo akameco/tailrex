@@ -53,7 +53,10 @@ const LOWER_EIGHTHS = "▁▂▃▄▅▆▇";
 const LEFT_EIGHTHS = "▏▎▍▌▋▊▉";
 const SHADE_ALPHA: Record<string, number> = { "░": 0.25, "▒": 0.5, "▓": 0.75 };
 
-const BLOCKS: Record<string, (box: CellBox, half: { w: number; h: number }) => Rect> = {
+const BLOCKS: Record<
+  string,
+  (box: CellBox, half: { w: number; h: number }) => Rect
+> = {
   "█": ({ x, y, w, h }) => [x, y, w, h],
   "▀": ({ x, y, w }, half) => [x, y, w, half.h],
   "▄": ({ x, y, w, h }, half) => [x, y + half.h, w, h - half.h],
@@ -61,7 +64,11 @@ const BLOCKS: Record<string, (box: CellBox, half: { w: number; h: number }) => R
   "▐": ({ x, y, w, h }, half) => [x + half.w, y, w - half.w, h],
 };
 
-function singleLineRects(arms: Arm[], { x, y, w, h }: CellBox, thickness: number): Rect[] {
+function singleLineRects(
+  arms: Arm[],
+  { x, y, w, h }: CellBox,
+  thickness: number,
+): Rect[] {
   const centerX = Math.round(x + w / 2 - thickness / 2);
   const centerY = Math.round(y + h / 2 - thickness / 2);
   const armRect: Record<Arm, Rect> = {
@@ -93,7 +100,10 @@ function doubleLineRects(arms: Arm[], { x, y, w, h }: CellBox): Rect[] {
   if (has("right")) {
     const start1 = has("up") ? x2 : x1;
     const start2 = has("down") ? x2 : x1;
-    rects.push([start1, y1, x + w - start1, t], [start2, y2, x + w - start2, t]);
+    rects.push(
+      [start1, y1, x + w - start1, t],
+      [start2, y2, x + w - start2, t],
+    );
   }
   if (has("up")) {
     const end1 = has("left") ? y1 + t : y2 + t;
@@ -103,14 +113,18 @@ function doubleLineRects(arms: Arm[], { x, y, w, h }: CellBox): Rect[] {
   if (has("down")) {
     const start1 = has("left") ? y2 : y1;
     const start2 = has("right") ? y2 : y1;
-    rects.push([x1, start1, t, y + h - start1], [x2, start2, t, y + h - start2]);
+    rects.push(
+      [x1, start1, t, y + h - start1],
+      [x2, start2, t, y + h - start2],
+    );
   }
   return rects;
 }
 
 export function boxGlyphRects(char: string, box: CellBox): Rect[] | null {
   const block = BLOCKS[char];
-  if (block) return [block(box, { w: Math.round(box.w / 2), h: Math.round(box.h / 2) })];
+  if (block)
+    return [block(box, { w: Math.round(box.w / 2), h: Math.round(box.h / 2) })];
 
   const lowerIndex = LOWER_EIGHTHS.indexOf(char);
   if (lowerIndex >= 0) {
@@ -125,10 +139,12 @@ export function boxGlyphRects(char: string, box: CellBox): Rect[] | null {
   if (char in SHADE_ALPHA) return [[box.x, box.y, box.w, box.h]];
 
   const light = LIGHT_LINES[char];
-  if (light) return singleLineRects(light, box, Math.max(1, Math.round(box.h / 16)));
+  if (light)
+    return singleLineRects(light, box, Math.max(1, Math.round(box.h / 16)));
 
   const heavy = HEAVY_LINES[char];
-  if (heavy) return singleLineRects(heavy, box, Math.max(2, Math.round(box.h / 8)));
+  if (heavy)
+    return singleLineRects(heavy, box, Math.max(2, Math.round(box.h / 8)));
 
   const dbl = DOUBLE_LINES[char];
   if (dbl) return doubleLineRects(dbl, box);
@@ -142,7 +158,11 @@ export function boxGlyphShape(char: string, box: CellBox): GlyphShape | null {
   return { rects, alpha: SHADE_ALPHA[char] ?? 1 };
 }
 
-export function drawBoxGlyph(ctx: CanvasRenderingContext2D, char: string, box: CellBox): boolean {
+export function drawBoxGlyph(
+  ctx: CanvasRenderingContext2D,
+  char: string,
+  box: CellBox,
+): boolean {
   return drawBoxGlyphAt(ctx, char, box.x, box.y, box.w, box.h);
 }
 
@@ -197,16 +217,35 @@ const DOUBLE_MASK: Record<string, number> = {
   "╬": ARM_LEFT | ARM_RIGHT | ARM_UP | ARM_DOWN,
 };
 
-function fillSingleLine(ctx: CanvasRenderingContext2D, mask: number, x: number, y: number, w: number, h: number, thickness: number) {
+function fillSingleLine(
+  ctx: CanvasRenderingContext2D,
+  mask: number,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  thickness: number,
+) {
   const centerX = Math.round(x + w / 2 - thickness / 2);
   const centerY = Math.round(y + h / 2 - thickness / 2);
-  if (mask & ARM_LEFT) ctx.fillRect(x, centerY, centerX - x + thickness, thickness);
-  if (mask & ARM_RIGHT) ctx.fillRect(centerX, centerY, x + w - centerX, thickness);
-  if (mask & ARM_UP) ctx.fillRect(centerX, y, thickness, centerY - y + thickness);
-  if (mask & ARM_DOWN) ctx.fillRect(centerX, centerY, thickness, y + h - centerY);
+  if (mask & ARM_LEFT)
+    ctx.fillRect(x, centerY, centerX - x + thickness, thickness);
+  if (mask & ARM_RIGHT)
+    ctx.fillRect(centerX, centerY, x + w - centerX, thickness);
+  if (mask & ARM_UP)
+    ctx.fillRect(centerX, y, thickness, centerY - y + thickness);
+  if (mask & ARM_DOWN)
+    ctx.fillRect(centerX, centerY, thickness, y + h - centerY);
 }
 
-function fillDoubleLine(ctx: CanvasRenderingContext2D, mask: number, x: number, y: number, w: number, h: number) {
+function fillDoubleLine(
+  ctx: CanvasRenderingContext2D,
+  mask: number,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+) {
   const t = Math.max(1, Math.round(h / 16));
   const gap = Math.max(t + 1, Math.round(h / 10));
   const cx = Math.round(x + w / 2 - t / 2);
@@ -246,7 +285,14 @@ function fillDoubleLine(ctx: CanvasRenderingContext2D, mask: number, x: number, 
   }
 }
 
-export function drawBoxGlyphAt(ctx: CanvasRenderingContext2D, char: string, x: number, y: number, w: number, h: number): boolean {
+export function drawBoxGlyphAt(
+  ctx: CanvasRenderingContext2D,
+  char: string,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+): boolean {
   if (char === "█") {
     ctx.fillRect(x, y, w, h);
     return true;

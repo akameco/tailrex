@@ -131,7 +131,10 @@ function looksLikeText(bytes: Uint8Array): boolean {
   for (let i = 0; i < len; i++) {
     const b = bytes[i]!;
     if (b === 0) return false;
-    if ((b < 0x20 && b !== 0x09 && b !== 0x0a && b !== 0x0d && b !== 0x1b) || b === 0x7f) {
+    if (
+      (b < 0x20 && b !== 0x09 && b !== 0x0a && b !== 0x0d && b !== 0x1b) ||
+      b === 0x7f
+    ) {
       suspicious += 1;
     }
   }
@@ -183,14 +186,26 @@ export function classifyFile(name: string, bytes: Uint8Array): ClassifiedFile {
   const nullFree = !hasNullByte(bytes, TEXT_PROBE_BYTES);
   if ((knownText && nullFree) || looksLikeText(bytes)) {
     const truncated = bytes.byteLength > MAX_INLINE_TEXT_BYTES;
-    const sample = truncated ? sliceUtf8Prefix(bytes, INLINE_TEXT_PREVIEW_BYTES) : bytes;
+    const sample = truncated
+      ? sliceUtf8Prefix(bytes, INLINE_TEXT_PREVIEW_BYTES)
+      : bytes;
     try {
       const text = utf8FatalDecoder.decode(sample);
-      return { kind: "text", mime: "text/plain;charset=utf-8", text, truncated };
+      return {
+        kind: "text",
+        mime: "text/plain;charset=utf-8",
+        text,
+        truncated,
+      };
     } catch {
       if (knownText && nullFree) {
         const text = utf8LenientDecoder.decode(sample);
-        return { kind: "text", mime: "text/plain;charset=utf-8", text, truncated };
+        return {
+          kind: "text",
+          mime: "text/plain;charset=utf-8",
+          text,
+          truncated,
+        };
       }
     }
   }
@@ -210,7 +225,10 @@ export function formatByteSize(bytes: number): string {
   return `${value >= 10 ? value.toFixed(0) : value.toFixed(1)} ${units[unitIndex]}`;
 }
 
-export function splitTextAroundLine(text: string, line: number): { before: string; target: string; after: string } | null {
+export function splitTextAroundLine(
+  text: string,
+  line: number,
+): { before: string; target: string; after: string } | null {
   if (!Number.isInteger(line) || line < 1) return null;
   let currentLine = 1;
   let start = 0;
@@ -222,7 +240,8 @@ export function splitTextAroundLine(text: string, line: number): { before: strin
   }
   const endNewline = text.indexOf("\n", start);
   const rawEnd = endNewline < 0 ? text.length : endNewline;
-  const targetEnd = rawEnd > start && text[rawEnd - 1] === "\r" ? rawEnd - 1 : rawEnd;
+  const targetEnd =
+    rawEnd > start && text[rawEnd - 1] === "\r" ? rawEnd - 1 : rawEnd;
   return {
     before: text.slice(0, start),
     target: text.slice(start, targetEnd),

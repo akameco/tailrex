@@ -55,8 +55,13 @@ async function sha256Hex(filePath: string): Promise<string> {
 }
 
 function runChecked(cmd: string[], cwd: string): void {
-  const proc = Bun.spawnSync(cmd, { cwd, stdout: "inherit", stderr: "inherit" });
-  if (proc.exitCode !== 0) throw new Error(`command failed (${proc.exitCode}): ${cmd.join(" ")}`);
+  const proc = Bun.spawnSync(cmd, {
+    cwd,
+    stdout: "inherit",
+    stderr: "inherit",
+  });
+  if (proc.exitCode !== 0)
+    throw new Error(`command failed (${proc.exitCode}): ${cmd.join(" ")}`);
 }
 
 function runCaptured(cmd: string[], cwd: string) {
@@ -68,14 +73,26 @@ function runCaptured(cmd: string[], cwd: string) {
   };
 }
 
-export async function writeTarGz(stageDir: string, tarballPath: string): Promise<void> {
+export async function writeTarGz(
+  stageDir: string,
+  tarballPath: string,
+): Promise<void> {
   const paths: string[] = [];
-  for await (const rel of new Bun.Glob("**/*").scan({ cwd: stageDir, onlyFiles: true, dot: true })) {
+  for await (const rel of new Bun.Glob("**/*").scan({
+    cwd: stageDir,
+    onlyFiles: true,
+    dot: true,
+  })) {
     paths.push(rel);
   }
   paths.sort();
   const entries = Object.fromEntries(
-    await Promise.all(paths.map(async (rel) => [rel, await Bun.file(join(stageDir, rel)).bytes()] as const)),
+    await Promise.all(
+      paths.map(
+        async (rel) =>
+          [rel, await Bun.file(join(stageDir, rel)).bytes()] as const,
+      ),
+    ),
   );
   await Bun.Archive.write(tarballPath, entries, { compress: "gzip" });
 }
@@ -97,7 +114,9 @@ export async function createReleaseArtifacts(
   const tarballPath = join(outDir, tarballName);
   const checksumsPath = join(outDir, "SHA256SUMS.txt");
   const formulaPath = join(outDir, "rex-web.rb");
-  const localFormulaPath = options.localFormula ? join(outDir, "rex-web-local.rb") : undefined;
+  const localFormulaPath = options.localFormula
+    ? join(outDir, "rex-web-local.rb")
+    : undefined;
 
   await buildVtIfNeeded(join(root, "vt"));
   await buildWeb(root);
@@ -115,12 +134,21 @@ export async function createReleaseArtifacts(
 
     const homepage = `https://github.com/${repoSlug}`;
     const url = `https://github.com/${repoSlug}/releases/download/v${version}/${tarballName}`;
-    await writeFile(formulaPath, renderFormula({ version, url, sha256, homepage }), "utf8");
+    await writeFile(
+      formulaPath,
+      renderFormula({ version, url, sha256, homepage }),
+      "utf8",
+    );
 
     if (localFormulaPath) {
       await writeFile(
         localFormulaPath,
-        renderFormula({ version, url: `file://${tarballPath}`, sha256, homepage }),
+        renderFormula({
+          version,
+          url: `file://${tarballPath}`,
+          sha256,
+          homepage,
+        }),
         "utf8",
       );
     }
@@ -212,7 +240,9 @@ export async function publishRelease(
     const status = runCaptured(["git", "status", "--porcelain"], root);
     if (!status.ok) throw new Error(`git status failed: ${status.err}`);
     if (status.out.trim().length > 0) {
-      throw new Error("working tree has uncommitted changes (commit first or pass --allow-dirty)");
+      throw new Error(
+        "working tree has uncommitted changes (commit first or pass --allow-dirty)",
+      );
     }
   }
 
@@ -242,10 +272,13 @@ export async function publishRelease(
   });
 
   if (dryRun) {
-    console.log(`\n[dry-run] release ${artifacts.info.version} (${artifacts.info.commit})`);
+    console.log(
+      `\n[dry-run] release ${artifacts.info.version} (${artifacts.info.commit})`,
+    );
     console.log(`  tarball: ${artifacts.tarballPath}`);
     console.log(`  formula: ${artifacts.formulaPath}`);
-    if (artifacts.localFormulaPath) console.log(`  local:   ${artifacts.localFormulaPath}`);
+    if (artifacts.localFormulaPath)
+      console.log(`  local:   ${artifacts.localFormulaPath}`);
     console.log("Planned steps:");
     for (const step of steps) {
       console.log(`  - ${step.description}: ${step.cmd.join(" ")}`);
@@ -253,18 +286,35 @@ export async function publishRelease(
     return { artifacts, tag, steps, dryRun: true as const };
   }
 
-  if (Bun.which("gh") === null) throw new Error("gh CLI is required for --publish");
+  if (Bun.which("gh") === null)
+    throw new Error("gh CLI is required for --publish");
   const auth = runCaptured(["gh", "auth", "status"], root);
   if (!auth.ok) throw new Error("gh is not authenticated. Run: gh auth login");
 
-  const hasTag = runCaptured(["git", "rev-parse", "--verify", "--quiet", `refs/tags/${tag}`], root);
+  const hasTag = runCaptured(
+    ["git", "rev-parse", "--verify", "--quiet", `refs/tags/${tag}`],
+    root,
+  );
   if (!hasTag.ok) runChecked(["git", "tag", tag], root);
   runChecked(["git", "push", "origin", tag], root);
 
-  const existingRelease = runCaptured(["gh", "release", "view", tag, "-R", repoSlug], root);
+  const existingRelease = runCaptured(
+    ["gh", "release", "view", tag, "-R", repoSlug],
+    root,
+  );
   if (existingRelease.ok) {
     runChecked(
-      ["gh", "release", "upload", tag, artifacts.tarballPath, artifacts.checksumsPath, "-R", repoSlug, "--clobber"],
+      [
+        "gh",
+        "release",
+        "upload",
+        tag,
+        artifacts.tarballPath,
+        artifacts.checksumsPath,
+        "-R",
+        repoSlug,
+        "--clobber",
+      ],
       root,
     );
   } else {
@@ -295,10 +345,16 @@ export async function publishRelease(
       const destFormula = join(formulaDir, "rex-web.rb");
       await cp(artifacts.formulaPath, destFormula);
 
-      const dirtyTap = runCaptured(["git", "status", "--porcelain", "Formula/rex-web.rb"], tapDir);
+      const dirtyTap = runCaptured(
+        ["git", "status", "--porcelain", "Formula/rex-web.rb"],
+        tapDir,
+      );
       if (dirtyTap.out.trim().length > 0 || !existsSync(destFormula)) {
         runChecked(["git", "add", "Formula/rex-web.rb"], tapDir);
-        runChecked(["git", "commit", "-m", `rex-web ${artifacts.info.version}`], tapDir);
+        runChecked(
+          ["git", "commit", "-m", `rex-web ${artifacts.info.version}`],
+          tapDir,
+        );
         runChecked(["git", "push"], tapDir);
       } else {
         console.log(`${tapRepo} Formula/rex-web.rb is already up to date.`);
@@ -328,6 +384,7 @@ if (import.meta.main) {
     console.log(`release ${result.info.version} (${result.info.commit}):`);
     console.log(`  tarball: ${result.tarballPath}`);
     console.log(`  sha256:  ${result.sha256}`);
-    if (result.localFormulaPath) console.log(`  local:   ${result.localFormulaPath}`);
+    if (result.localFormulaPath)
+      console.log(`  local:   ${result.localFormulaPath}`);
   }
 }

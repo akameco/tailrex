@@ -21,13 +21,21 @@ import { ReflowView } from "../web/src/reflow-view";
 import type { RexControl } from "../web/src/rex";
 import { TerminalView } from "../web/src/terminal-view";
 import { TermStream } from "../web/src/termstream";
-import { CellWord, VtTerminal, cellBase, colorOf, loadVtModule } from "../web/src/vt";
+import {
+  CellWord,
+  VtTerminal,
+  cellBase,
+  colorOf,
+  loadVtModule,
+} from "../web/src/vt";
 
 const wasmPath = join(import.meta.dir, "../vt/zig-out/bin/rexvt.wasm");
 const hasWasm = existsSync(wasmPath);
 
 async function loadTestModule() {
-  return loadVtModule(async () => (await Bun.file(wasmPath).arrayBuffer()) as ArrayBuffer);
+  return loadVtModule(
+    async () => (await Bun.file(wasmPath).arrayBuffer()) as ArrayBuffer,
+  );
 }
 
 describe("core/theme", () => {
@@ -41,7 +49,10 @@ describe("core/theme", () => {
 
   test("parses palette entries within 0..255", () => {
     expect(parsePaletteEntry("0=#15161E")).toEqual({ index: 0, rgb: 0x15161e });
-    expect(parsePaletteEntry("255 = ff00aa")).toEqual({ index: 255, rgb: 0xff00aa });
+    expect(parsePaletteEntry("255 = ff00aa")).toEqual({
+      index: 255,
+      rgb: 0xff00aa,
+    });
     expect(parsePaletteEntry("256=#ffffff")).toBeNull();
     expect(parsePaletteEntry("-1=#ffffff")).toBeNull();
     expect(parsePaletteEntry("bad")).toBeNull();
@@ -68,8 +79,15 @@ describe("core/theme", () => {
   });
 
   test("isSameTheme compares colors, palette, and scheme", () => {
-    expect(isSameTheme(DEFAULT_THEME, { ...DEFAULT_THEME, palette: [...DEFAULT_THEME.palette!] })).toBe(true);
-    expect(isSameTheme(DEFAULT_THEME, { ...DEFAULT_THEME, background: "#000000" })).toBe(false);
+    expect(
+      isSameTheme(DEFAULT_THEME, {
+        ...DEFAULT_THEME,
+        palette: [...DEFAULT_THEME.palette!],
+      }),
+    ).toBe(true);
+    expect(
+      isSameTheme(DEFAULT_THEME, { ...DEFAULT_THEME, background: "#000000" }),
+    ).toBe(false);
     expect(isSameTheme(DEFAULT_THEME, null)).toBe(false);
     expect(isSameTheme(null, null)).toBe(true);
   });
@@ -77,7 +95,13 @@ describe("core/theme", () => {
 
 describe("server/theme", () => {
   test("converts sRGB float colors to hex", () => {
-    expect(rgbFloatToHex({ red: 0.10196078431372549, green: 0.10588235294117647, blue: 0.14901960784313725 })).toBe("#1a1b26");
+    expect(
+      rgbFloatToHex({
+        red: 0.10196078431372549,
+        green: 0.10588235294117647,
+        blue: 0.14901960784313725,
+      }),
+    ).toBe("#1a1b26");
     expect(rgbFloatToHex({ red: 1, green: 0, blue: 0.5 })).toBe("#ff0080");
     expect(rgbFloatToHex({ red: 1, green: 0 })).toBeNull();
   });
@@ -88,12 +112,32 @@ describe("server/theme", () => {
         id: "custom-dark",
         appearance: "dark",
         palette: {
-          foreground: { red: 0.7529411764705882, green: 0.792156862745098, blue: 0.9607843137254902 },
-          background: { red: 0.10196078431372549, green: 0.10588235294117647, blue: 0.14901960784313725 },
-          cursor: { red: 0.7529411764705882, green: 0.792156862745098, blue: 0.9607843137254902 },
+          foreground: {
+            red: 0.7529411764705882,
+            green: 0.792156862745098,
+            blue: 0.9607843137254902,
+          },
+          background: {
+            red: 0.10196078431372549,
+            green: 0.10588235294117647,
+            blue: 0.14901960784313725,
+          },
+          cursor: {
+            red: 0.7529411764705882,
+            green: 0.792156862745098,
+            blue: 0.9607843137254902,
+          },
           ansi: [
-            { red: 0.08235294117647059, green: 0.08627450980392157, blue: 0.11764705882352941 },
-            { red: 0.9686274509803922, green: 0.4627450980392157, blue: 0.5568627450980392 },
+            {
+              red: 0.08235294117647059,
+              green: 0.08627450980392157,
+              blue: 0.11764705882352941,
+            },
+            {
+              red: 0.9686274509803922,
+              green: 0.4627450980392157,
+              blue: 0.5568627450980392,
+            },
           ],
           paletteOverrides: {
             "16": { red: 1, green: 0.5, blue: 0 },
@@ -132,7 +176,9 @@ describe("server/theme", () => {
       scheme: "light",
     });
 
-    const b64 = Buffer.from(JSON.stringify(customThemes), "utf8").toString("base64");
+    const b64 = Buffer.from(JSON.stringify(customThemes), "utf8").toString(
+      "base64",
+    );
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0">
 <dict>
@@ -156,46 +202,75 @@ describe("server/theme", () => {
     expect(prefs.customThemes?.length).toBe(1);
 
     expect(resolveMacRexTheme(prefs, true, builtinThemes)).toEqual(customTheme);
-    expect(resolveMacRexTheme(prefs, false, builtinThemes)).toEqual(builtinTheme);
-    expect(resolveMacRexTheme({ ...prefs, appearance: "light" }, true, builtinThemes)).toEqual(builtinTheme);
-    expect(resolveMacRexTheme({ ...prefs, appearance: "dark" }, false, builtinThemes)).toEqual(customTheme);
-    expect(resolveMacRexTheme({ appearance: "dark", darkThemeID: "missing" }, true, builtinThemes)).toBeNull();
+    expect(resolveMacRexTheme(prefs, false, builtinThemes)).toEqual(
+      builtinTheme,
+    );
+    expect(
+      resolveMacRexTheme(
+        { ...prefs, appearance: "light" },
+        true,
+        builtinThemes,
+      ),
+    ).toEqual(builtinTheme);
+    expect(
+      resolveMacRexTheme(
+        { ...prefs, appearance: "dark" },
+        false,
+        builtinThemes,
+      ),
+    ).toEqual(customTheme);
+    expect(
+      resolveMacRexTheme(
+        { appearance: "dark", darkThemeID: "missing" },
+        true,
+        builtinThemes,
+      ),
+    ).toBeNull();
   });
 });
 
 describe("VtTerminal & ReflowView theme", () => {
-  test.skipIf(!hasWasm)("applies theme colors and preserves them in ReflowView", async () => {
-    const mod = await loadTestModule();
-    const vt = await VtTerminal.create(mod);
-    vt.initBlank(40, 4);
-    expect(vt.hasDefaultColors()).toBe(false);
+  test.skipIf(!hasWasm)(
+    "applies theme colors and preserves them in ReflowView",
+    async () => {
+      const mod = await loadTestModule();
+      const vt = await VtTerminal.create(mod);
+      vt.initBlank(40, 4);
+      expect(vt.hasDefaultColors()).toBe(false);
 
-    vt.setTheme({
-      foreground: "#c0caf5",
-      background: "#1a1b26",
-      cursor: "#7aa2f7",
-      palette: ["1=#f7768e"],
-    });
-    expect(vt.hasDefaultColors()).toBe(true);
+      vt.setTheme({
+        foreground: "#c0caf5",
+        background: "#1a1b26",
+        cursor: "#7aa2f7",
+        palette: ["1=#f7768e"],
+      });
+      expect(vt.hasDefaultColors()).toBe(true);
 
-    vt.write(new TextEncoder().encode("\x1b[31mRED\x1b[0m"));
-    const frame = vt.render()!;
-    expect(frame.bg).toBe(0x1a1b26);
-    expect(frame.fg).toBe(0xc0caf5);
-    expect(frame.cursor.color).toBe(0x7aa2f7);
-    expect(colorOf(frame.words[cellBase(frame, 0, 0) + CellWord.foreground]!)).toBe(0xf7768e);
+      vt.write(new TextEncoder().encode("\x1b[31mRED\x1b[0m"));
+      const frame = vt.render()!;
+      expect(frame.bg).toBe(0x1a1b26);
+      expect(frame.fg).toBe(0xc0caf5);
+      expect(frame.cursor.color).toBe(0x7aa2f7);
+      expect(
+        colorOf(frame.words[cellBase(frame, 0, 0) + CellWord.foreground]!),
+      ).toBe(0xf7768e);
 
-    const reflow = new ReflowView(mod);
-    const reflowFrame = (await reflow.build(vt, { cols: 20, rows: 4 }))!;
-    expect(reflowFrame.bg).toBe(0x1a1b26);
-    expect(reflowFrame.fg).toBe(0xc0caf5);
-    expect(colorOf(reflowFrame.words[cellBase(reflowFrame, 0, 0) + CellWord.foreground]!)).toBe(0xf7768e);
+      const reflow = new ReflowView(mod);
+      const reflowFrame = (await reflow.build(vt, { cols: 20, rows: 4 }))!;
+      expect(reflowFrame.bg).toBe(0x1a1b26);
+      expect(reflowFrame.fg).toBe(0xc0caf5);
+      expect(
+        colorOf(
+          reflowFrame.words[cellBase(reflowFrame, 0, 0) + CellWord.foreground]!,
+        ),
+      ).toBe(0xf7768e);
 
-    vt.setTheme({});
-    expect(vt.hasDefaultColors()).toBe(false);
-    reflow.dispose();
-    vt.dispose();
-  });
+      vt.setTheme({});
+      expect(vt.hasDefaultColors()).toBe(false);
+      reflow.dispose();
+      vt.dispose();
+    },
+  );
 });
 
 class FakeSocket {
@@ -230,7 +305,9 @@ function welcomeWithNonce(nonceValue: bigint): Uint8Array {
 }
 
 function apcMessage(nonce: bigint, payload: unknown): Uint8Array {
-  return new TextEncoder().encode(`\x1b_rex1;${nonce};${JSON.stringify(payload)}\x1b\\`);
+  return new TextEncoder().encode(
+    `\x1b_rex1;${nonce};${JSON.stringify(payload)}\x1b\\`,
+  );
 }
 
 describe("TermStream theme APC", () => {
@@ -265,18 +342,36 @@ describe("TermStream theme APC", () => {
     socket.emitOpen();
     socket.emitBinary(welcomeWithNonce(7n));
     const snapshot = new Uint8Array([1, 2, 3, 4]);
-    const initApc = apcMessage(7n, { type: "theme", background: "#1A1B26", foreground: "#C0CAF5", scheme: "dark" });
+    const initApc = apcMessage(7n, {
+      type: "theme",
+      background: "#1A1B26",
+      foreground: "#C0CAF5",
+      scheme: "dark",
+    });
     const combined = new Uint8Array(snapshot.length + initApc.length);
     combined.set(snapshot, 0);
     combined.set(initApc, snapshot.length);
     socket.emitBinary(combined);
 
     expect(order).toEqual(["setTheme", "onReady"]);
-    expect(applied).toEqual([{ background: "#1a1b26", foreground: "#c0caf5", scheme: "dark" }]);
+    expect(applied).toEqual([
+      { background: "#1a1b26", foreground: "#c0caf5", scheme: "dark" },
+    ]);
 
-    socket.emitBinary(apcMessage(7n, { type: "theme", background: "#f4f4f4", foreground: "#1a1a1a", scheme: "light" }));
+    socket.emitBinary(
+      apcMessage(7n, {
+        type: "theme",
+        background: "#f4f4f4",
+        foreground: "#1a1a1a",
+        scheme: "light",
+      }),
+    );
     expect(order).toEqual(["setTheme", "onReady", "setTheme", "onChange"]);
-    expect(applied.at(-1)).toEqual({ background: "#f4f4f4", foreground: "#1a1a1a", scheme: "light" });
+    expect(applied.at(-1)).toEqual({
+      background: "#f4f4f4",
+      foreground: "#1a1a1a",
+      scheme: "light",
+    });
     stream.close();
   });
 });
@@ -294,7 +389,8 @@ describe("TerminalView theme sync", () => {
     const prevRO = globalThis.ResizeObserver;
     const prevRAF = globalThis.requestAnimationFrame;
     const prevCAF = globalThis.cancelAnimationFrame;
-    const prevDPR = (globalThis as { devicePixelRatio?: number }).devicePixelRatio;
+    const prevDPR = (globalThis as { devicePixelRatio?: number })
+      .devicePixelRatio;
     const prevWS = globalThis.WebSocket;
 
     const fakeCtx = {
@@ -303,7 +399,11 @@ describe("TerminalView theme sync", () => {
       fillStyle: "",
       strokeStyle: "",
       lineWidth: 1,
-      measureText: (text: string) => ({ width: text.length * 8, fontBoundingBoxAscent: 10, fontBoundingBoxDescent: 3 }),
+      measureText: (text: string) => ({
+        width: text.length * 8,
+        fontBoundingBoxAscent: 10,
+        fontBoundingBoxDescent: 3,
+      }),
       setTransform: () => {},
       fillRect: () => {},
       fillText: () => {},
@@ -354,7 +454,8 @@ describe("TerminalView theme sync", () => {
         observe() {}
         disconnect() {}
       },
-      requestAnimationFrame: (cb: FrameRequestCallback) => setTimeout(() => cb(0), 0) as unknown as number,
+      requestAnimationFrame: (cb: FrameRequestCallback) =>
+        setTimeout(() => cb(0), 0) as unknown as number,
       cancelAnimationFrame: (id: number) => clearTimeout(id),
       devicePixelRatio: 1,
       WebSocket: MockWebSocket,
@@ -380,7 +481,14 @@ describe("TerminalView theme sync", () => {
           cols: 10,
           rows: 4,
           words: new Uint32Array(16 + 10 * 4 * 4),
-          cursor: { visible: false, blinking: false, x: 0, y: 0, style: 0, color: null },
+          cursor: {
+            visible: false,
+            blinking: false,
+            x: 0,
+            y: 0,
+            style: 0,
+            color: null,
+          },
           bg: 0x1a1b26,
           fg: 0xc0caf5,
           atBottom: true,
@@ -402,23 +510,33 @@ describe("TerminalView theme sync", () => {
       });
     });
 
-    return { container: makeEl("div") as unknown as HTMLElement, sockets, setThemes };
+    return {
+      container: makeEl("div") as unknown as HTMLElement,
+      sockets,
+      setThemes,
+    };
   }
 
   test("applies fallback theme and calls set_theme when block has no default colors", async () => {
-    const { container, sockets, setThemes } = installTerminalViewEnvironment(false);
+    const { container, sockets, setThemes } =
+      installTerminalViewEnvironment(false);
     const calls: Array<{ method: string; params: unknown }> = [];
     const rex = {
       clientId: "client:web",
       call: async (method: string, params: unknown) => {
         calls.push({ method, params });
-        if (method === "data.connect") return { ticket: "AAAAAAAAAAAAAAAAAAAAAA" };
+        if (method === "data.connect")
+          return { ticket: "AAAAAAAAAAAAAAAAAAAAAA" };
         return {};
       },
     } as unknown as RexControl;
 
     let currentTheme: TerminalTheme = DEFAULT_THEME;
-    const loadedTheme: TerminalTheme = { foreground: "#c0caf5", background: "#1a1b26", scheme: "dark" };
+    const loadedTheme: TerminalTheme = {
+      foreground: "#c0caf5",
+      background: "#1a1b26",
+      scheme: "dark",
+    };
     const learned: TerminalTheme[] = [];
 
     const view = new TerminalView({
@@ -441,16 +559,26 @@ describe("TerminalView theme sync", () => {
 
     await Bun.sleep(30);
     expect(setThemes).toEqual([DEFAULT_THEME, loadedTheme]);
-    const themeCalls = calls.filter((c) => c.method === "block.method" && (c.params as { method?: string }).method === "set_theme");
+    const themeCalls = calls.filter(
+      (c) =>
+        c.method === "block.method" &&
+        (c.params as { method?: string }).method === "set_theme",
+    );
     expect(themeCalls.length).toBe(1);
-    expect((themeCalls[0]!.params as { args: unknown }).args).toEqual(loadedTheme);
+    expect((themeCalls[0]!.params as { args: unknown }).args).toEqual(
+      loadedTheme,
+    );
 
     // Echoed theme APC should not trigger onServerTheme
     sockets[0]!.emitBinary(apcMessage(9n, { type: "theme", ...loadedTheme }));
     expect(learned).toEqual([]);
 
     // External theme APC should notify onServerTheme
-    const externalTheme: TerminalTheme = { foreground: "#111111", background: "#eeeeee", scheme: "light" };
+    const externalTheme: TerminalTheme = {
+      foreground: "#111111",
+      background: "#eeeeee",
+      scheme: "light",
+    };
     sockets[0]!.emitBinary(apcMessage(9n, { type: "theme", ...externalTheme }));
     expect(learned).toEqual([externalTheme]);
 
@@ -464,7 +592,8 @@ describe("TerminalView theme sync", () => {
       clientId: "client:web",
       call: async (method: string, params: unknown) => {
         calls.push({ method, params });
-        if (method === "data.connect") return { ticket: "AAAAAAAAAAAAAAAAAAAAAA" };
+        if (method === "data.connect")
+          return { ticket: "AAAAAAAAAAAAAAAAAAAAAA" };
         return {};
       },
     } as unknown as RexControl;
@@ -486,7 +615,11 @@ describe("TerminalView theme sync", () => {
 
     await Bun.sleep(30);
     expect(setThemes).toEqual([]);
-    const themeCalls = calls.filter((c) => c.method === "block.method" && (c.params as { method?: string }).method === "set_theme");
+    const themeCalls = calls.filter(
+      (c) =>
+        c.method === "block.method" &&
+        (c.params as { method?: string }).method === "set_theme",
+    );
     expect(themeCalls.length).toBe(0);
 
     view.dispose();

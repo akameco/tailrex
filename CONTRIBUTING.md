@@ -9,7 +9,8 @@ bun install
 bun run build        # builds vt/ → wasm (when vt/ changed) and bundles web/ → dist/
 bun run start        # run the server in the foreground against dist/
 bun run dev          # build and run the server in the foreground
-bun run check        # typecheck + unit/integration tests
+bun run fmt          # format with bun fmt's defaults
+bun run check        # typecheck + lint + format check + unit/integration tests
 ```
 
 To install your local checkout into `~/.rex-web/app/` and register the LaunchAgent (independent of where the repo is cloned; the clone can be moved or deleted afterwards):
@@ -24,19 +25,19 @@ Note: while developing locally, `bun run setup` updates the background LaunchAge
 
 ## Source map
 
-| Path | |
-| --- | --- |
-| `vt/src/rexvt.c` | Thin C wrapper over libghostty-vt: snapshot restore, cells for JS, reflow, formatter |
-| `web/src/rex.ts` | Rex API client (control and data WebSockets) |
-| `web/src/terminal-view.ts` | One pane: stream, rendering, selection, zoom, readable view |
-| `web/src/renderer.ts` | Canvas renderer |
-| `web/src/main.ts` | The app |
-| `server/server.ts` | Relay, auth, static files, upgrade watch |
-| `server/config.ts` | `~/.rex-web/env` persistence and state dir resolution |
-| `server/notify.ts` | Watches for waiting panes, sends Web Push, takes answers |
-| `server/notify-content.ts` | Formats notification titles, bodies, and terminal output snippets |
-| `scripts/cli.ts` | `rex-web` CLI (`setup`, `update`, `doctor`, `restart`, `logs`, `uninstall`) |
-| `scripts/setup.ts` | Source-checkout setup wrapper (`bun run setup`) |
+| Path                       |                                                                                      |
+| -------------------------- | ------------------------------------------------------------------------------------ |
+| `vt/src/rexvt.c`           | Thin C wrapper over libghostty-vt: snapshot restore, cells for JS, reflow, formatter |
+| `web/src/rex.ts`           | Rex API client (control and data WebSockets)                                         |
+| `web/src/terminal-view.ts` | One pane: stream, rendering, selection, zoom, readable view                          |
+| `web/src/renderer.ts`      | Canvas renderer                                                                      |
+| `web/src/main.ts`          | The app                                                                              |
+| `server/server.ts`         | Relay, auth, static files, upgrade watch                                             |
+| `server/config.ts`         | `~/.rex-web/env` persistence and state dir resolution                                |
+| `server/notify.ts`         | Watches for waiting panes, sends Web Push, takes answers                             |
+| `server/notify-content.ts` | Formats notification titles, bodies, and terminal output snippets                    |
+| `scripts/cli.ts`           | `rex-web` CLI (`setup`, `update`, `doctor`, `restart`, `logs`, `uninstall`)          |
+| `scripts/setup.ts`         | Source-checkout setup wrapper (`bun run setup`)                                      |
 
 Rex documents its API at `/llms.txt` on its socket: `curl --unix-socket ~/Library/Application\ Support/rex/server.sock http://localhost/llms.txt`.
 
@@ -69,4 +70,4 @@ bun run release:publish -- --version 0.1.0
 
 - Keep runtime dependencies at zero (`package.json` uses `@types/bun` for development, and the `@fontsource/*` packages only as the source of the font files that the build copies into `dist/fonts/`).
 - Express intent through clear symbol names, types, and tests rather than adding inline comments.
-- Run `bun run check` (`bun check`, `bun check -p web/sw`, and `bun test`) before opening a pull request.
+- Run `bun run fmt` and `bun run check` (`bun check`, `bun check -p web/sw`, `bun lint`, `bun fmt --check`, and `bun test`) before opening a pull request.
