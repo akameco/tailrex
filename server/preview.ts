@@ -2,7 +2,12 @@ import type { ServerWebSocket, WebSocketHandler } from "bun";
 import { isValidTcpPort, type ActivePortTarget } from "../web/src/core/ports";
 import { createGuards } from "./access";
 import { NO_STORE, badRequest } from "./http";
-import { MAX_RELAY_FRAME_BYTES, WS_CLOSE_GOING_AWAY, WsRelay, createUpstreamWebSocket } from "./ws-relay";
+import {
+  MAX_RELAY_FRAME_BYTES,
+  WS_CLOSE_GOING_AWAY,
+  WsRelay,
+  createUpstreamWebSocket,
+} from "./ws-relay";
 
 export const DEFAULT_PREVIEW_PORT = 7299;
 export const DEFAULT_PREVIEW_HTTPS_PORT = 7444;
@@ -31,7 +36,10 @@ export type SelectPortResult =
 export type PreviewService = {
   readonly port: number;
   readonly current: PreviewTarget | null;
-  selectPort(input: { port: unknown; blockId?: unknown; sessionId?: unknown }, req: Request): Promise<SelectPortResult>;
+  selectPort(
+    input: { port: unknown; blockId?: unknown; sessionId?: unknown },
+    req: Request,
+  ): Promise<SelectPortResult>;
   stop(): void;
 };
 
@@ -41,7 +49,10 @@ export type PreviewServiceDeps = {
   previewHttpsPort: number;
   excludedPorts: ReadonlySet<number>;
   allowedLogins: ReadonlySet<string>;
-  findListeningPort: (port: number, preferredBlockId?: string) => ActivePortTarget | null;
+  findListeningPort: (
+    port: number,
+    preferredBlockId?: string,
+  ) => ActivePortTarget | null;
   refreshPorts: (sessionId?: string) => Promise<void>;
 };
 
@@ -60,7 +71,11 @@ const HOP_BY_HOP_HEADERS = new Set([
 ]);
 
 function isHttpsRequest(req: Request): boolean {
-  const forwardedProto = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
+  const forwardedProto = req.headers
+    .get("x-forwarded-proto")
+    ?.split(",")[0]
+    ?.trim()
+    .toLowerCase();
   if (forwardedProto === "https") return true;
   if (req.headers.has("tailscale-user-login")) return true;
   return URL.parse(req.url)?.protocol === "https:";
@@ -80,7 +95,9 @@ export function resolvePreviewUrl(
   req: Request,
   options: { previewPort: number; previewHttpsPort: number; path?: string },
 ): string {
-  const host = hostNameFromHeader(req.headers.get("host") ?? URL.parse(req.url)?.host ?? null);
+  const host = hostNameFromHeader(
+    req.headers.get("host") ?? URL.parse(req.url)?.host ?? null,
+  );
   const path = options.path ?? "/";
   if (isHttpsRequest(req)) {
     return `https://${host}:${options.previewHttpsPort}${path}`;
@@ -90,7 +107,8 @@ export function resolvePreviewUrl(
 
 function previewOriginOf(req: Request): string {
   const proto = isHttpsRequest(req) ? "https:" : "http:";
-  const host = req.headers.get("host") ?? URL.parse(req.url)?.host ?? "127.0.0.1";
+  const host =
+    req.headers.get("host") ?? URL.parse(req.url)?.host ?? "127.0.0.1";
   return `${proto}//${host}`;
 }
 
@@ -105,7 +123,11 @@ function connectionTokenHeaders(headers: Headers): Set<string> {
   return tokens;
 }
 
-export function rewriteUpstreamRequestHeaders(incoming: Headers, port: number, previewOrigin: string): Headers {
+export function rewriteUpstreamRequestHeaders(
+  incoming: Headers,
+  port: number,
+  previewOrigin: string,
+): Headers {
   const out = new Headers();
   const connectionTokens = connectionTokenHeaders(incoming);
   const upstreamOrigin = `http://localhost:${port}`;
@@ -126,7 +148,10 @@ export function rewriteUpstreamRequestHeaders(incoming: Headers, port: number, p
         value.startsWith(`${previewOrigin}?`) ||
         value.startsWith(`${previewOrigin}#`)
       ) {
-        out.set("referer", `${upstreamOrigin}${value.slice(previewOrigin.length)}`);
+        out.set(
+          "referer",
+          `${upstreamOrigin}${value.slice(previewOrigin.length)}`,
+        );
       } else {
         out.set("referer", value);
       }
@@ -139,8 +164,16 @@ export function rewriteUpstreamRequestHeaders(incoming: Headers, port: number, p
   return out;
 }
 
-function rewriteLocationHeader(location: string, port: number, previewOrigin: string): string {
-  const prefixes = [`http://localhost:${port}`, `http://127.0.0.1:${port}`, `http://[::1]:${port}`];
+function rewriteLocationHeader(
+  location: string,
+  port: number,
+  previewOrigin: string,
+): string {
+  const prefixes = [
+    `http://localhost:${port}`,
+    `http://127.0.0.1:${port}`,
+    `http://[::1]:${port}`,
+  ];
   for (const prefix of prefixes) {
     if (location === prefix) return `${previewOrigin}/`;
     if (
@@ -155,17 +188,29 @@ function rewriteLocationHeader(location: string, port: number, previewOrigin: st
 }
 
 function stripLocalhostCookieDomain(cookie: string): string {
-  return cookie.replace(/;\s*domain=\.?((?:localhost)|(?:127\.0\.0\.1))(?=\s*;|\s*$)/gi, "");
+  return cookie.replace(
+    /;\s*domain=\.?((?:localhost)|(?:127\.0\.0\.1))(?=\s*;|\s*$)/gi,
+    "",
+  );
 }
 
-export function rewriteDownstreamResponseHeaders(upstream: Headers, port: number, previewOrigin: string): Headers {
+export function rewriteDownstreamResponseHeaders(
+  upstream: Headers,
+  port: number,
+  previewOrigin: string,
+): Headers {
   const out = new Headers();
   const connectionTokens = connectionTokenHeaders(upstream);
 
   upstream.forEach((value, key) => {
     const lower = key.toLowerCase();
     if (HOP_BY_HOP_HEADERS.has(lower) || connectionTokens.has(lower)) return;
-    if (lower === "content-encoding" || lower === "content-length" || lower === "set-cookie") return;
+    if (
+      lower === "content-encoding" ||
+      lower === "content-length" ||
+      lower === "set-cookie"
+    )
+      return;
     if (lower === "location") {
       out.set("location", rewriteLocationHeader(value, port, previewOrigin));
       return;
@@ -180,7 +225,12 @@ export function rewriteDownstreamResponseHeaders(upstream: Headers, port: number
   return out;
 }
 
-function htmlPage(status: number, title: string, ja: string, en: string): Response {
+function htmlPage(
+  status: number,
+  title: string,
+  ja: string,
+  en: string,
+): Response {
   const html = `<!doctype html>
 <html lang="ja">
 <head>
@@ -213,13 +263,19 @@ function htmlPage(status: number, title: string, ja: string, en: string): Respon
   });
 }
 
-function previewWebSocketHandler(activeRelays: Set<WsRelay<PreviewRelayData>>): WebSocketHandler<PreviewRelayData> {
-  const relays = new WeakMap<ServerWebSocket<PreviewRelayData>, WsRelay<PreviewRelayData>>();
+function previewWebSocketHandler(
+  activeRelays: Set<WsRelay<PreviewRelayData>>,
+): WebSocketHandler<PreviewRelayData> {
+  const relays = new WeakMap<
+    ServerWebSocket<PreviewRelayData>,
+    WsRelay<PreviewRelayData>
+  >();
   return {
     maxPayloadLength: MAX_RELAY_FRAME_BYTES,
     closeOnBackpressureLimit: true,
     open(client) {
-      const { targetUrl, hostHeader, originHeader, cookieHeader, protocols } = client.data;
+      const { targetUrl, hostHeader, originHeader, cookieHeader, protocols } =
+        client.data;
       const headers: Record<string, string> = {
         Host: hostHeader,
         Origin: originHeader,
@@ -263,10 +319,32 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
   let current: PreviewTarget | null = null;
   let generation = 0;
 
-  const handleRequest = authorized(async (req, who, server: Bun.Server<PreviewRelayData>) => {
-    const url = new URL(req.url);
+  const handleRequest = authorized(
+    async (req, who, server: Bun.Server<PreviewRelayData>) => {
+      const url = new URL(req.url);
 
-    if (url.pathname === PREVIEW_ENTER_PATH && req.method === "GET") {
+      if (url.pathname === PREVIEW_ENTER_PATH && req.method === "GET") {
+        if (!current) {
+          return htmlPage(
+            404,
+            "Rex Preview",
+            "プレビューするポートが選択されていません。rex-web からポートを選んでください。",
+            "No preview port is selected. Choose a port from rex-web.",
+          );
+        }
+        const headers = new Headers({
+          location: "/",
+          ...NO_STORE,
+        });
+        if (
+          url.searchParams.get("gen") === String(current.generation) &&
+          isHttpsRequest(req)
+        ) {
+          headers.set("clear-site-data", '"cache", "cookies", "storage"');
+        }
+        return new Response(null, { status: 302, headers });
+      }
+
       if (!current) {
         return htmlPage(
           404,
@@ -275,79 +353,74 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
           "No preview port is selected. Choose a port from rex-web.",
         );
       }
-      const headers = new Headers({
-        location: "/",
-        ...NO_STORE,
-      });
-      if (url.searchParams.get("gen") === String(current.generation) && isHttpsRequest(req)) {
-        headers.set("clear-site-data", '"cache", "cookies", "storage"');
+
+      const live = deps.findListeningPort(current.port, current.blockId);
+      if (!live || deps.excludedPorts.has(live.port)) {
+        return htmlPage(
+          502,
+          `Rex Preview (:${current.port})`,
+          `ポート :${current.port} の開発サーバーは停止しました。rex-web に戻って再選択してください。`,
+          `The server on port :${current.port} is no longer listening. Return to rex-web to pick another port.`,
+        );
       }
-      return new Response(null, { status: 302, headers });
-    }
 
-    if (!current) {
-      return htmlPage(
-        404,
-        "Rex Preview",
-        "プレビューするポートが選択されていません。rex-web からポートを選んでください。",
-        "No preview port is selected. Choose a port from rex-web.",
+      if (req.headers.get("upgrade")?.toLowerCase() === "websocket") {
+        const protocols = parseRequestedProtocols(
+          req.headers.get("sec-websocket-protocol"),
+        );
+        const targetUrl = `ws://${live.connectHost}:${live.port}${url.pathname}${url.search}`;
+        const upgraded = server.upgrade(req, {
+          data: {
+            targetUrl,
+            hostHeader: `localhost:${live.port}`,
+            originHeader: `http://localhost:${live.port}`,
+            cookieHeader: req.headers.get("cookie"),
+            protocols,
+            who,
+          },
+          headers: protocols.length
+            ? { "Sec-WebSocket-Protocol": protocols[0]! }
+            : {},
+        });
+        return upgraded ? undefined : badRequest("expected a WebSocket");
+      }
+
+      const previewOrigin = previewOriginOf(req);
+      const upstreamUrl = `http://${live.connectHost}:${live.port}${url.pathname}${url.search}`;
+      const headers = rewriteUpstreamRequestHeaders(
+        req.headers,
+        live.port,
+        previewOrigin,
       );
-    }
+      const hasBody = req.method !== "GET" && req.method !== "HEAD";
 
-    const live = deps.findListeningPort(current.port, current.blockId);
-    if (!live || deps.excludedPorts.has(live.port)) {
-      return htmlPage(
-        502,
-        `Rex Preview (:${current.port})`,
-        `ポート :${current.port} の開発サーバーは停止しました。rex-web に戻って再選択してください。`,
-        `The server on port :${current.port} is no longer listening. Return to rex-web to pick another port.`,
-      );
-    }
-
-    if (req.headers.get("upgrade")?.toLowerCase() === "websocket") {
-      const protocols = parseRequestedProtocols(req.headers.get("sec-websocket-protocol"));
-      const targetUrl = `ws://${live.connectHost}:${live.port}${url.pathname}${url.search}`;
-      const upgraded = server.upgrade(req, {
-        data: {
-          targetUrl,
-          hostHeader: `localhost:${live.port}`,
-          originHeader: `http://localhost:${live.port}`,
-          cookieHeader: req.headers.get("cookie"),
-          protocols,
-          who,
-        },
-        headers: protocols.length ? { "Sec-WebSocket-Protocol": protocols[0]! } : {},
-      });
-      return upgraded ? undefined : badRequest("expected a WebSocket");
-    }
-
-    const previewOrigin = previewOriginOf(req);
-    const upstreamUrl = `http://${live.connectHost}:${live.port}${url.pathname}${url.search}`;
-    const headers = rewriteUpstreamRequestHeaders(req.headers, live.port, previewOrigin);
-    const hasBody = req.method !== "GET" && req.method !== "HEAD";
-
-    try {
-      const upstreamResponse = await fetch(upstreamUrl, {
-        method: req.method,
-        headers,
-        body: hasBody ? req.body : undefined,
-        redirect: "manual",
-        signal: req.signal,
-      });
-      const responseHeaders = rewriteDownstreamResponseHeaders(upstreamResponse.headers, live.port, previewOrigin);
-      return new Response(upstreamResponse.body, {
-        status: upstreamResponse.status,
-        headers: responseHeaders,
-      });
-    } catch {
-      return htmlPage(
-        502,
-        `Rex Preview (:${live.port})`,
-        `ポート :${live.port} のサーバーに接続できませんでした。`,
-        `Could not reach the server on port :${live.port}.`,
-      );
-    }
-  });
+      try {
+        const upstreamResponse = await fetch(upstreamUrl, {
+          method: req.method,
+          headers,
+          body: hasBody ? req.body : undefined,
+          redirect: "manual",
+          signal: req.signal,
+        });
+        const responseHeaders = rewriteDownstreamResponseHeaders(
+          upstreamResponse.headers,
+          live.port,
+          previewOrigin,
+        );
+        return new Response(upstreamResponse.body, {
+          status: upstreamResponse.status,
+          headers: responseHeaders,
+        });
+      } catch {
+        return htmlPage(
+          502,
+          `Rex Preview (:${live.port})`,
+          `ポート :${live.port} のサーバーに接続できませんでした。`,
+          `Could not reach the server on port :${live.port}.`,
+        );
+      }
+    },
+  );
 
   const server = Bun.serve<PreviewRelayData>({
     hostname: deps.hostname,
@@ -371,8 +444,14 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
       if (!isValidTcpPort(port) || deps.excludedPorts.has(port)) {
         return { ok: false, status: 400, message: "invalid port" };
       }
-      const preferredBlockId = typeof input.blockId === "string" && input.blockId ? input.blockId : undefined;
-      const sessionId = typeof input.sessionId === "string" && input.sessionId ? input.sessionId : undefined;
+      const preferredBlockId =
+        typeof input.blockId === "string" && input.blockId
+          ? input.blockId
+          : undefined;
+      const sessionId =
+        typeof input.sessionId === "string" && input.sessionId
+          ? input.sessionId
+          : undefined;
 
       let target = deps.findListeningPort(port, preferredBlockId);
       if (!target) {
@@ -380,10 +459,17 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
         target = deps.findListeningPort(port, preferredBlockId);
       }
       if (!target || deps.excludedPorts.has(target.port)) {
-        return { ok: false, status: 404, message: "port is not listening in Rex" };
+        return {
+          ok: false,
+          status: 404,
+          message: "port is not listening in Rex",
+        };
       }
 
-      const switched = !current || current.port !== target.port || current.connectHost !== target.connectHost;
+      const switched =
+        !current ||
+        current.port !== target.port ||
+        current.connectHost !== target.connectHost;
       if (switched) {
         generation += 1;
         for (const relay of [...activeRelays]) {
@@ -413,11 +499,15 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
   };
 }
 
-export function startPreviewServer(deps: PreviewServiceDeps): PreviewService | null {
+export function startPreviewServer(
+  deps: PreviewServiceDeps,
+): PreviewService | null {
   try {
     return createPreviewService(deps);
   } catch (error) {
-    console.error(`preview server disabled (port ${deps.previewPort}): ${error}`);
+    console.error(
+      `preview server disabled (port ${deps.previewPort}): ${error}`,
+    );
     return null;
   }
 }

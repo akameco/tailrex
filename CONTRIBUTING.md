@@ -24,19 +24,19 @@ Note: while developing locally, `bun run setup` updates the background LaunchAge
 
 ## Source map
 
-| Path | |
-| --- | --- |
-| `vt/src/rexvt.c` | Thin C wrapper over libghostty-vt: snapshot restore, cells for JS, reflow, formatter |
-| `web/src/rex.ts` | Rex API client (control and data WebSockets) |
-| `web/src/terminal-view.ts` | One pane: stream, rendering, selection, zoom, readable view |
-| `web/src/renderer.ts` | Canvas renderer |
-| `web/src/main.ts` | The app |
-| `server/server.ts` | Relay, auth, static files, upgrade watch |
-| `server/config.ts` | `~/.rex-web/env` persistence and state dir resolution |
-| `server/notify.ts` | Watches for waiting panes, sends Web Push, takes answers |
-| `server/notify-content.ts` | Formats notification titles, bodies, and terminal output snippets |
-| `scripts/cli.ts` | `rex-web` CLI (`setup`, `update`, `doctor`, `restart`, `logs`, `uninstall`) |
-| `scripts/setup.ts` | Source-checkout setup wrapper (`bun run setup`) |
+| Path                       |                                                                                      |
+| -------------------------- | ------------------------------------------------------------------------------------ |
+| `vt/src/rexvt.c`           | Thin C wrapper over libghostty-vt: snapshot restore, cells for JS, reflow, formatter |
+| `web/src/rex.ts`           | Rex API client (control and data WebSockets)                                         |
+| `web/src/terminal-view.ts` | One pane: stream, rendering, selection, zoom, readable view                          |
+| `web/src/renderer.ts`      | Canvas renderer                                                                      |
+| `web/src/main.ts`          | The app                                                                              |
+| `server/server.ts`         | Relay, auth, static files, upgrade watch                                             |
+| `server/config.ts`         | `~/.rex-web/env` persistence and state dir resolution                                |
+| `server/notify.ts`         | Watches for waiting panes, sends Web Push, takes answers                             |
+| `server/notify-content.ts` | Formats notification titles, bodies, and terminal output snippets                    |
+| `scripts/cli.ts`           | `rex-web` CLI (`setup`, `update`, `doctor`, `restart`, `logs`, `uninstall`)          |
+| `scripts/setup.ts`         | Source-checkout setup wrapper (`bun run setup`)                                      |
 
 Rex documents its API at `/llms.txt` on its socket: `curl --unix-socket ~/Library/Application\ Support/rex/server.sock http://localhost/llms.txt`.
 

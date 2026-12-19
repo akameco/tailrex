@@ -1,4 +1,8 @@
-export type ParsedFilePath = { path: string; line: number | null; column: number | null };
+export type ParsedFilePath = {
+  path: string;
+  line: number | null;
+  column: number | null;
+};
 export type FilePathMatch = ParsedFilePath & { index: number; length: number };
 export type TextRange = { start: number; end: number };
 
@@ -115,8 +119,21 @@ export const KNOWN_EXTENSIONLESS_FILES: ReadonlySet<string> = new Set([
 ]);
 
 const TOKEN_CANDIDATE = /[^\s<>"'`|│()[\]{}「」『』（）【】《》〈〉,;、。]+/g;
-export const LINK_DELIMITER_CHAR = /[\s<>"'`|│()[\]{}「」『』（）【】《》〈〉,;、。]/;
-const EDGE_PUNCTUATION = new Set([".", ",", ";", ":", "!", "?", "'", '"', "、", "。", "・"]);
+export const LINK_DELIMITER_CHAR =
+  /[\s<>"'`|│()[\]{}「」『』（）【】《》〈〉,;、。]/;
+const EDGE_PUNCTUATION = new Set([
+  ".",
+  ",",
+  ";",
+  ":",
+  "!",
+  "?",
+  "'",
+  '"',
+  "、",
+  "。",
+  "・",
+]);
 const CONTROL_CHARS = /[\x00-\x1f\x7f]/;
 const DIGITS_AND_SLASHES = /^[\d/]+$/;
 const EXTENSION_IN_NAME = /[^./]\.([A-Za-z0-9]{1,12})$/;
@@ -128,7 +145,12 @@ const HASH_LINE_SUFFIX = /#L(\d+)$/;
 const KEY_VALUE_PREFIX = /^(?:--?[A-Za-z0-9_-]+|[A-Za-z_][A-Za-z0-9_-]*)=/;
 
 export function hasPathStartCue(token: string): boolean {
-  return token.includes("/") || token.includes(".") || token.startsWith("~") || /^https?:|^file:/i.test(token);
+  return (
+    token.includes("/") ||
+    token.includes(".") ||
+    token.startsWith("~") ||
+    /^https?:|^file:/i.test(token)
+  );
 }
 
 export function startsNewLink(token: string): boolean {
@@ -140,16 +162,37 @@ export function endsWithPathExtension(token: string): boolean {
   const tail = lastSlash >= 0 ? token.slice(lastSlash + 1) : token;
   if (!tail || tail.endsWith("/") || tail.endsWith(".")) return false;
   const parsed = splitLocationSuffix(tail);
-  return hasValidExtension(parsed.path, false) || KNOWN_EXTENSIONLESS_FILES.has(parsed.path.toLowerCase());
+  return (
+    hasValidExtension(parsed.path, false) ||
+    KNOWN_EXTENSIONLESS_FILES.has(parsed.path.toLowerCase())
+  );
 }
 
-const MULTILINE_END_PUNCTUATION = new Set([",", ";", "、", "。", ")", "]", "}", "」", "』", "）", "】", "》", "〉"]);
+const MULTILINE_END_PUNCTUATION = new Set([
+  ",",
+  ";",
+  "、",
+  "。",
+  ")",
+  "]",
+  "}",
+  "」",
+  "』",
+  "）",
+  "】",
+  "》",
+  "〉",
+]);
 
-export function unwrapMultilineSelection(text: string, allowLineCount = 6): { joined: string; lines: string[] } | null {
+export function unwrapMultilineSelection(
+  text: string,
+  allowLineCount = 6,
+): { joined: string; lines: string[] } | null {
   if (!/[\r\n]/.test(text)) return null;
   const rawLines = text.split(/\r?\n/);
   while (rawLines.length > 0 && rawLines[0]!.trim() === "") rawLines.shift();
-  while (rawLines.length > 0 && rawLines[rawLines.length - 1]!.trim() === "") rawLines.pop();
+  while (rawLines.length > 0 && rawLines[rawLines.length - 1]!.trim() === "")
+    rawLines.pop();
   if (rawLines.length < 2 || rawLines.length > allowLineCount) return null;
 
   const trimmedLines: string[] = [];
@@ -176,7 +219,11 @@ export function stripGitDiffPrefix(path: string): string | null {
   return null;
 }
 
-function overlapsExcluded(start: number, end: number, excluded: readonly TextRange[]): boolean {
+function overlapsExcluded(
+  start: number,
+  end: number,
+  excluded: readonly TextRange[],
+): boolean {
   for (const range of excluded) {
     if (start < range.end && end > range.start) return true;
   }
@@ -189,7 +236,11 @@ function trimToken(raw: string): { text: string; offset: number } {
   while (start < end) {
     const ch = raw[start]!;
     // Keep ./ and ../ prefixes intact when trimming leading punctuation
-    if (ch === "." && (raw.startsWith("./", start) || raw.startsWith("../", start))) break;
+    if (
+      ch === "." &&
+      (raw.startsWith("./", start) || raw.startsWith("../", start))
+    )
+      break;
     if (!EDGE_PUNCTUATION.has(ch)) break;
     start += 1;
   }
@@ -228,7 +279,11 @@ function splitLocationSuffix(raw: string): ParsedFilePath {
 function decodeFileUrl(raw: string): ParsedFilePath | null {
   if (!raw.startsWith("file://")) return null;
   const parsed = URL.parse(raw);
-  if (!parsed || parsed.protocol !== "file:" || (parsed.hostname !== "" && parsed.hostname !== "localhost")) {
+  if (
+    !parsed ||
+    parsed.protocol !== "file:" ||
+    (parsed.hostname !== "" && parsed.hostname !== "localhost")
+  ) {
     return null;
   }
   let pathname = parsed.pathname;
@@ -247,7 +302,13 @@ function decodeFileUrl(raw: string): ParsedFilePath | null {
       if (n >= 1) line = n;
     }
   }
-  if (!loc.path || loc.path === "/" || loc.path.endsWith("/") || CONTROL_CHARS.test(loc.path)) return null;
+  if (
+    !loc.path ||
+    loc.path === "/" ||
+    loc.path.endsWith("/") ||
+    CONTROL_CHARS.test(loc.path)
+  )
+    return null;
   return { path: loc.path, line, column };
 }
 
@@ -257,12 +318,25 @@ function hasValidExtension(name: string, allowKnownOnly: boolean): boolean {
   const ext = match[1]!;
   if (ONLY_DIGITS.test(ext)) return false;
   if (allowKnownOnly) return KNOWN_FILE_EXTENSIONS.has(ext.toLowerCase());
-  return EXTENSION_IN_NAME.test(name) || KNOWN_FILE_EXTENSIONS.has(ext.toLowerCase());
+  return (
+    EXTENSION_IN_NAME.test(name) || KNOWN_FILE_EXTENSIONS.has(ext.toLowerCase())
+  );
 }
 
-function validateParsedPath(parsed: ParsedFilePath, allowBareCallCheck: boolean, followedByOpenParen: boolean): boolean {
+function validateParsedPath(
+  parsed: ParsedFilePath,
+  allowBareCallCheck: boolean,
+  followedByOpenParen: boolean,
+): boolean {
   const { path } = parsed;
-  if (!path || path.endsWith("/") || path === "." || path === ".." || CONTROL_CHARS.test(path)) return false;
+  if (
+    !path ||
+    path.endsWith("/") ||
+    path === "." ||
+    path === ".." ||
+    CONTROL_CHARS.test(path)
+  )
+    return false;
   if (path.includes("://") || DIGITS_AND_SLASHES.test(path)) return false;
 
   if (path.startsWith("/")) {
@@ -272,7 +346,11 @@ function validateParsedPath(parsed: ParsedFilePath, allowBareCallCheck: boolean,
     return Boolean(last) && last !== "." && last !== "..";
   }
 
-  if (path.startsWith("./") || path.startsWith("../") || path.startsWith("~/")) {
+  if (
+    path.startsWith("./") ||
+    path.startsWith("../") ||
+    path.startsWith("~/")
+  ) {
     const segments = path.split("/").filter((s) => s.length > 0);
     if (segments.length < 2) return false;
     const last = segments.at(-1)!;
@@ -293,14 +371,20 @@ function validateParsedPath(parsed: ParsedFilePath, allowBareCallCheck: boolean,
   return hasValidExtension(path, true);
 }
 
-function tryParseToken(raw: string, followedByOpenParen: boolean): ParsedFilePath | null {
+function tryParseToken(
+  raw: string,
+  followedByOpenParen: boolean,
+): ParsedFilePath | null {
   const fileUrl = decodeFileUrl(raw);
   if (fileUrl) return fileUrl;
   const parsed = splitLocationSuffix(raw);
   return validateParsedPath(parsed, true, followedByOpenParen) ? parsed : null;
 }
 
-export function findFilePaths(text: string, excludedRanges: readonly TextRange[] = []): FilePathMatch[] {
+export function findFilePaths(
+  text: string,
+  excludedRanges: readonly TextRange[] = [],
+): FilePathMatch[] {
   const results: FilePathMatch[] = [];
   for (const match of text.matchAll(TOKEN_CANDIDATE)) {
     const raw = match[0];
@@ -351,12 +435,18 @@ const SELECTION_WRAP_END = /[\s>\])}"'`」』）】》〉.,;!?、。]+$/;
 
 function extractSingleLineFilePath(text: string): ParsedFilePath | null {
   if (!text || /[\r\n]/.test(text)) return null;
-  let trimmed = text.replace(SELECTION_WRAP_START, "").replace(SELECTION_WRAP_END, "");
+  let trimmed = text
+    .replace(SELECTION_WRAP_START, "")
+    .replace(SELECTION_WRAP_END, "");
   while (trimmed.endsWith(":")) trimmed = trimmed.slice(0, -1);
   if (!trimmed) return null;
 
   const matches = findFilePaths(trimmed);
-  if (matches.length === 1 && matches[0]!.index === 0 && matches[0]!.length === trimmed.length) {
+  if (
+    matches.length === 1 &&
+    matches[0]!.index === 0 &&
+    matches[0]!.length === trimmed.length
+  ) {
     const m = matches[0]!;
     return { path: m.path, line: m.line, column: m.column };
   }
@@ -366,24 +456,44 @@ function extractSingleLineFilePath(text: string): ParsedFilePath | null {
 
   const parsed = splitLocationSuffix(trimmed);
   const { path } = parsed;
-  if (!path || path.endsWith("/") || path === "." || path === ".." || CONTROL_CHARS.test(path)) return null;
+  if (
+    !path ||
+    path.endsWith("/") ||
+    path === "." ||
+    path === ".." ||
+    CONTROL_CHARS.test(path)
+  )
+    return null;
   if (path.includes("://") || DIGITS_AND_SLASHES.test(path)) return null;
 
   if (path.startsWith("/")) {
     const segments = path.slice(1).split("/");
     const last = segments.at(-1);
-    return segments.length >= 2 && last && last !== "." && last !== ".." ? parsed : null;
+    return segments.length >= 2 && last && last !== "." && last !== ".."
+      ? parsed
+      : null;
   }
 
-  if (path.startsWith("./") || path.startsWith("../") || path.startsWith("~/")) {
+  if (
+    path.startsWith("./") ||
+    path.startsWith("../") ||
+    path.startsWith("~/")
+  ) {
     const segments = path.split("/").filter((s) => s.length > 0);
     const last = segments.at(-1);
-    return segments.length >= 2 && last && last !== "." && last !== ".." ? parsed : null;
+    return segments.length >= 2 && last && last !== "." && last !== ".."
+      ? parsed
+      : null;
   }
 
-  const last = path.includes("/") ? path.slice(path.lastIndexOf("/") + 1) : path;
+  const last = path.includes("/")
+    ? path.slice(path.lastIndexOf("/") + 1)
+    : path;
   if (!last || last === "." || last === "..") return null;
-  if (hasValidExtension(last, true) || KNOWN_EXTENSIONLESS_FILES.has(last.toLowerCase())) {
+  if (
+    hasValidExtension(last, true) ||
+    KNOWN_EXTENSIONLESS_FILES.has(last.toLowerCase())
+  ) {
     return parsed;
   }
   return null;
@@ -395,10 +505,16 @@ export function extractFilePath(text: string): ParsedFilePath | null {
 
   const unwrapped = unwrapMultilineSelection(text);
   if (!unwrapped) return null;
-  if (unwrapped.lines.every((line) => extractSingleLineFilePath(line) !== null)) return null;
+  if (unwrapped.lines.every((line) => extractSingleLineFilePath(line) !== null))
+    return null;
 
   const first = unwrapped.lines[0]!.replace(SELECTION_WRAP_START, "");
-  if (!first.includes("/") && !first.includes(".") && !first.startsWith("~") && !/^file:\/\//i.test(first)) {
+  if (
+    !first.includes("/") &&
+    !first.includes(".") &&
+    !first.startsWith("~") &&
+    !/^file:\/\//i.test(first)
+  ) {
     return null;
   }
   return extractSingleLineFilePath(unwrapped.joined);

@@ -105,17 +105,17 @@ rex-web を開ける人は Mac のシェルを使えてしまうので、既定�
 
 `REX_WEB_*` の環境変数を付けて `rex-web setup` を実行すると `~/.rex-web/env`（パーミッション `0600`）に保存され、更新や再起動をしても引き継がれます。直接 `~/.rex-web/env` を編集したあとは `rex-web restart` で反映されます。
 
-| 環境変数 | 既定値 | 説明 |
-| --- | --- | --- |
-| `REX_WEB_PORT` | `7298` | ローカルで待ち受けるポート |
-| `REX_WEB_HTTPS_PORT` | `7443` | `tailscale serve` で使うポート（setup だけが使います） |
-| `REX_WEB_PREVIEW_PORT` | `7299` | 開発サーバープレビュープロキシのローカル待ち受けポート |
-| `REX_WEB_PREVIEW_HTTPS_PORT` | `7444` | 開発サーバープレビュー用の `tailscale serve` HTTPS ポート |
-| `REX_WEB_ALLOWED_LOGINS` | Mac の Tailscale ログイン | 接続を許可するログイン |
-| `REX_WEB_PUSH_MAC_IDLE_SECS` | `60` | Mac がこの秒数以内に使われていたら通知しません |
-| `REX_WEB_UPLOAD_DIR` | `/tmp/rex-web` | 送ったファイルの保存先 |
-| `REX_WEB_UPLOAD_MAX_MB` | `100` | 送れるファイルの大きさの上限 |
-| `REX_WEB_FRAME_ORIGINS` | なし | iframe に埋め込んで `postMessage` で文字やファイルを送ってよい Origin（カンマ区切り）。サイドパネルの拡張なら `chrome-extension://<ID>` を書きます |
+| 環境変数                     | 既定値                    | 説明                                                                                                                                               |
+| ---------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `REX_WEB_PORT`               | `7298`                    | ローカルで待ち受けるポート                                                                                                                         |
+| `REX_WEB_HTTPS_PORT`         | `7443`                    | `tailscale serve` で使うポート（setup だけが使います）                                                                                             |
+| `REX_WEB_PREVIEW_PORT`       | `7299`                    | 開発サーバープレビュープロキシのローカル待ち受けポート                                                                                             |
+| `REX_WEB_PREVIEW_HTTPS_PORT` | `7444`                    | 開発サーバープレビュー用の `tailscale serve` HTTPS ポート                                                                                          |
+| `REX_WEB_ALLOWED_LOGINS`     | Mac の Tailscale ログイン | 接続を許可するログイン                                                                                                                             |
+| `REX_WEB_PUSH_MAC_IDLE_SECS` | `60`                      | Mac がこの秒数以内に使われていたら通知しません                                                                                                     |
+| `REX_WEB_UPLOAD_DIR`         | `/tmp/rex-web`            | 送ったファイルの保存先                                                                                                                             |
+| `REX_WEB_UPLOAD_MAX_MB`      | `100`                     | 送れるファイルの大きさの上限                                                                                                                       |
+| `REX_WEB_FRAME_ORIGINS`      | なし                      | iframe に埋め込んで `postMessage` で文字やファイルを送ってよい Origin（カンマ区切り）。サイドパネルの拡張なら `chrome-extension://<ID>` を書きます |
 
 ## 注意
 

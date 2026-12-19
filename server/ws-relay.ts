@@ -11,12 +11,18 @@ const WS_CLOSE_ABNORMAL = 1006;
 const WS_CLOSE_POLICY_VIOLATION = 1008;
 export const WS_CLOSE_RESUMABLE_DROP = 4006;
 
-const CODES_FORBIDDEN_IN_CLOSE_FRAMES = new Set([WS_CLOSE_NO_STATUS, WS_CLOSE_ABNORMAL]);
+const CODES_FORBIDDEN_IN_CLOSE_FRAMES = new Set([
+  WS_CLOSE_NO_STATUS,
+  WS_CLOSE_ABNORMAL,
+]);
 
 export const clientCloseCode = (upstreamCode: number) =>
-  CODES_FORBIDDEN_IN_CLOSE_FRAMES.has(upstreamCode) ? WS_CLOSE_RESUMABLE_DROP : upstreamCode;
+  CODES_FORBIDDEN_IN_CLOSE_FRAMES.has(upstreamCode)
+    ? WS_CLOSE_RESUMABLE_DROP
+    : upstreamCode;
 
-export const firstProtocol = (header: string | null) => (header ?? "").split(",")[0]!.trim();
+export const firstProtocol = (header: string | null) =>
+  (header ?? "").split(",")[0]!.trim();
 
 export type BunClientWebSocket = WebSocket & { terminate(): void };
 
@@ -26,8 +32,14 @@ export type UpstreamWsOptions = {
   perMessageDeflate?: boolean;
 };
 
-export function createUpstreamWebSocket(url: string, options: UpstreamWsOptions = {}): BunClientWebSocket {
-  const WsClient = WebSocket as unknown as new (url: string, opts?: UpstreamWsOptions) => BunClientWebSocket;
+export function createUpstreamWebSocket(
+  url: string,
+  options: UpstreamWsOptions = {},
+): BunClientWebSocket {
+  const WsClient = WebSocket as unknown as new (
+    url: string,
+    opts?: UpstreamWsOptions,
+  ) => BunClientWebSocket;
   return new WsClient(url, { perMessageDeflate: false, ...options });
 }
 
@@ -41,7 +53,10 @@ export class WsRelay<TData> {
   constructor(
     readonly client: ServerWebSocket<TData>,
     readonly upstream: BunClientWebSocket,
-    private readonly options: { onBackpressureDrop?: () => void; onClose?: () => void } = {},
+    private readonly options: {
+      onBackpressureDrop?: () => void;
+      onClose?: () => void;
+    } = {},
   ) {
     upstream.binaryType = "arraybuffer";
     upstream.addEventListener("open", () => this.#flush(), { once: true });
@@ -59,8 +74,12 @@ export class WsRelay<TData> {
       return;
     }
     if (this.upstream.readyState !== WebSocket.CONNECTING) return;
-    const frameBytes = typeof frame === "string" ? Buffer.byteLength(frame) : frame.byteLength;
-    if (this.#waitingForOpen.length >= MAX_QUEUED_FRAMES || this.#queuedBytes + frameBytes > MAX_QUEUED_BYTES) {
+    const frameBytes =
+      typeof frame === "string" ? Buffer.byteLength(frame) : frame.byteLength;
+    if (
+      this.#waitingForOpen.length >= MAX_QUEUED_FRAMES ||
+      this.#queuedBytes + frameBytes > MAX_QUEUED_BYTES
+    ) {
       this.#waitingForOpen = [];
       this.#queuedBytes = 0;
       this.drop();
@@ -68,13 +87,16 @@ export class WsRelay<TData> {
       return;
     }
     // Copy only when queued across async tick because Bun may reuse the incoming message buffer.
-    this.#waitingForOpen.push(typeof frame === "string" ? frame : Uint8Array.from(frame));
+    this.#waitingForOpen.push(
+      typeof frame === "string" ? frame : Uint8Array.from(frame),
+    );
     this.#queuedBytes += frameBytes;
   }
 
   closeUpstream(code: number) {
     if (code === WS_CLOSE_NORMAL || code === WS_CLOSE_GOING_AWAY) {
-      if (this.upstream.readyState === WebSocket.OPEN) this.upstream.close(code);
+      if (this.upstream.readyState === WebSocket.OPEN)
+        this.upstream.close(code);
       else this.upstream.terminate();
     } else {
       this.upstream.terminate();
@@ -93,7 +115,10 @@ export class WsRelay<TData> {
 
   #toClient(data: string | ArrayBuffer) {
     if (this.client.readyState !== WebSocket.OPEN) return;
-    const sent = typeof data === "string" ? this.client.sendText(data) : this.client.sendBinary(new Uint8Array(data));
+    const sent =
+      typeof data === "string"
+        ? this.client.sendText(data)
+        : this.client.sendBinary(new Uint8Array(data));
     if (sent === 0) {
       this.options.onBackpressureDrop?.();
       this.drop();

@@ -38,14 +38,30 @@ export function computeSheetPosition({
   margin = 10,
   gap = 8,
 }: SheetPositionInput): SheetPosition {
-  const availableW = Math.max(minWidth, Math.round(boundsRect.right - boundsRect.left - margin * 2));
+  const availableW = Math.max(
+    minWidth,
+    Math.round(boundsRect.right - boundsRect.left - margin * 2),
+  );
   const maxWidth = Math.min(preferredMaxWidth, availableW);
-  const maxHeight = Math.max(160, Math.round(anchorRect.top - boundsRect.top - gap * 2));
+  const maxHeight = Math.max(
+    160,
+    Math.round(anchorRect.top - boundsRect.top - gap * 2),
+  );
   const top = Math.round(anchorRect.top - gap);
   const left =
     align === "left"
-      ? Math.round(Math.max(boundsRect.left + margin, Math.min(anchorRect.left, boundsRect.right - margin - minWidth)))
-      : Math.round(Math.min(boundsRect.right - margin, Math.max(anchorRect.right, boundsRect.left + margin + minWidth)));
+      ? Math.round(
+          Math.max(
+            boundsRect.left + margin,
+            Math.min(anchorRect.left, boundsRect.right - margin - minWidth),
+          ),
+        )
+      : Math.round(
+          Math.min(
+            boundsRect.right - margin,
+            Math.max(anchorRect.right, boundsRect.left + margin + minWidth),
+          ),
+        );
   return { left, top, maxWidth, maxHeight };
 }
 
@@ -80,7 +96,9 @@ function pickStackTools<Item, T extends string>(
 ): T[] {
   if (items.length === 0 || max <= 0) return [];
   const limit = Math.min(max, items.length);
-  const activeIdx = activeId ? items.findIndex((item) => getId(item) === activeId) : -1;
+  const activeIdx = activeId
+    ? items.findIndex((item) => getId(item) === activeId)
+    : -1;
   const firstIdx = activeIdx >= 0 ? activeIdx : 0;
   const first = items[firstIdx]!;
   const rest = items.filter((_, i) => i !== firstIdx);
@@ -118,7 +136,13 @@ export function pickTabStackTools<T extends string>(
   activeWindowId?: string,
   max = 3,
 ): T[] {
-  return pickStackTools(windows, (w) => w.windowId, (w) => w.tool, activeWindowId, max);
+  return pickStackTools(
+    windows,
+    (w) => w.windowId,
+    (w) => w.tool,
+    activeWindowId,
+    max,
+  );
 }
 
 /**
@@ -130,7 +154,13 @@ export function pickPaneStackTools<T extends string>(
   focusedBlockId?: string,
   max = 3,
 ): T[] {
-  return pickStackTools(panes, (p) => p.blockId, (p) => p.tool, focusedBlockId, max);
+  return pickStackTools(
+    panes,
+    (p) => p.blockId,
+    (p) => p.tool,
+    focusedBlockId,
+    max,
+  );
 }
 
 /**
@@ -152,7 +182,12 @@ export function pickBlockId({
   focusedBlockId?: string;
 }): string | undefined {
   if (blockIds.length === 0) return undefined;
-  for (const candidate of [explicitBlockId, currentBlockId, rememberedBlockId, focusedBlockId]) {
+  for (const candidate of [
+    explicitBlockId,
+    currentBlockId,
+    rememberedBlockId,
+    focusedBlockId,
+  ]) {
     if (candidate && blockIds.includes(candidate)) return candidate;
   }
   return blockIds[0];

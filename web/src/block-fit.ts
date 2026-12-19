@@ -19,7 +19,10 @@ export class BlockFit {
   constructor(
     private readonly block: BlockRef,
     enabled: boolean,
-    private readonly measure: () => { grid: Grid; cellPx: { width: number; height: number } } | null,
+    private readonly measure: () => {
+      grid: Grid;
+      cellPx: { width: number; height: number };
+    } | null,
   ) {
     this.enabled = enabled;
   }
@@ -52,7 +55,9 @@ export class BlockFit {
       void this.#apply();
       return;
     }
-    const delay = this.background ? BACKGROUND_FIT_DEBOUNCE_MS : FIT_DEBOUNCE_MS;
+    const delay = this.background
+      ? BACKGROUND_FIT_DEBOUNCE_MS
+      : FIT_DEBOUNCE_MS;
     this.#timer = setTimeout(() => {
       this.#timer = undefined;
       void this.#apply();
@@ -77,15 +82,28 @@ export class BlockFit {
       if (!this.#owned) {
         // With fit off, never take a pane from another client.
         const mode = this.enabled ? "take" : "request";
-        await rex.call("session.own_block", { session_id: sessionId, block_ids: [blockId], mode });
+        await rex.call("session.own_block", {
+          session_id: sessionId,
+          block_ids: [blockId],
+          mode,
+        });
         this.#owned = true;
       }
-      if (this.reportedSize?.cols === grid.cols && this.reportedSize.rows === grid.rows) return;
+      if (
+        this.reportedSize?.cols === grid.cols &&
+        this.reportedSize.rows === grid.rows
+      )
+        return;
       await rex.call("block.method", {
         session_id: sessionId,
         block_id: blockId,
         method: "resize",
-        args: { columns: grid.cols, rows: grid.rows, cell_width_px: cellPx.width, cell_height_px: cellPx.height },
+        args: {
+          columns: grid.cols,
+          rows: grid.rows,
+          cell_width_px: cellPx.width,
+          cell_height_px: cellPx.height,
+        },
       });
     } catch {}
   }
@@ -94,7 +112,12 @@ export class BlockFit {
     if (!this.#owned) return;
     this.#owned = false;
     const { rex, sessionId, blockId } = this.block;
-    await rex.call("session.disown_block", { session_id: sessionId, block_ids: [blockId] }).catch(() => {});
+    await rex
+      .call("session.disown_block", {
+        session_id: sessionId,
+        block_ids: [blockId],
+      })
+      .catch(() => {});
   }
 
   pause(): boolean {
@@ -113,4 +136,5 @@ export class BlockFit {
   }
 }
 
-export const boxIsUsable = (box: HTMLElement) => box.clientWidth >= MIN_BOX_PX && box.clientHeight >= MIN_BOX_PX;
+export const boxIsUsable = (box: HTMLElement) =>
+  box.clientWidth >= MIN_BOX_PX && box.clientHeight >= MIN_BOX_PX;

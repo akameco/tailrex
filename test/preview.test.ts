@@ -23,25 +23,38 @@ describe("preview helpers", () => {
     const localReq = new Request("http://127.0.0.1:7298/api/preview/select", {
       headers: { host: "127.0.0.1:7298" },
     });
-    expect(resolvePreviewUrl(localReq, { previewPort: 7299, previewHttpsPort: 7444, path: "/foo?a=1" })).toBe(
-      "http://127.0.0.1:7299/foo?a=1",
-    );
+    expect(
+      resolvePreviewUrl(localReq, {
+        previewPort: 7299,
+        previewHttpsPort: 7444,
+        path: "/foo?a=1",
+      }),
+    ).toBe("http://127.0.0.1:7299/foo?a=1");
 
     const ipv6Req = new Request("http://[::1]:7298/api/preview/select", {
       headers: { host: "[::1]:7298" },
     });
-    expect(resolvePreviewUrl(ipv6Req, { previewPort: 7299, previewHttpsPort: 7444 })).toBe("http://[::1]:7299/");
+    expect(
+      resolvePreviewUrl(ipv6Req, { previewPort: 7299, previewHttpsPort: 7444 }),
+    ).toBe("http://[::1]:7299/");
 
-    const tailscaleReq = new Request("http://127.0.0.1:7298/api/preview/select", {
-      headers: {
-        host: "mac.tailnet.ts.net:7443",
-        "tailscale-user-login": "alice@example.com",
-        "x-forwarded-proto": "https",
+    const tailscaleReq = new Request(
+      "http://127.0.0.1:7298/api/preview/select",
+      {
+        headers: {
+          host: "mac.tailnet.ts.net:7443",
+          "tailscale-user-login": "alice@example.com",
+          "x-forwarded-proto": "https",
+        },
       },
-    });
-    expect(resolvePreviewUrl(tailscaleReq, { previewPort: 7299, previewHttpsPort: 7444, path: "/" })).toBe(
-      "https://mac.tailnet.ts.net:7444/",
     );
+    expect(
+      resolvePreviewUrl(tailscaleReq, {
+        previewPort: 7299,
+        previewHttpsPort: 7444,
+        path: "/",
+      }),
+    ).toBe("https://mac.tailnet.ts.net:7444/");
   });
 
   test("rewriteUpstreamRequestHeaders strips Tailscale/hop-by-hop/encoding headers and rewrites Host/Origin/Referer", () => {
@@ -57,10 +70,16 @@ describe("preview helpers", () => {
       "x-app-header": "ok",
     });
 
-    const rewritten = rewriteUpstreamRequestHeaders(incoming, 5173, "https://mac.tailnet.ts.net:7444");
+    const rewritten = rewriteUpstreamRequestHeaders(
+      incoming,
+      5173,
+      "https://mac.tailnet.ts.net:7444",
+    );
     expect(rewritten.get("host")).toBe("localhost:5173");
     expect(rewritten.get("origin")).toBe("http://localhost:5173");
-    expect(rewritten.get("referer")).toBe("http://localhost:5173/dashboard?tab=1");
+    expect(rewritten.get("referer")).toBe(
+      "http://localhost:5173/dashboard?tab=1",
+    );
     expect(rewritten.has("tailscale-user-login")).toBe(false);
     expect(rewritten.has("tailscale-user-name")).toBe(false);
     expect(rewritten.has("accept-encoding")).toBe(false);
@@ -79,12 +98,21 @@ describe("preview helpers", () => {
     upstream.append("set-cookie", "a=1; Path=/; Domain=localhost; HttpOnly");
     upstream.append("set-cookie", "b=2; Path=/; Domain=127.0.0.1");
 
-    const rewritten = rewriteDownstreamResponseHeaders(upstream, 5173, "https://mac.tailnet.ts.net:7444");
-    expect(rewritten.get("location")).toBe("https://mac.tailnet.ts.net:7444/login?next=/app");
+    const rewritten = rewriteDownstreamResponseHeaders(
+      upstream,
+      5173,
+      "https://mac.tailnet.ts.net:7444",
+    );
+    expect(rewritten.get("location")).toBe(
+      "https://mac.tailnet.ts.net:7444/login?next=/app",
+    );
     expect(rewritten.has("content-encoding")).toBe(false);
     expect(rewritten.has("content-length")).toBe(false);
     expect(rewritten.get("x-robots-tag")).toBe("noindex");
-    expect(rewritten.getSetCookie()).toEqual(["a=1; Path=/; HttpOnly", "b=2; Path=/"]);
+    expect(rewritten.getSetCookie()).toEqual([
+      "a=1; Path=/; HttpOnly",
+      "b=2; Path=/",
+    ]);
   });
 });
 
@@ -115,7 +143,10 @@ describe("preview server integration", () => {
         }
         if (url.pathname === "/gzip") {
           return new Response(gzipSync(`compressed-${label}`), {
-            headers: { "content-type": "text/plain", "content-encoding": "gzip" },
+            headers: {
+              "content-type": "text/plain",
+              "content-encoding": "gzip",
+            },
           });
         }
         if (url.pathname === "/cookies") {
@@ -156,8 +187,14 @@ describe("preview server integration", () => {
     const app1 = startUpstreamApp("app1");
     const app2 = startUpstreamApp("app2");
     const activePorts = new Map<number, ActivePortTarget>([
-      [app1.port!, { port: app1.port!, connectHost: "127.0.0.1", blockId: "b1" }],
-      [app2.port!, { port: app2.port!, connectHost: "127.0.0.1", blockId: "b2" }],
+      [
+        app1.port!,
+        { port: app1.port!, connectHost: "127.0.0.1", blockId: "b1" },
+      ],
+      [
+        app2.port!,
+        { port: app2.port!, connectHost: "127.0.0.1", blockId: "b2" },
+      ],
     ]);
 
     const preview: PreviewService = createPreviewService({
@@ -199,14 +236,20 @@ describe("preview server integration", () => {
     });
 
     // 4. Select app1 -> enter URL, then re-select app1 -> root URL
-    const selected1 = await preview.selectPort({ port: app1.port!, blockId: "b1" }, selectReq);
+    const selected1 = await preview.selectPort(
+      { port: app1.port!, blockId: "b1" },
+      selectReq,
+    );
     expect(selected1).toEqual({
       ok: true,
       port: app1.port!,
       url: `${baseUrl}${PREVIEW_ENTER_PATH}?gen=1`,
       generation: 1,
     });
-    const reselected1 = await preview.selectPort({ port: app1.port!, blockId: "b1" }, selectReq);
+    const reselected1 = await preview.selectPort(
+      { port: app1.port!, blockId: "b1" },
+      selectReq,
+    );
     expect(reselected1).toEqual({
       ok: true,
       port: app1.port!,
@@ -225,7 +268,9 @@ describe("preview server integration", () => {
     });
     expect(enterRes.status).toBe(302);
     expect(enterRes.headers.get("location")).toBe("/");
-    expect(enterRes.headers.get("clear-site-data")).toBe('"cache", "cookies", "storage"');
+    expect(enterRes.headers.get("clear-site-data")).toBe(
+      '"cache", "cookies", "storage"',
+    );
 
     // 6. HTTP proxy checks: plain GET, POST body + Host/Tailscale header handling, gzip, redirect, cookies
     expect(await (await fetch(`${baseUrl}/`)).text()).toBe("hello from app1");
@@ -254,11 +299,20 @@ describe("preview server integration", () => {
     expect(redirRes.headers.get("location")).toBe(`${baseUrl}/after`);
 
     const cookieRes = await fetch(`${baseUrl}/cookies`);
-    expect(cookieRes.headers.getSetCookie()).toEqual(["s1=one; Path=/", "s2=two; Path=/"]);
+    expect(cookieRes.headers.getSetCookie()).toEqual([
+      "s1=one; Path=/",
+      "s2=two; Path=/",
+    ]);
 
     // 7. WebSocket proxy (text, binary, subprotocol)
-    const wsResult = await new Promise<{ protocol: string; text: string; binary: number[] }>((resolve, reject) => {
-      const ws = new WebSocket(`ws://127.0.0.1:${preview.port}/ws`, ["vite-hmr"]);
+    const wsResult = await new Promise<{
+      protocol: string;
+      text: string;
+      binary: number[];
+    }>((resolve, reject) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${preview.port}/ws`, [
+        "vite-hmr",
+      ]);
       ws.binaryType = "arraybuffer";
       let text = "";
       ws.onopen = () => {
@@ -284,7 +338,10 @@ describe("preview server integration", () => {
     });
 
     // 8. Switch to app2 increments generation and returns new enter URL
-    const selected2 = await preview.selectPort({ port: app2.port!, blockId: "b2" }, selectReq);
+    const selected2 = await preview.selectPort(
+      { port: app2.port!, blockId: "b2" },
+      selectReq,
+    );
     expect(selected2).toEqual({
       ok: true,
       port: app2.port!,

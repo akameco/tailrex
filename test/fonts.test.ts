@@ -1,13 +1,28 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { BUNDLED_FONTS, DEFAULT_FONT, DEVICE_FONT, bundledFont, fontFaceFiles, fontFamilyFor, fontLicenseFile, isFontChoice } from "../web/src/core/fonts";
+import {
+  BUNDLED_FONTS,
+  DEFAULT_FONT,
+  DEVICE_FONT,
+  bundledFont,
+  fontFaceFiles,
+  fontFamilyFor,
+  fontLicenseFile,
+  isFontChoice,
+} from "../web/src/core/fonts";
 
-const packageDir = (id: string) => join(import.meta.dir, "../node_modules/@fontsource", id);
+const packageDir = (id: string) =>
+  join(import.meta.dir, "../node_modules/@fontsource", id);
 
 test("every bundled font file and license exists in its package", async () => {
   for (const font of BUNDLED_FONTS) {
-    for (const { file } of fontFaceFiles(font)) expect(await Bun.file(join(packageDir(font.id), "files", file)).exists()).toBe(true);
-    expect(await Bun.file(join(packageDir(font.id), "LICENSE")).text()).toContain("SIL Open Font License");
+    for (const { file } of fontFaceFiles(font))
+      expect(
+        await Bun.file(join(packageDir(font.id), "files", file)).exists(),
+      ).toBe(true);
+    expect(
+      await Bun.file(join(packageDir(font.id), "LICENSE")).text(),
+    ).toContain("SIL Open Font License");
     expect(fontLicenseFile(font)).toBe(`${font.id}-LICENSE.txt`);
   }
 });
@@ -29,5 +44,8 @@ test("only known fonts are accepted from saved settings", () => {
 
 test("a font without italics lists only upright faces", () => {
   const faces = fontFaceFiles(bundledFont("fira-code")!);
-  expect(faces.map((face) => face.file)).toEqual(["fira-code-latin-400-normal.woff2", "fira-code-latin-700-normal.woff2"]);
+  expect(faces.map((face) => face.file)).toEqual([
+    "fira-code-latin-400-normal.woff2",
+    "fira-code-latin-700-normal.woff2",
+  ]);
 });

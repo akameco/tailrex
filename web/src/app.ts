@@ -9,11 +9,19 @@ const websocketOrigin = `${location.protocol === "https:" ? "wss" : "ws"}://${lo
 export const CONTROL_URL = `${websocketOrigin}/api/control`;
 export const DATA_URL = `${websocketOrigin}/api/data`;
 
-export const rex = new RexControl(CONTROL_URL, { name: "rex-web", version: "0.1.0", platform: "web" });
+export const rex = new RexControl(CONTROL_URL, {
+  name: "rex-web",
+  version: "0.1.0",
+  platform: "web",
+});
 export const store = new Store(rex);
 export const vtModule = loadVtModule(() => fetch("./rexvt.wasm"));
 
-export type PaneTarget = { sessionId: string; windowId: string; blockId: string };
+export type PaneTarget = {
+  sessionId: string;
+  windowId: string;
+  blockId: string;
+};
 
 export const app = {
   current: null as PaneTarget | null,
@@ -28,8 +36,18 @@ export const setRender = (renderer: () => void) => {
   renderAll = renderer;
 };
 
-export function blockMethod(target: PaneTarget, method: string, args: Record<string, unknown> = {}) {
-  return rex.call<Record<string, unknown>>("block.method", { session_id: target.sessionId, block_id: target.blockId, method, args });
+export function blockMethod(
+  target: PaneTarget,
+  method: string,
+  args: Record<string, unknown> = {},
+) {
+  return rex.call<Record<string, unknown>>("block.method", {
+    session_id: target.sessionId,
+    block_id: target.blockId,
+    method,
+    args,
+  });
 }
 
-export const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+export const errorText = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);

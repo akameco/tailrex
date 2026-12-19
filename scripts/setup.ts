@@ -10,16 +10,26 @@ import { resolveStableBunPath } from "./launchd";
 const root = join(import.meta.dir, "..");
 const args = process.argv.slice(2);
 const firstArg = args[0] ?? "";
-const command = firstArg.startsWith("-") || firstArg === "" ? "setup" : firstArg;
-const restArgs = command === "setup" && firstArg.startsWith("-") ? args : args.slice(1);
+const command =
+  firstArg.startsWith("-") || firstArg === "" ? "setup" : firstArg;
+const restArgs =
+  command === "setup" && firstArg.startsWith("-") ? args : args.slice(1);
 
 const stateDir = resolveStateDir();
 const appDir = join(stateDir, "app");
 
 function ensureDeps(): void {
-  const frozen = Bun.spawnSync(["bun", "install", "--frozen-lockfile"], { cwd: root, stdout: "pipe", stderr: "pipe" });
+  const frozen = Bun.spawnSync(["bun", "install", "--frozen-lockfile"], {
+    cwd: root,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
   if (frozen.exitCode === 0) return;
-  const fallback = Bun.spawnSync(["bun", "install"], { cwd: root, stdout: "inherit", stderr: "inherit" });
+  const fallback = Bun.spawnSync(["bun", "install"], {
+    cwd: root,
+    stdout: "inherit",
+    stderr: "inherit",
+  });
   if (fallback.exitCode !== 0) {
     console.error("bun install failed");
     process.exit(1);
@@ -47,17 +57,26 @@ if (command === "setup") {
     process.exit(1);
   }
   const vtStatus = await buildVtIfNeeded(join(root, "vt"));
-  console.log(vtStatus === "skipped" ? "✓ libghostty-vt (wasm) is up to date" : "✓ built libghostty-vt");
+  console.log(
+    vtStatus === "skipped"
+      ? "✓ libghostty-vt (wasm) is up to date"
+      : "✓ built libghostty-vt",
+  );
 
   ensureDeps();
   await buildWeb(root);
 
   const info = await installAppBundleAtomically({ root, targetDir: appDir });
   const wrapper = writeCliWrapper(appDir);
-  console.log(`✓ installed app bundle ${info.version} (${info.commit}) into ${appDir}`);
+  console.log(
+    `✓ installed app bundle ${info.version} (${info.commit}) into ${appDir}`,
+  );
   console.log(`✓ installed CLI wrapper at ${wrapper}`);
 
-  await runCli(["setup", "--legacy-dir", join(root, ".rex-web"), ...restArgs], { appDir, stateDir });
+  await runCli(["setup", "--legacy-dir", join(root, ".rex-web"), ...restArgs], {
+    appDir,
+    stateDir,
+  });
 } else {
   const resolvedAppDir = existsSync(join(appDir, "server.js")) ? appDir : root;
   await runCli([command, ...restArgs], { appDir: resolvedAppDir, stateDir });

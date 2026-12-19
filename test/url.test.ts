@@ -3,8 +3,16 @@ import { extractUrl, findUrls, linkFromUri } from "../web/src/core/url";
 
 describe("linkFromUri", () => {
   test("opens web pages and files from OSC 8 URIs", () => {
-    expect(linkFromUri("https://bun.com/blog/bun-v1.5")).toEqual({ kind: "url", url: "https://bun.com/blog/bun-v1.5" });
-    expect(linkFromUri("file://mac.local/tmp/a%20b.txt")).toEqual({ kind: "file", path: "/tmp/a b.txt", line: null, column: null });
+    expect(linkFromUri("https://bun.com/blog/bun-v1.5")).toEqual({
+      kind: "url",
+      url: "https://bun.com/blog/bun-v1.5",
+    });
+    expect(linkFromUri("file://mac.local/tmp/a%20b.txt")).toEqual({
+      kind: "file",
+      path: "/tmp/a b.txt",
+      line: null,
+      column: null,
+    });
   });
 
   test("refuses other schemes and broken URIs", () => {
@@ -17,7 +25,8 @@ describe("linkFromUri", () => {
 
 describe("findUrls", () => {
   test("extracts multiple http and https URLs while stripping trailing punctuation", () => {
-    const text = "See https://example.com/a, http://localhost:3000/b. Also 「https://example.org/c?x=1&y=2」。";
+    const text =
+      "See https://example.com/a, http://localhost:3000/b. Also 「https://example.org/c?x=1&y=2」。";
     expect(findUrls(text).map((match) => match.url)).toEqual([
       "https://example.com/a",
       "http://localhost:3000/b",
@@ -26,7 +35,8 @@ describe("findUrls", () => {
   });
 
   test("preserves balanced parentheses and drops unmatched outer closing brackets", () => {
-    const text = "Wiki: (https://en.wikipedia.org/wiki/Foo_(bar)) and [doc](https://example.com/docs)";
+    const text =
+      "Wiki: (https://en.wikipedia.org/wiki/Foo_(bar)) and [doc](https://example.com/docs)";
     expect(findUrls(text).map((match) => match.url)).toEqual([
       "https://en.wikipedia.org/wiki/Foo_(bar)",
       "https://example.com/docs",
@@ -34,14 +44,20 @@ describe("findUrls", () => {
   });
 
   test("rejects non-http schemes", () => {
-    expect(findUrls("javascript:alert(1) data:text/plain,hi file:///etc/passwd")).toEqual([]);
+    expect(
+      findUrls("javascript:alert(1) data:text/plain,hi file:///etc/passwd"),
+    ).toEqual([]);
   });
 });
 
 describe("extractUrl", () => {
   test("returns URL when selection is a single URL with optional whitespace or surrounding brackets", () => {
-    expect(extractUrl("  (https://example.com/path)  ")).toBe("https://example.com/path");
-    expect(extractUrl("https://example.com/a?b=1")).toBe("https://example.com/a?b=1");
+    expect(extractUrl("  (https://example.com/path)  ")).toBe(
+      "https://example.com/path",
+    );
+    expect(extractUrl("https://example.com/a?b=1")).toBe(
+      "https://example.com/a?b=1",
+    );
   });
 
   test("returns null for sentences, multiline text, or multiple URLs", () => {

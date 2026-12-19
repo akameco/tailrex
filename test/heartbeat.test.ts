@@ -1,5 +1,11 @@
 import { expect, test } from "bun:test";
-import { servedPolicy, shellCacheName, stampVersion, stampedVersion, versionIn } from "../web/src/core/shell-version";
+import {
+  servedPolicy,
+  shellCacheName,
+  stampVersion,
+  stampedVersion,
+  versionIn,
+} from "../web/src/core/shell-version";
 import { DataStream, RexControl, type SocketFactory } from "../web/src/rex";
 
 class FakeSocket {
@@ -19,7 +25,9 @@ class FakeSocket {
     this.onmessage?.({ data: JSON.stringify(message) });
   }
   requests() {
-    return this.sent.map((data) => JSON.parse(String(data))).filter((message) => message.type === "request");
+    return this.sent
+      .map((data) => JSON.parse(String(data)))
+      .filter((message) => message.type === "request");
   }
 }
 
@@ -38,10 +46,17 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function connected() {
   const { sockets, makeSocket } = fakeSockets();
-  const rex = new RexControl("ws://rex/api/control", { name: "test", version: "0", platform: "other" }, makeSocket);
+  const rex = new RexControl(
+    "ws://rex/api/control",
+    { name: "test", version: "0", platform: "other" },
+    makeSocket,
+  );
   const welcomed = rex.connect();
   sockets[0]!.onopen?.();
-  sockets[0]!.receive({ type: "welcome", client: { id: "c1", reconnect_token: "token-1" } });
+  sockets[0]!.receive({
+    type: "welcome",
+    client: { id: "c1", reconnect_token: "token-1" },
+  });
   await welcomed;
   return { rex, sockets };
 }
@@ -68,7 +83,9 @@ test("a probe that gets no answer drops the socket and resumes on a new one", as
   expect(sockets[0]!.closed).toBe(true);
   expect(sockets).toHaveLength(2);
   sockets[1]!.onopen?.();
-  expect(JSON.parse(String(sockets[1]!.sent[0])).reconnect_token).toBe("token-1");
+  expect(JSON.parse(String(sockets[1]!.sent[0])).reconnect_token).toBe(
+    "token-1",
+  );
   rex.close();
 });
 
@@ -83,7 +100,11 @@ test("a probe is skipped while the server was heard from recently", async () => 
 
 test("a connection still being set up gets more time, then is retried after a pause", async () => {
   const { sockets, makeSocket } = fakeSockets();
-  const rex = new RexControl("ws://rex/api/control", { name: "test", version: "0", platform: "other" }, makeSocket);
+  const rex = new RexControl(
+    "ws://rex/api/control",
+    { name: "test", version: "0", platform: "other" },
+    makeSocket,
+  );
   let stalls = 0;
   rex.onStall(() => stalls++);
   const welcomed = rex.connect();
@@ -103,7 +124,11 @@ test("a connection still being set up gets more time, then is retried after a pa
 test("restarting a data stream resumes from the bytes already received", async () => {
   const { sockets, makeSocket } = fakeSockets();
   const received: number[] = [];
-  const stream = new DataStream("ws://rex/api/data", { onBytes: (bytes) => received.push(...bytes), onEnd: () => {} }, makeSocket);
+  const stream = new DataStream(
+    "ws://rex/api/data",
+    { onBytes: (bytes) => received.push(...bytes), onEnd: () => {} },
+    makeSocket,
+  );
   stream.open(new Uint8Array(16).toBase64({ alphabet: "base64url" }));
   const welcome = new Uint8Array(32);
   welcome[0] = 0x81;
@@ -125,13 +150,20 @@ test("restarting a data stream resumes from the bytes already received", async (
 });
 
 test("the build stamps the version into index.html", () => {
-  const html = stampVersion("<head>\n    <title>Rex</title>\n</head>", "abc123");
-  expect(html).toContain('<meta name="rex-web-version" content="abc123" />\n    <title>Rex</title>');
+  const html = stampVersion(
+    "<head>\n    <title>Rex</title>\n</head>",
+    "abc123",
+  );
+  expect(html).toContain(
+    '<meta name="rex-web-version" content="abc123" />\n    <title>Rex</title>',
+  );
   expect(() => stampVersion("<head></head>", "abc123")).toThrow();
 });
 
 test("the stamped version is read back from index.html", () => {
-  expect(stampedVersion(stampVersion("<head><title>Rex</title></head>", "abc123"))).toBe("abc123");
+  expect(
+    stampedVersion(stampVersion("<head><title>Rex</title></head>", "abc123")),
+  ).toBe("abc123");
   expect(stampedVersion("<head><title>Rex</title></head>")).toBeNull();
 });
 
@@ -140,11 +172,23 @@ test("each version gets its own shell cache", () => {
 });
 
 test("a change to who may frame the app counts as a different served policy", () => {
-  const served = (headers: Record<string, string>) => servedPolicy(Response.json({ version: "abc" }, { headers }));
-  const alone = served({ "content-security-policy": "frame-ancestors 'self'", "x-frame-options": "SAMEORIGIN" });
-  const framed = served({ "content-security-policy": "frame-ancestors 'self' chrome-extension://abc" });
+  const served = (headers: Record<string, string>) =>
+    servedPolicy(Response.json({ version: "abc" }, { headers }));
+  const alone = served({
+    "content-security-policy": "frame-ancestors 'self'",
+    "x-frame-options": "SAMEORIGIN",
+  });
+  const framed = served({
+    "content-security-policy": "frame-ancestors 'self' chrome-extension://abc",
+  });
   expect(alone).not.toBe(framed);
-  expect(alone).toBe(served({ "content-security-policy": "frame-ancestors 'self'", "x-frame-options": "SAMEORIGIN", etag: '"1"' }));
+  expect(alone).toBe(
+    served({
+      "content-security-policy": "frame-ancestors 'self'",
+      "x-frame-options": "SAMEORIGIN",
+      etag: '"1"',
+    }),
+  );
   expect(servedPolicy(undefined)).toBe(servedPolicy(new Response("")));
 });
 

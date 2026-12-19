@@ -16,8 +16,36 @@ export type ExtractedLink =
 export type LinkMatch = ExtractedLink & { index: number; length: number };
 
 const URL_CANDIDATE = /https?:\/\/[^\s<>"'`|│\u3000]+/g;
-const TRAILING_PUNCTUATION = new Set([".", ",", ";", ":", "!", "?", "'", '"', "、", "。", "「", "」", "（", "）", "【", "】", "『", "』", "《", "》", "〈", "〉", "・"]);
-const MATCHING_OPEN_BRACKET: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
+const TRAILING_PUNCTUATION = new Set([
+  ".",
+  ",",
+  ";",
+  ":",
+  "!",
+  "?",
+  "'",
+  '"',
+  "、",
+  "。",
+  "「",
+  "」",
+  "（",
+  "）",
+  "【",
+  "】",
+  "『",
+  "』",
+  "《",
+  "》",
+  "〈",
+  "〉",
+  "・",
+]);
+const MATCHING_OPEN_BRACKET: Record<string, string> = {
+  ")": "(",
+  "]": "[",
+  "}": "{",
+};
 const WRAP_PREFIX = /^[\s<(["'`「『（【《〈]*$/;
 const WRAP_SUFFIX = /^[\s>\])}"'`」』）】》〉.,;:!?、。]*$/;
 
@@ -53,8 +81,17 @@ export function findUrls(text: string): UrlMatch[] {
   for (const match of text.matchAll(URL_CANDIDATE)) {
     const candidate = trimUrlCandidate(match[0]);
     const parsed = URL.parse(candidate);
-    if (!parsed || (parsed.protocol !== "http:" && parsed.protocol !== "https:") || parsed.hostname.length === 0) continue;
-    results.push({ index: match.index, length: candidate.length, url: candidate });
+    if (
+      !parsed ||
+      (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+      parsed.hostname.length === 0
+    )
+      continue;
+    results.push({
+      index: match.index,
+      length: candidate.length,
+      url: candidate,
+    });
   }
   return results;
 }
@@ -67,7 +104,9 @@ function extractSingleLineUrl(text: string): string | null {
   const match = matches[0]!;
   const prefix = trimmed.slice(0, match.index);
   const suffix = trimmed.slice(match.index + match.length);
-  return WRAP_PREFIX.test(prefix) && WRAP_SUFFIX.test(suffix) ? match.url : null;
+  return WRAP_PREFIX.test(prefix) && WRAP_SUFFIX.test(suffix)
+    ? match.url
+    : null;
 }
 
 export function extractUrl(text: string): string | null {
@@ -76,7 +115,8 @@ export function extractUrl(text: string): string | null {
 
   const unwrapped = unwrapMultilineSelection(text);
   if (!unwrapped) return null;
-  if (unwrapped.lines.every((line) => extractSingleLineUrl(line) !== null)) return null;
+  if (unwrapped.lines.every((line) => extractSingleLineUrl(line) !== null))
+    return null;
 
   const first = unwrapped.lines[0]!.replace(/^[\s<(["'`「『（【《〈]+/, "");
   if (!/^https?:\/\//i.test(first)) return null;
@@ -85,11 +125,26 @@ export function extractUrl(text: string): string | null {
 
 function findLinksInLine(text: string): LinkMatch[] {
   const urls = findUrls(text);
-  const excluded = urls.map((u) => ({ start: u.index, end: u.index + u.length }));
+  const excluded = urls.map((u) => ({
+    start: u.index,
+    end: u.index + u.length,
+  }));
   const files = findFilePaths(text, excluded);
   const links: LinkMatch[] = [
-    ...urls.map((u) => ({ kind: "url" as const, url: u.url, index: u.index, length: u.length })),
-    ...files.map((f) => ({ kind: "file" as const, path: f.path, line: f.line, column: f.column, index: f.index, length: f.length })),
+    ...urls.map((u) => ({
+      kind: "url" as const,
+      url: u.url,
+      index: u.index,
+      length: u.length,
+    })),
+    ...files.map((f) => ({
+      kind: "file" as const,
+      path: f.path,
+      line: f.line,
+      column: f.column,
+      index: f.index,
+      length: f.length,
+    })),
   ];
   links.sort((a, b) => a.index - b.index);
   return links;
@@ -109,7 +164,10 @@ function leadingDelimiterHead(text: string): string {
   return text;
 }
 
-export function canJoinWrappedTokenBoundary(upper: string, lowerTrimmedStart: string): boolean {
+export function canJoinWrappedTokenBoundary(
+  upper: string,
+  lowerTrimmedStart: string,
+): boolean {
   if (!upper || !lowerTrimmedStart) return false;
   if (LINK_DELIMITER_CHAR.test(upper[upper.length - 1]!)) return false;
   if (LINK_DELIMITER_CHAR.test(lowerTrimmedStart[0]!)) return false;
@@ -121,7 +179,9 @@ export function canJoinWrappedTokenBoundary(upper: string, lowerTrimmedStart: st
 
   if (/^https?:\/\//i.test(upperTail)) {
     const parsed = URL.parse(upperTail);
-    const hasPath = parsed ? parsed.pathname.length > 1 || upperTail.endsWith("/") : false;
+    const hasPath = parsed
+      ? parsed.pathname.length > 1 || upperTail.endsWith("/")
+      : false;
     return hasPath || upperTail.endsWith("/") || upperTail.endsWith(".");
   }
 
@@ -134,7 +194,12 @@ export function canJoinWrappedTokenBoundary(upper: string, lowerTrimmedStart: st
 export function findLinks(text: string): LinkMatch[] {
   if (!text.includes("\n")) return findLinksInLine(text);
 
-  type LineSpan = { start: number; text: string; afterIndentStart: number; trimmedLeftText: string };
+  type LineSpan = {
+    start: number;
+    text: string;
+    afterIndentStart: number;
+    trimmedLeftText: string;
+  };
   const spans: LineSpan[] = [];
   let cursor = 0;
   for (const part of text.split("\n")) {
@@ -154,13 +219,18 @@ export function findLinks(text: string): LinkMatch[] {
   while (i < spans.length) {
     let chunk = spans[i]!.text;
     const origIndices: number[] = [];
-    for (let k = 0; k < spans[i]!.text.length; k++) origIndices.push(spans[i]!.start + k);
+    for (let k = 0; k < spans[i]!.text.length; k++)
+      origIndices.push(spans[i]!.start + k);
 
     let j = i;
-    while (j + 1 < spans.length && canJoinWrappedTokenBoundary(spans[j]!.text, spans[j + 1]!.trimmedLeftText)) {
+    while (
+      j + 1 < spans.length &&
+      canJoinWrappedTokenBoundary(spans[j]!.text, spans[j + 1]!.trimmedLeftText)
+    ) {
       const next = spans[j + 1]!;
       chunk += next.trimmedLeftText;
-      for (let k = 0; k < next.trimmedLeftText.length; k++) origIndices.push(next.afterIndentStart + k);
+      for (let k = 0; k < next.trimmedLeftText.length; k++)
+        origIndices.push(next.afterIndentStart + k);
       j += 1;
     }
 
@@ -168,7 +238,11 @@ export function findLinks(text: string): LinkMatch[] {
       const origStart = origIndices[match.index];
       const origLast = origIndices[match.index + match.length - 1];
       if (origStart === undefined || origLast === undefined) continue;
-      results.push({ ...match, index: origStart, length: origLast - origStart + 1 });
+      results.push({
+        ...match,
+        index: origStart,
+        length: origLast - origStart + 1,
+      });
     }
     i = j + 1;
   }
@@ -187,7 +261,8 @@ export function extractLink(text: string): ExtractedLink | null {
 export function linkFromUri(uri: string): ExtractedLink | null {
   const parsed = URL.parse(uri);
   if (!parsed) return null;
-  if (parsed.protocol === "http:" || parsed.protocol === "https:") return parsed.hostname ? { kind: "url", url: parsed.href } : null;
+  if (parsed.protocol === "http:" || parsed.protocol === "https:")
+    return parsed.hostname ? { kind: "url", url: parsed.href } : null;
   if (parsed.protocol !== "file:") return null;
   try {
     const path = decodeURIComponent(parsed.pathname);

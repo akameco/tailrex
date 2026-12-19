@@ -32,18 +32,27 @@ export class MobileNavStack {
     this.onViewChange(initialView);
     if (!this.history || !this.isMobile()) return;
     this.history.replaceState({ rexView: "list" }, "");
-    if (initialView === "terminal") this.history.pushState({ rexView: "terminal" }, "");
+    if (initialView === "terminal")
+      this.history.pushState({ rexView: "terminal" }, "");
   }
 
   openTerminal() {
     this.#setView("terminal");
-    if (this.history && this.isMobile() && viewOf(this.history.state) !== "terminal") {
+    if (
+      this.history &&
+      this.isMobile() &&
+      viewOf(this.history.state) !== "terminal"
+    ) {
       this.history.pushState({ rexView: "terminal" }, "");
     }
   }
 
   openList() {
-    if (this.history && this.isMobile() && viewOf(this.history.state) === "terminal") {
+    if (
+      this.history &&
+      this.isMobile() &&
+      viewOf(this.history.state) === "terminal"
+    ) {
       this.history.back();
       return;
     }
@@ -52,6 +61,8 @@ export class MobileNavStack {
 
   handlePopState() {
     if (!this.isMobile()) return;
-    this.#setView(viewOf(this.history?.state) === "terminal" ? "terminal" : "list");
+    this.#setView(
+      viewOf(this.history?.state) === "terminal" ? "terminal" : "list",
+    );
   }
 }

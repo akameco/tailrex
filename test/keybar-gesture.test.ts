@@ -19,12 +19,18 @@ describe("classifyKeyGesture", () => {
   test("treats small movements as tap", () => {
     expect(classifyKeyGesture(0, 0, true)).toBe("tap");
     expect(classifyKeyGesture(8, -10, true)).toBe("tap");
-    expect(classifyKeyGesture(SWIPE_PAGE_THRESHOLD_PX - 1, 0, true)).toBe("tap");
-    expect(classifyKeyGesture(0, -(FLICK_UP_THRESHOLD_PX - 1), true)).toBe("tap");
+    expect(classifyKeyGesture(SWIPE_PAGE_THRESHOLD_PX - 1, 0, true)).toBe(
+      "tap",
+    );
+    expect(classifyKeyGesture(0, -(FLICK_UP_THRESHOLD_PX - 1), true)).toBe(
+      "tap",
+    );
   });
 
   test("detects upward flick only when allowed and dominant", () => {
-    expect(classifyKeyGesture(0, -FLICK_UP_THRESHOLD_PX, true)).toBe("flick-up");
+    expect(classifyKeyGesture(0, -FLICK_UP_THRESHOLD_PX, true)).toBe(
+      "flick-up",
+    );
     expect(classifyKeyGesture(10, -24, true)).toBe("flick-up");
     expect(classifyKeyGesture(0, -FLICK_UP_THRESHOLD_PX, false)).toBe("tap");
     expect(classifyKeyGesture(0, FLICK_UP_THRESHOLD_PX, true)).toBe("tap");
@@ -32,8 +38,12 @@ describe("classifyKeyGesture", () => {
   });
 
   test("detects horizontal page swipe across keys", () => {
-    expect(classifyKeyGesture(-SWIPE_PAGE_THRESHOLD_PX, 4, true)).toBe("page-swipe");
-    expect(classifyKeyGesture(SWIPE_PAGE_THRESHOLD_PX, -6, false)).toBe("page-swipe");
+    expect(classifyKeyGesture(-SWIPE_PAGE_THRESHOLD_PX, 4, true)).toBe(
+      "page-swipe",
+    );
+    expect(classifyKeyGesture(SWIPE_PAGE_THRESHOLD_PX, -6, false)).toBe(
+      "page-swipe",
+    );
     expect(classifyKeyGesture(30, -25, true)).toBe("tap");
   });
 });
@@ -46,7 +56,11 @@ describe("trackpad cursor gesture", () => {
     expect(small.keys).toEqual([]);
     expect(small.lastDirection).toBeNull();
 
-    const entered = stepTrackpad(small.state, 100 + TRACKPAD_STEP_X_PX + 2, 201);
+    const entered = stepTrackpad(
+      small.state,
+      100 + TRACKPAD_STEP_X_PX + 2,
+      201,
+    );
     expect(entered.state.active).toBe(true);
     expect(entered.keys).toEqual(["arrow_right"]);
     expect(entered.lastDirection).toBe("arrow_right");

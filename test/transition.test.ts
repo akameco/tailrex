@@ -170,7 +170,8 @@ describe("TerminalView transition mounting", () => {
         rv_format_vt: () => 0,
         rv_scrollback_rows: () => 0,
       },
-    } as unknown as WebAssembly.Instance & WebAssembly.WebAssemblyInstantiatedSource);
+    } as unknown as WebAssembly.Instance &
+      WebAssembly.WebAssemblyInstantiatedSource);
 
     const ctxStub = {
       font: "",
@@ -211,7 +212,14 @@ describe("TerminalView transition mounting", () => {
           this.children = nodes;
         },
         getContext: () => ctxStub,
-        getBoundingClientRect: () => ({ left: 0, top: 0, right: 320, bottom: 240, width: 320, height: 240 }),
+        getBoundingClientRect: () => ({
+          left: 0,
+          top: 0,
+          right: 320,
+          bottom: 240,
+          width: 320,
+          height: 240,
+        }),
       };
       return el;
     };
@@ -361,7 +369,8 @@ describe("TerminalView transition mounting", () => {
         rv_format_vt: () => 0,
         rv_scrollback_rows: () => 0,
       },
-    } as unknown as WebAssembly.Instance & WebAssembly.WebAssemblyInstantiatedSource);
+    } as unknown as WebAssembly.Instance &
+      WebAssembly.WebAssemblyInstantiatedSource);
 
     const ctxStub = {
       font: "",
@@ -401,7 +410,14 @@ describe("TerminalView transition mounting", () => {
         this.children = nodes;
       },
       getContext: () => ctxStub,
-      getBoundingClientRect: () => ({ left: 0, top: 0, right: 320, bottom: 240, width: 320, height: 240 }),
+      getBoundingClientRect: () => ({
+        left: 0,
+        top: 0,
+        right: 320,
+        bottom: 240,
+        width: 320,
+        height: 240,
+      }),
     });
 
     const sockets: FakeSocket[] = [];
@@ -501,13 +517,20 @@ function makeSessions(): SessionEntry[] {
               {
                 layer_id: "l1",
                 kind: "tiled",
-                blocks: [{ block_id: "b0" }, { block_id: "b1" }, { block_id: "b2" }, { block_id: "b3" }],
+                blocks: [
+                  { block_id: "b0" },
+                  { block_id: "b1" },
+                  { block_id: "b2" },
+                  { block_id: "b3" },
+                ],
               },
             ],
           },
           {
             window_id: "w2",
-            layers: [{ layer_id: "l2", kind: "tiled", blocks: [{ block_id: "b4" }] }],
+            layers: [
+              { layer_id: "l2", kind: "tiled", blocks: [{ block_id: "b4" }] },
+            ],
           },
         ],
       },
@@ -519,7 +542,14 @@ function makeSessions(): SessionEntry[] {
         revision: 1,
         session_id: "s2",
         label: "two",
-        windows: [{ window_id: "w3", layers: [{ layer_id: "l3", kind: "tiled", blocks: [{ block_id: "b5" }] }] }],
+        windows: [
+          {
+            window_id: "w3",
+            layers: [
+              { layer_id: "l3", kind: "tiled", blocks: [{ block_id: "b5" }] },
+            ],
+          },
+        ],
       },
     },
   ];
@@ -528,7 +558,13 @@ function makeSessions(): SessionEntry[] {
 describe("pane-transition pure helpers", () => {
   test("computes direction across blocks, windows, and sessions", () => {
     const sessions = makeSessions();
-    expect(computeTransitionDirection(null, { sessionId: "s1", windowId: "w1", blockId: "b0" }, sessions)).toBe("none");
+    expect(
+      computeTransitionDirection(
+        null,
+        { sessionId: "s1", windowId: "w1", blockId: "b0" },
+        sessions,
+      ),
+    ).toBe("none");
     expect(
       computeTransitionDirection(
         { sessionId: "s1", windowId: "w1", blockId: "b1" },
@@ -571,16 +607,39 @@ describe("pane-transition pure helpers", () => {
     const cur = { sessionId: "s1", windowId: "w1", blockId: "b1" };
     expect(adjacentBlockId(cur, sessions, -1)).toBe("b0");
     expect(adjacentBlockId(cur, sessions, 1)).toBe("b2");
-    expect(adjacentBlockId({ sessionId: "s1", windowId: "w1", blockId: "b0" }, sessions, -1)).toBeNull();
-    expect(adjacentBlockId({ sessionId: "s1", windowId: "w1", blockId: "b3" }, sessions, 1)).toBeNull();
+    expect(
+      adjacentBlockId(
+        { sessionId: "s1", windowId: "w1", blockId: "b0" },
+        sessions,
+        -1,
+      ),
+    ).toBeNull();
+    expect(
+      adjacentBlockId(
+        { sessionId: "s1", windowId: "w1", blockId: "b3" },
+        sessions,
+        1,
+      ),
+    ).toBeNull();
 
-    expect(pickWarmTargets(cur, sessions, 6).map((t) => t.blockId)).toEqual(["b2", "b0", "b3"]);
-    expect(pickWarmTargets(cur, sessions, 3).map((t) => t.blockId)).toEqual(["b2", "b0"]);
+    expect(pickWarmTargets(cur, sessions, 6).map((t) => t.blockId)).toEqual([
+      "b2",
+      "b0",
+      "b3",
+    ]);
+    expect(pickWarmTargets(cur, sessions, 3).map((t) => t.blockId)).toEqual([
+      "b2",
+      "b0",
+    ]);
   });
 
   test("evicts oldest unprotected keys and never evicts primary protected key", () => {
-    expect(selectEvictions(["a", "b", "c", "d"], new Set(["c", "d"]), 3)).toEqual(["a"]);
-    expect(selectEvictions(["a", "b", "c", "d"], new Set(["d", "a", "b", "c"]), 2)).toEqual(["a", "b"]);
+    expect(
+      selectEvictions(["a", "b", "c", "d"], new Set(["c", "d"]), 3),
+    ).toEqual(["a"]);
+    expect(
+      selectEvictions(["a", "b", "c", "d"], new Set(["d", "a", "b", "c"]), 2),
+    ).toEqual(["a", "b"]);
   });
 
   test("computes swipe decisions, rubber band, and settle duration", () => {
@@ -653,7 +712,8 @@ describe("PaneManager pool and swipe lifecycle", () => {
     class StubClassList {
       #set = new Set<string>();
       constructor(initial = "") {
-        for (const cls of initial.split(/\s+/).filter(Boolean)) this.#set.add(cls);
+        for (const cls of initial.split(/\s+/).filter(Boolean))
+          this.#set.add(cls);
       }
       add(...names: string[]) {
         for (const n of names) this.#set.add(n);
@@ -740,7 +800,15 @@ describe("PaneManager pool and swipe lifecycle", () => {
     const container = installStubDom();
     const sessions = makeSessions();
     const created: string[] = [];
-    const views = new Map<string, PaneView & { active: boolean; disposed: boolean; paused: boolean; prepared: number }>();
+    const views = new Map<
+      string,
+      PaneView & {
+        active: boolean;
+        disposed: boolean;
+        paused: boolean;
+        prepared: number;
+      }
+    >();
     const commits: string[] = [];
 
     const manager = new PaneManager({
@@ -795,7 +863,10 @@ describe("PaneManager pool and swipe lifecycle", () => {
       warmStaggerMs: 5,
     });
 
-    await manager.show({ sessionId: "s1", windowId: "w1", blockId: "b0" }, { animate: false, direction: "none" });
+    await manager.show(
+      { sessionId: "s1", windowId: "w1", blockId: "b0" },
+      { animate: false, direction: "none" },
+    );
     expect(created).toEqual(["b0"]);
     expect(views.get("b0")?.active).toBe(true);
 
@@ -807,7 +878,10 @@ describe("PaneManager pool and swipe lifecycle", () => {
 
     // Switching to cached b1 reuses existing view without recreating
     const createdBeforeSwitch = created.length;
-    await manager.show({ sessionId: "s1", windowId: "w1", blockId: "b1" }, { animate: true, direction: "forward" });
+    await manager.show(
+      { sessionId: "s1", windowId: "w1", blockId: "b1" },
+      { animate: true, direction: "forward" },
+    );
     expect(created.length).toBe(createdBeforeSwitch);
     expect(views.get("b0")?.active).toBe(false);
     expect(views.get("b1")?.active).toBe(true);
@@ -849,7 +923,10 @@ describe("PaneManager pool and swipe lifecycle", () => {
     const ends: Array<{ commit: boolean; progress: number }> = [];
     const commits: string[] = [];
 
-    const makeView = (target: { sessionId: string; blockId: string }): PaneView => ({
+    const makeView = (target: {
+      sessionId: string;
+      blockId: string;
+    }): PaneView => ({
       sessionId: target.sessionId,
       blockId: target.blockId,
       mounted: true,
@@ -888,7 +965,10 @@ describe("PaneManager pool and swipe lifecycle", () => {
     });
 
     // Single-pane tab (s1/w2/b4): left swipe is ignored, right swipe opens list
-    await manager.show({ sessionId: "s1", windowId: "w2", blockId: "b4" }, { animate: false, direction: "none" });
+    await manager.show(
+      { sessionId: "s1", windowId: "w2", blockId: "b4" },
+      { animate: false, direction: "none" },
+    );
     expect(manager.beginSwipe(-12)).toBe(false);
     expect(manager.beginSwipe(12)).toBe(true);
     manager.updateSwipe(160);
@@ -898,7 +978,10 @@ describe("PaneManager pool and swipe lifecycle", () => {
     expect(ends).toEqual([{ commit: true, progress: 0.5 }]);
 
     // Multi-pane leftmost pane (s1/w1/b0): dragging right then back left cancels list and swipes to b1
-    await manager.show({ sessionId: "s1", windowId: "w1", blockId: "b0" }, { animate: false, direction: "none" });
+    await manager.show(
+      { sessionId: "s1", windowId: "w1", blockId: "b0" },
+      { animate: false, direction: "none" },
+    );
     expect(manager.beginSwipe(10)).toBe(true);
     manager.updateSwipe(64);
     expect(starts).toBe(2);
@@ -918,7 +1001,10 @@ describe("PaneManager pool and swipe lifecycle", () => {
 
     // When canSwipeToList is false (e.g. desktop), leftmost pane falls back to rubber-band
     canList = false;
-    await manager.show({ sessionId: "s1", windowId: "w1", blockId: "b0" }, { animate: false, direction: "none" });
+    await manager.show(
+      { sessionId: "s1", windowId: "w1", blockId: "b0" },
+      { animate: false, direction: "none" },
+    );
     expect(manager.beginSwipe(10)).toBe(true);
     manager.updateSwipe(120);
     manager.endSwipe(120, 0);
@@ -971,7 +1057,10 @@ describe("PaneManager pool and swipe lifecycle", () => {
       warmStaggerMs: 5,
     });
 
-    await manager.show({ sessionId: "s1", windowId: "w1", blockId: "b0" }, { animate: false, direction: "none" });
+    await manager.show(
+      { sessionId: "s1", windowId: "w1", blockId: "b0" },
+      { animate: false, direction: "none" },
+    );
     expect(created).toEqual(["b0"]);
     manager.onVisibility(true);
     await Bun.sleep(40);

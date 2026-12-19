@@ -71,7 +71,10 @@ export class ReflowView {
     }
 
     copy.scrollToBottom();
-    this.linesFromBottom = Math.min(this.linesFromBottom, copy.scrollbackRows());
+    this.linesFromBottom = Math.min(
+      this.linesFromBottom,
+      copy.scrollbackRows(),
+    );
     copy.scroll(-this.linesFromBottom);
     const frame = copy.render();
     const sourceColors = source.getColors() ?? source.render();

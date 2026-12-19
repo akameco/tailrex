@@ -1,14 +1,36 @@
 import { app } from "../app";
-import { sampleVelocity, shouldStartMomentum, stepMomentum } from "../core/momentum";
+import {
+  sampleVelocity,
+  shouldStartMomentum,
+  stepMomentum,
+} from "../core/momentum";
 import { clickReport, scrollAction } from "../core/mouse-report";
-import { SWIPE_AXIS_LOCK_RATIO, SWIPE_EDGE_GUARD_PX } from "../core/pane-transition";
+import {
+  SWIPE_AXIS_LOCK_RATIO,
+  SWIPE_EDGE_GUARD_PX,
+} from "../core/pane-transition";
 import { distanceAndMidpoint, type Point } from "../core/zoom";
 import { $ } from "../dom";
 import { paneManager } from "../navigation";
 import { input, pressKey, sink } from "../terminal-input";
-import { expandSelection, lineAt, linkAt, wordAt, type LinkHit, type Point as Cell, type Selection } from "../vt";
+import {
+  expandSelection,
+  lineAt,
+  linkAt,
+  wordAt,
+  type LinkHit,
+  type Point as Cell,
+  type Selection,
+} from "../vt";
 import { sendDrag } from "./app-drag";
-import { clearAppRange, clearSelection, finishSelection, openLink, setSelection, showAppRange } from "./selection";
+import {
+  clearAppRange,
+  clearSelection,
+  finishSelection,
+  openLink,
+  setSelection,
+  showAppRange,
+} from "./selection";
 
 const LONG_PRESS_MS = 450;
 const LONG_PRESS_VIBRATION_MS = 12;
@@ -75,11 +97,19 @@ function startScrollMomentum(velocity: number, at: Point) {
   const tick = (now: number) => {
     momentumRaf = 0;
     const currentView = app.view;
-    if (!currentView || currentView !== momentumView || !currentView.mounted || currentView.zoomLevel > 1) {
+    if (
+      !currentView ||
+      currentView !== momentumView ||
+      !currentView.mounted ||
+      currentView.zoomLevel > 1
+    ) {
       stopScrollMomentum();
       return;
     }
-    const { deltaPx, nextVelocity, done } = stepMomentum(momentumVelocity, now - momentumLastTime);
+    const { deltaPx, nextVelocity, done } = stepMomentum(
+      momentumVelocity,
+      now - momentumLastTime,
+    );
     momentumLastTime = now;
     momentumVelocity = nextVelocity;
     momentumPendingPx += deltaPx;
@@ -87,7 +117,12 @@ function startScrollMomentum(velocity: number, at: Point) {
     if (lines !== 0) {
       momentumPendingPx -= lines * currentView.cellHeight;
       const modes = currentView.modes();
-      if (-lines > 0 && currentView.atBottom && !modes.mouse && !modes.alternateScreen) {
+      if (
+        -lines > 0 &&
+        currentView.atBottom &&
+        !modes.mouse &&
+        !modes.alternateScreen
+      ) {
         stopScrollMomentum();
         return;
       }
@@ -103,7 +138,8 @@ function startScrollMomentum(velocity: number, at: Point) {
   momentumRaf = requestAnimationFrame(tick);
 }
 
-const isLinkModifier = (e: { metaKey: boolean; ctrlKey: boolean }) => e.metaKey || e.ctrlKey;
+const isLinkModifier = (e: { metaKey: boolean; ctrlKey: boolean }) =>
+  e.metaKey || e.ctrlKey;
 
 function vibrate(ms: number) {
   try {
@@ -119,7 +155,8 @@ function clearHoverLink() {
 
 function updateHoverLink(e: PointerEvent) {
   const { view } = app;
-  if (!view?.mounted || !view.frame || !isLinkModifier(e)) return clearHoverLink();
+  if (!view?.mounted || !view.frame || !isLinkModifier(e))
+    return clearHoverLink();
   const cell = view.cellAt(e.clientX, e.clientY);
   const hit = linkAt(view.frame, cell.col, cell.row);
   view.setHoverLink(hit?.selection ?? null);
@@ -132,17 +169,22 @@ const pointOf = (e: PointerEvent): Point => ({ x: e.clientX, y: e.clientY });
 
 function endGesture() {
   clearTimeout(gesture?.longPress);
-  if (gesture?.mode === "app-drag" && gesture.appCell) sendDrag("release", gesture.appCell);
+  if (gesture?.mode === "app-drag" && gesture.appCell)
+    sendDrag("release", gesture.appCell);
   gesture = null;
 }
 
 function touchCellAt(x: number, y: number): Cell | null {
   const { view } = app;
-  return view ? view.cellAt(x, y - view.cellHeight * TOUCH_AIM_ABOVE_CELLS) : null;
+  return view
+    ? view.cellAt(x, y - view.cellHeight * TOUCH_AIM_ABOVE_CELLS)
+    : null;
 }
 
 function fingerPair() {
-  const [a, b] = pinch ? pinch.fingers.map((id) => touches.get(id)) : [...touches.values()];
+  const [a, b] = pinch
+    ? pinch.fingers.map((id) => touches.get(id))
+    : [...touches.values()];
   return a && b ? distanceAndMidpoint(a, b) : null;
 }
 
@@ -152,7 +194,10 @@ function startPinch() {
   endGesture();
   const pair = fingerPair()!;
   const [first, second] = touches.keys();
-  pinch = { startDistance: Math.max(1, pair.distance), fingers: [first!, second!] };
+  pinch = {
+    startDistance: Math.max(1, pair.distance),
+    fingers: [first!, second!],
+  };
   app.view?.pinchStart(pair.midpoint);
 }
 
@@ -209,7 +254,8 @@ function onPointerDown(e: PointerEvent) {
     isMouse,
     longPress: undefined,
   };
-  if (!isMouse) started.longPress = setTimeout(() => onLongPress(started), LONG_PRESS_MS);
+  if (!isMouse)
+    started.longPress = setTimeout(() => onLongPress(started), LONG_PRESS_MS);
   gesture = started;
   capturePointer(e.pointerId);
 }
@@ -236,7 +282,8 @@ function onLongPress(pressed: Gesture) {
   if (!cell || !view.frame) return;
   pressed.mode = "select";
   pressed.linkHit = linkAt(view.frame, cell.col, cell.row);
-  const initial = pressed.linkHit?.selection ?? wordAt(view.frame, cell.col, cell.row);
+  const initial =
+    pressed.linkHit?.selection ?? wordAt(view.frame, cell.col, cell.row);
   pressed.selectionAnchor = initial;
   setSelection(initial);
 }
@@ -254,7 +301,8 @@ function onPointerMove(e: PointerEvent) {
   const { view } = app;
   if (pinch) {
     const pair = fingerPair();
-    if (pair) view?.pinchMove(pair.distance / pinch.startDistance, pair.midpoint);
+    if (pair)
+      view?.pinchMove(pair.distance / pinch.startDistance, pair.midpoint);
     return;
   }
   if (!gesture) {
@@ -267,12 +315,18 @@ function onPointerMove(e: PointerEvent) {
   if (gesture.mode === "pane-swipe") return swipePane(gesture, e);
 
   const slop = gesture.isMouse ? TAP_SLOP_PX.mouse : TAP_SLOP_PX.touch;
-  const beyondSlop = Math.abs(e.clientY - gesture.start.y) >= slop || Math.abs(e.clientX - gesture.start.x) >= slop;
+  const beyondSlop =
+    Math.abs(e.clientY - gesture.start.y) >= slop ||
+    Math.abs(e.clientX - gesture.start.x) >= slop;
   if (!gesture.moved && !beyondSlop) return;
   gesture.moved = true;
   clearTimeout(gesture.longPress);
   if (gesture.isMouse) return startMouseSelection(gesture, e);
-  if (gesture.mode === "pending" && canStartPaneSwipe(gesture, e) && paneManager.beginSwipe(e.clientX - gesture.start.x)) {
+  if (
+    gesture.mode === "pending" &&
+    canStartPaneSwipe(gesture, e) &&
+    paneManager.beginSwipe(e.clientX - gesture.start.x)
+  ) {
     gesture.mode = "pane-swipe";
     return swipePane(gesture, e);
   }
@@ -302,8 +356,15 @@ function extendSelection(dragging: Gesture, e: PointerEvent) {
   const { view } = app;
   if (!view || !dragging.selectionAnchor) return;
   dragging.moved = true;
-  const aimAbove = dragging.isMouse ? 0 : view.cellHeight * TOUCH_AIM_ABOVE_CELLS;
-  setSelection(expandSelection(dragging.selectionAnchor, view.cellAt(e.clientX, e.clientY - aimAbove)));
+  const aimAbove = dragging.isMouse
+    ? 0
+    : view.cellHeight * TOUCH_AIM_ABOVE_CELLS;
+  setSelection(
+    expandSelection(
+      dragging.selectionAnchor,
+      view.cellAt(e.clientX, e.clientY - aimAbove),
+    ),
+  );
 }
 
 function startMouseSelection(dragging: Gesture, e: PointerEvent) {
@@ -311,8 +372,18 @@ function startMouseSelection(dragging: Gesture, e: PointerEvent) {
   if (!view || (e.buttons & PRIMARY_BUTTON_HELD) === 0) return;
   dragging.mode = "select";
   const start = view.cellAt(dragging.start.x, dragging.start.y);
-  dragging.selectionAnchor = { startCol: start.col, startRow: start.row, endCol: start.col, endRow: start.row };
-  setSelection(expandSelection(dragging.selectionAnchor, view.cellAt(e.clientX, e.clientY)));
+  dragging.selectionAnchor = {
+    startCol: start.col,
+    startRow: start.row,
+    endCol: start.col,
+    endRow: start.row,
+  };
+  setSelection(
+    expandSelection(
+      dragging.selectionAnchor,
+      view.cellAt(e.clientX, e.clientY),
+    ),
+  );
 }
 
 function swipe(swiping: Gesture, e: PointerEvent) {
@@ -320,10 +391,17 @@ function swipe(swiping: Gesture, e: PointerEvent) {
   if (!view) return;
   swiping.mode = "scroll";
   const now = e.timeStamp || performance.now();
-  const delta = { x: e.clientX - swiping.last.x, y: e.clientY - swiping.last.y };
+  const delta = {
+    x: e.clientX - swiping.last.x,
+    y: e.clientY - swiping.last.y,
+  };
   swiping.last = pointOf(e);
   const unpannedY = view.zoomLevel > 1 ? view.panBy(delta) : delta.y;
-  swiping.velocityY = sampleVelocity(swiping.velocityY, unpannedY, now - swiping.lastScrollTime);
+  swiping.velocityY = sampleVelocity(
+    swiping.velocityY,
+    unpannedY,
+    now - swiping.lastScrollTime,
+  );
   swiping.lastScrollTime = now;
   swiping.pendingScrollPx += unpannedY;
   const lines = Math.trunc(swiping.pendingScrollPx / view.cellHeight);
@@ -347,7 +425,8 @@ function nextTapCount(point: Point, now: number): number {
   const chained =
     tapChain !== null &&
     now - tapChain.time <= TAP_CHAIN_MS &&
-    Math.hypot(point.x - tapChain.point.x, point.y - tapChain.point.y) <= TAP_CHAIN_RADIUS_PX;
+    Math.hypot(point.x - tapChain.point.x, point.y - tapChain.point.y) <=
+      TAP_CHAIN_RADIUS_PX;
   const count = chained ? tapChain!.count + 1 : 1;
   tapChain = { count, time: now, point };
   return count;
@@ -377,7 +456,12 @@ function onPointerUp(e: PointerEvent) {
   if (ended.mode === "app-drag") {
     tapChain = null;
     const { appStart, appCell } = ended;
-    if (appStart && appCell && (appStart.col !== appCell.col || appStart.row !== appCell.row)) showAppRange(appStart, appCell);
+    if (
+      appStart &&
+      appCell &&
+      (appStart.col !== appCell.col || appStart.row !== appCell.row)
+    )
+      showAppRange(appStart, appCell);
     return;
   }
   if (ended.mode === "pane-swipe") {
@@ -392,7 +476,12 @@ function onPointerUp(e: PointerEvent) {
   if (ended.mode === "scroll") {
     tapChain = null;
     const idleMs = (e.timeStamp || performance.now()) - ended.lastScrollTime;
-    if (!ended.isMouse && app.view && app.view.zoomLevel <= 1 && shouldStartMomentum(ended.velocityY, idleMs)) {
+    if (
+      !ended.isMouse &&
+      app.view &&
+      app.view.zoomLevel <= 1 &&
+      shouldStartMomentum(ended.velocityY, idleMs)
+    ) {
       startScrollMomentum(ended.velocityY, ended.last);
     }
     return;
@@ -443,7 +532,8 @@ function onWheel(e: WheelEvent) {
   if (!view) return;
   e.preventDefault();
   clearAppRange();
-  wheelPx += e.deltaMode === LINE_DELTA_MODE ? e.deltaY * view.cellHeight : e.deltaY;
+  wheelPx +=
+    e.deltaMode === LINE_DELTA_MODE ? e.deltaY * view.cellHeight : e.deltaY;
   const lines = Math.trunc(wheelPx / view.cellHeight);
   if (!lines) return;
   wheelPx -= lines * view.cellHeight;

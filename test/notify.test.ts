@@ -8,7 +8,9 @@ import { RexControl } from "../web/src/rex";
 
 const sock = rexSocketPath();
 const rexIsRunning = existsSync(sock);
-const sockLinkDir = rexIsRunning ? mkdtempSync(join(tmpdir(), "rex-web-notify-sock-")) : "";
+const sockLinkDir = rexIsRunning
+  ? mkdtempSync(join(tmpdir(), "rex-web-notify-sock-"))
+  : "";
 const url = rexIsRunning ? rexSocketUrl(sock, sockLinkDir) : (p: string) => p;
 const sleep = (ms: number) => Bun.sleep(ms);
 
@@ -16,7 +18,8 @@ const NOTIFIER_BASELINE_MS = 5_500;
 const UNREACHABLE_PUSH_SERVICE = {
   endpoint: "https://127.0.0.1:9/push",
   keys: {
-    p256dh: "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM",
+    p256dh:
+      "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM",
     auth: "tBHItJI5svbpez7KI4CCXg",
   },
 };
@@ -29,15 +32,26 @@ let blockId = "";
 const sent: any[] = [];
 
 async function write(data: string) {
-  await rex.call("block.method", { session_id: sessionId, block_id: blockId, method: "write", args: { data } });
+  await rex.call("block.method", {
+    session_id: sessionId,
+    block_id: blockId,
+    method: "write",
+    args: { data },
+  });
 }
 
 async function screen(): Promise<string> {
-  const res = await rex.call("block.method", { session_id: sessionId, block_id: blockId, method: "format", args: { format: "text" } });
+  const res = await rex.call("block.method", {
+    session_id: sessionId,
+    block_id: blockId,
+    method: "format",
+    args: { format: "text" },
+  });
   return String(res.content ?? "");
 }
 
-const reportStatusCommand = (fields: string) => `printf '\\e]7501;${fields}\\e\\\\'`;
+const reportStatusCommand = (fields: string) =>
+  `printf '\\e]7501;${fields}\\e\\\\'`;
 const echoKeystrokesCommand = "stty -icanon; command cat -v";
 
 async function until<T>(fn: () => T | undefined, ms = 8000): Promise<T> {
@@ -50,25 +64,41 @@ async function until<T>(fn: () => T | undefined, ms = 8000): Promise<T> {
   }
 }
 
-const promptPush = () => until(() => sent.find((p) => p.blockId === blockId && p.token));
+const promptPush = () =>
+  until(() => sent.find((p) => p.blockId === blockId && p.token));
 
 beforeAll(async () => {
   if (!rexIsRunning) return;
   process.env.REX_WEB_PUSH_MAC_IDLE_SECS = "0";
-  rex = new RexControl(url("/api/control"), { name: "rex-web-test", version: "0", platform: "other" });
+  rex = new RexControl(url("/api/control"), {
+    name: "rex-web-test",
+    version: "0",
+    platform: "other",
+  });
   await rex.connect();
   const created = await rex.call("session.create", {
     label: "rex-web-notify-test",
-    initial_windows: [{ window_label: "t", layout: { block: { flavor: "com.superlogical.terminal.shell" } } }],
+    initial_windows: [
+      {
+        window_label: "t",
+        layout: { block: { flavor: "com.superlogical.terminal.shell" } },
+      },
+    ],
   });
   sessionId = created.session_id;
   const view = await rex.call("session.attach", { session_id: sessionId });
-  blockId = view.view?.windows?.[0]?.focused_block_id ?? view.windows?.[0]?.focused_block_id;
+  blockId =
+    view.view?.windows?.[0]?.focused_block_id ??
+    view.windows?.[0]?.focused_block_id;
   await sleep(800);
   await write(`clear; ${echoKeystrokesCommand}\n`);
 
   const stateDir = mkdtempSync(join(tmpdir(), "rex-web-notify-"));
-  notifier = await startNotifier({ stateDir, controlUrl: url("/api/control"), onPayload: (payload) => sent.push(payload) });
+  notifier = await startNotifier({
+    stateDir,
+    controlUrl: url("/api/control"),
+    onPayload: (payload) => sent.push(payload),
+  });
   await notifier.subscribe(UNREACHABLE_PUSH_SERVICE);
   await sleep(NOTIFIER_BASELINE_MS);
 }, 20000);
@@ -76,49 +106,84 @@ beforeAll(async () => {
 afterAll(async () => {
   if (sockLinkDir) rmSync(sockLinkDir, { recursive: true, force: true });
   if (!rexIsRunning) return;
-  if (sessionId) await rex.call("session.destroy", { session_id: sessionId }).catch(() => {});
+  if (sessionId)
+    await rex
+      .call("session.destroy", { session_id: sessionId })
+      .catch(() => {});
   rex.close();
 });
 
-test.skipIf(!rexIsRunning)("a permission prompt can be answered from the notification", async () => {
-  await write(CTRL_C);
-  await write(`${reportStatusCommand("state=working:app=claude-code")}\n`);
-  await sleep(1200);
-  await write(`${reportStatusCommand("state=blocked:kind=permission:app=claude-code:msg=Run ls?")}; ${echoKeystrokesCommand}\n`);
+test.skipIf(!rexIsRunning)(
+  "a permission prompt can be answered from the notification",
+  async () => {
+    await write(CTRL_C);
+    await write(`${reportStatusCommand("state=working:app=claude-code")}\n`);
+    await sleep(1200);
+    await write(
+      `${reportStatusCommand("state=blocked:kind=permission:app=claude-code:msg=Run ls?")}; ${echoKeystrokesCommand}\n`,
+    );
 
-  const push = await promptPush();
-  expect(push.actions.map((a: any) => a.action)).toEqual(["allow", "deny"]);
-  expect(push.title).toContain("許可待ち");
+    const push = await promptPush();
+    expect(push.actions.map((a: any) => a.action)).toEqual(["allow", "deny"]);
+    expect(push.title).toContain("許可待ち");
 
-  expect(await notifier.answerPrompt(push.token, "allow")).toEqual({ ok: true });
-  await until(async () => ((await screen()).includes("1") ? true : undefined) as any);
-  expect(await screen()).toMatch(/cat -v\n1/);
+    expect(await notifier.answerPrompt(push.token, "allow")).toEqual({
+      ok: true,
+    });
+    await until(
+      async () => ((await screen()).includes("1") ? true : undefined) as any,
+    );
+    expect(await screen()).toMatch(/cat -v\n1/);
 
-  expect(await notifier.answerPrompt(push.token, "allow")).toEqual({ ok: false, reason: "unknown" });
-}, 30000);
+    expect(await notifier.answerPrompt(push.token, "allow")).toEqual({
+      ok: false,
+      reason: "unknown",
+    });
+  },
+  30000,
+);
 
-test.skipIf(!rexIsRunning)("an answer is not sent once the prompt is gone", async () => {
-  sent.length = 0;
-  await write(CTRL_C);
-  await write(`${reportStatusCommand("state=working:app=claude-code")}\n`);
-  await sleep(1200);
-  await write(`${reportStatusCommand("state=blocked:kind=permission:app=claude-code:msg=Edit file?")}\n`);
-  const push = await promptPush();
-  await write(`${reportStatusCommand("state=working:app=claude-code")}\n`);
-  await sleep(800);
-  expect(await notifier.answerPrompt(push.token, "allow")).toEqual({ ok: false, reason: "changed" });
-}, 30000);
+test.skipIf(!rexIsRunning)(
+  "an answer is not sent once the prompt is gone",
+  async () => {
+    sent.length = 0;
+    await write(CTRL_C);
+    await write(`${reportStatusCommand("state=working:app=claude-code")}\n`);
+    await sleep(1200);
+    await write(
+      `${reportStatusCommand("state=blocked:kind=permission:app=claude-code:msg=Edit file?")}\n`,
+    );
+    const push = await promptPush();
+    await write(`${reportStatusCommand("state=working:app=claude-code")}\n`);
+    await sleep(800);
+    expect(await notifier.answerPrompt(push.token, "allow")).toEqual({
+      ok: false,
+      reason: "changed",
+    });
+  },
+  30000,
+);
 
-test.skipIf(!rexIsRunning)("a done notification without msg includes window label and terminal snippet", async () => {
-  sent.length = 0;
-  await write(CTRL_C);
-  await write("export PS1=''\n");
-  await write(`${reportStatusCommand("state=working:app=claude-code")}\n`);
-  await sleep(1200);
-  await write(`clear; printf 'デプロイが完了しました\\n'; ${reportStatusCommand("state=done:app=claude-code")}\n`);
+test.skipIf(!rexIsRunning)(
+  "a done notification without msg includes window label and terminal snippet",
+  async () => {
+    sent.length = 0;
+    await write(CTRL_C);
+    await write("export PS1=''\n");
+    await write(`${reportStatusCommand("state=working:app=claude-code")}\n`);
+    await sleep(1200);
+    await write(
+      `clear; printf 'デプロイが完了しました\\n'; ${reportStatusCommand("state=done:app=claude-code")}\n`,
+    );
 
-  const push = await until(() => sent.find((p) => p.blockId === blockId && String(p.title).includes("完了")));
-  expect(push.title).toBe("rex-web-notify-test / t: 完了");
-  expect(push.body).toContain("Claude Code");
-  expect(push.body).toContain("デプロイが完了しました");
-}, 30000);
+    const push = await until(() =>
+      sent.find(
+        (p) => p.blockId === blockId && String(p.title).includes("完了"),
+      ),
+    );
+    expect(push.title).toBe("rex-web-notify-test / t: 完了");
+    expect(push.body).toContain("Claude Code");
+    expect(push.body).toContain("デプロイが完了しました");
+  },
+  30000,
+);

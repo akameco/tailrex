@@ -1,12 +1,7 @@
-[fmt]
-printWidth = 120
-semi = true
-singleQuote = false
-
 [test]
 preload = ["./test/isolated-rex.ts"]
 
-[lint.rules]
-"no-empty" = ["warn", { allowEmptyCatch = true }]
-"no-control-regex" = "off"
-"@typescript-eslint/no-explicit-any" = "off"
+# Empty on purpose: without these, bun fmt and bun lint take [fmt] and [lint] from a bunfig.toml in a parent directory.
+[fmt]
+
+[lint]

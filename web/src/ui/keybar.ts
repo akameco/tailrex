@@ -9,7 +9,11 @@ import {
   type ArrowKey,
   type KeyGestureKind,
 } from "../core/keybar-gesture";
-import { isKeybarExpanded, keyboardWasDismissed, type KeyboardSighting } from "../core/keybar-state";
+import {
+  isKeybarExpanded,
+  keyboardWasDismissed,
+  type KeyboardSighting,
+} from "../core/keybar-state";
 import { $, cx, h } from "../dom";
 import { t } from "../i18n";
 import type { Mods } from "../input";
@@ -125,8 +129,18 @@ function editTextKeys(pairIndex: 0 | 1) {
   const base = pairIndex * 2;
   const tapFallback = DEFAULT_TEXT_KEYS[base]!;
   const flickFallback = DEFAULT_TEXT_KEYS[base + 1]!;
-  const tapField = h("input", { className: "field", name: "tap", value: keys[base], autocomplete: "off" });
-  const flickField = h("input", { className: "field", name: "flick", value: keys[base + 1], autocomplete: "off" });
+  const tapField = h("input", {
+    className: "field",
+    name: "tap",
+    value: keys[base],
+    autocomplete: "off",
+  });
+  const flickField = h("input", {
+    className: "field",
+    name: "flick",
+    value: keys[base + 1],
+    autocomplete: "off",
+  });
 
   if (root.open) root.close();
   root.replaceChildren(
@@ -152,13 +166,31 @@ function editTextKeys(pairIndex: 0 | 1) {
           `Leave empty to reset to "${tapFallback}" and "${flickFallback}".`,
         ),
       ),
-      h("label", { className: "kb-edit-label" }, h("span", {}, t("タップ", "Tap")), tapField),
-      h("label", { className: "kb-edit-label" }, h("span", {}, t("上フリック", "Flick up")), flickField),
+      h(
+        "label",
+        { className: "kb-edit-label" },
+        h("span", {}, t("タップ", "Tap")),
+        tapField,
+      ),
+      h(
+        "label",
+        { className: "kb-edit-label" },
+        h("span", {}, t("上フリック", "Flick up")),
+        flickField,
+      ),
       h(
         "div",
         { className: "dialog-actions" },
-        h("button", { formnovalidate: true, value: "", className: "btn" }, t("キャンセル", "Cancel")),
-        h("button", { value: "ok", className: "btn btn-primary" }, t("保存", "Save")),
+        h(
+          "button",
+          { formnovalidate: true, value: "", className: "btn" },
+          t("キャンセル", "Cancel"),
+        ),
+        h(
+          "button",
+          { value: "ok", className: "btn btn-primary" },
+          t("保存", "Save"),
+        ),
       ),
     ),
   );
@@ -173,7 +205,10 @@ function showPopup(anchor: HTMLElement, text: string, flick = false) {
   popup.classList.toggle("is-flick", flick);
   popup.classList.add("is-visible");
   const halfWidth = Math.max(22, popup.offsetWidth / 2);
-  const center = Math.min(Math.max(rect.left + rect.width / 2, halfWidth + POPUP_MARGIN_PX), innerWidth - halfWidth - POPUP_MARGIN_PX);
+  const center = Math.min(
+    Math.max(rect.left + rect.width / 2, halfWidth + POPUP_MARGIN_PX),
+    innerWidth - halfWidth - POPUP_MARGIN_PX,
+  );
   popup.style.left = `${Math.round(center)}px`;
   popup.style.top = `${Math.round(rect.top - POPUP_GAP_PX)}px`;
 }
@@ -185,7 +220,9 @@ function hidePopup() {
 
 function applyTrackPage(page: 0 | 1, dragDx = 0) {
   if (!trackEl) return;
-  trackEl.style.transform = dragDx ? `translateX(calc(${-page * 50}% + ${dragDx}px))` : `translateX(${-page * 50}%)`;
+  trackEl.style.transform = dragDx
+    ? `translateX(calc(${-page * 50}% + ${dragDx}px))`
+    : `translateX(${-page * 50}%)`;
 }
 
 export function goToPage(page: 0 | 1) {
@@ -194,7 +231,12 @@ export function goToPage(page: 0 | 1) {
   applyTrackPage(page);
   if (dotsBtnEl) {
     dotsBtnEl.dataset.page = String(page);
-    dotsBtnEl.setAttribute("aria-label", page === 0 ? t("拡張キーを表示", "Show extra keys") : t("基本キーに戻る", "Back to main keys"));
+    dotsBtnEl.setAttribute(
+      "aria-label",
+      page === 0
+        ? t("拡張キーを表示", "Show extra keys")
+        : t("基本キーに戻る", "Back to main keys"),
+    );
   }
 }
 
@@ -220,7 +262,12 @@ function syncKeyboardState() {
 }
 
 const labelContent = (label: string) =>
-  WORD_LABEL.test(label) ? [h("span", { className: "kb-cap" }, label[0]), h("span", { className: "kb-rest" }, label.slice(1))] : [label];
+  WORD_LABEL.test(label)
+    ? [
+        h("span", { className: "kb-cap" }, label[0]),
+        h("span", { className: "kb-rest" }, label.slice(1)),
+      ]
+    : [label];
 
 function attachStandardKeyEvents(button: HTMLButtonElement, key: KeyDef) {
   let pointerId: number | null = null;
@@ -249,7 +296,8 @@ function attachStandardKeyEvents(button: HTMLButtonElement, key: KeyDef) {
     hidePopup();
     if (pointerId !== null) {
       try {
-        if (button.hasPointerCapture(pointerId)) button.releasePointerCapture(pointerId);
+        if (button.hasPointerCapture(pointerId))
+          button.releasePointerCapture(pointerId);
       } catch {}
     }
     pointerId = null;
@@ -258,7 +306,11 @@ function attachStandardKeyEvents(button: HTMLButtonElement, key: KeyDef) {
   const popupTextFor = (flicked: boolean): string => {
     if (key.kind === "mod") return key.label;
     if (flicked && key.flick) return key.flick.popup ?? key.flick.hint;
-    return (typeof key.popupLabel === "function" ? key.popupLabel() : key.popupLabel) ?? key.label;
+    return (
+      (typeof key.popupLabel === "function"
+        ? key.popupLabel()
+        : key.popupLabel) ?? key.label
+    );
   };
 
   button.addEventListener("pointerdown", (e) => {
@@ -304,7 +356,11 @@ function attachStandardKeyEvents(button: HTMLButtonElement, key: KeyDef) {
       return;
     }
 
-    const next = classifyKeyGesture(dx, dy, key.kind !== "mod" && Boolean(key.flick));
+    const next = classifyKeyGesture(
+      dx,
+      dy,
+      key.kind !== "mod" && Boolean(key.flick),
+    );
     if (next === "page-swipe") {
       gesture = "page-swipe";
       clearTimers();
@@ -366,7 +422,10 @@ function attachStandardKeyEvents(button: HTMLButtonElement, key: KeyDef) {
 
 function keyButton(key: KeyDef): HTMLButtonElement {
   const isMod = key.kind === "mod";
-  const spokenLabel = key.kind !== "mod" ? (key.ariaLabel ?? (key.icon ? key.label : null)) : null;
+  const spokenLabel =
+    key.kind !== "mod"
+      ? (key.ariaLabel ?? (key.icon ? key.label : null))
+      : null;
   const button = h(
     "button",
     {
@@ -375,8 +434,16 @@ function keyButton(key: KeyDef): HTMLButtonElement {
       "aria-label": spokenLabel,
       title: spokenLabel,
     },
-    ...(key.kind !== "mod" && key.icon ? [icon(key.icon)] : labelContent(key.label)),
-    key.kind !== "mod" && key.flick ? h("span", { className: "kb-sub", "aria-hidden": "true" }, key.flick.hint) : null,
+    ...(key.kind !== "mod" && key.icon
+      ? [icon(key.icon)]
+      : labelContent(key.label)),
+    key.kind !== "mod" && key.flick
+      ? h(
+          "span",
+          { className: "kb-sub", "aria-hidden": "true" },
+          key.flick.hint,
+        )
+      : null,
   );
   if (isMod) modButtons.set(key.mod, button);
   if (key.area === "kb-keyboard") keyboardBtnEl = button;
@@ -385,16 +452,35 @@ function keyButton(key: KeyDef): HTMLButtonElement {
 }
 
 function createCursorPad(): HTMLDivElement {
-  const upZone = h("span", { className: "kb-pad-half", "data-zone": "up" }, icon("up"));
-  const downZone = h("span", { className: "kb-pad-half", "data-zone": "down" }, icon("down"));
-  const leftEdge = h("span", { className: "kb-pad-edge kb-pad-left", "aria-hidden": "true" }, icon("chevronLeft"));
-  const rightEdge = h("span", { className: "kb-pad-edge kb-pad-right", "aria-hidden": "true" }, icon("chevronRight"));
+  const upZone = h(
+    "span",
+    { className: "kb-pad-half", "data-zone": "up" },
+    icon("up"),
+  );
+  const downZone = h(
+    "span",
+    { className: "kb-pad-half", "data-zone": "down" },
+    icon("down"),
+  );
+  const leftEdge = h(
+    "span",
+    { className: "kb-pad-edge kb-pad-left", "aria-hidden": "true" },
+    icon("chevronLeft"),
+  );
+  const rightEdge = h(
+    "span",
+    { className: "kb-pad-edge kb-pad-right", "aria-hidden": "true" },
+    icon("chevronRight"),
+  );
   const pad = h(
     "div",
     {
       className: "kb kb-cursor-pad",
       role: "group",
-      "aria-label": t("カーソルパッド（タップで上下、ドラッグで全方向）", "Cursor pad (tap for up/down, drag for all directions)"),
+      "aria-label": t(
+        "カーソルパッド（タップで上下、ドラッグで全方向）",
+        "Cursor pad (tap for up/down, drag for all directions)",
+      ),
     },
     leftEdge,
     upZone,
@@ -426,7 +512,8 @@ function createCursorPad(): HTMLDivElement {
     hidePopup();
     if (pointerId !== null) {
       try {
-        if (pad.hasPointerCapture(pointerId)) pad.releasePointerCapture(pointerId);
+        if (pad.hasPointerCapture(pointerId))
+          pad.releasePointerCapture(pointerId);
       } catch {}
     }
     pointerId = null;
@@ -497,13 +584,17 @@ function createCursorPad(): HTMLDivElement {
   return pad;
 }
 
-function buildPages(texts: [string, string, string, string]): { main: KeyDef[]; extra: KeyDef[] } {
+function buildPages(texts: [string, string, string, string]): {
+  main: KeyDef[];
+  extra: KeyDef[];
+} {
   const main: KeyDef[] = [
     {
       kind: "action",
       area: "kb-keyboard",
       label: t("キーボード", "Keyboard"),
-      popupLabel: () => (keyboardOpen ? t("閉じる", "Hide") : t("入力", "Keys")),
+      popupLabel: () =>
+        keyboardOpen ? t("閉じる", "Hide") : t("入力", "Keys"),
       icon: "keyboard",
       flick: { hint: "⋯", popup: t("拡張", "More"), run: () => goToPage(1) },
       tap: toggleSoftKeyboard,
@@ -512,21 +603,31 @@ function buildPages(texts: [string, string, string, string]): { main: KeyDef[]; 
       kind: "action",
       area: "kb-esc",
       label: "Esc",
-      flick: { hint: "^C", run: () => pressKey(CTRL_C.key, CTRL_C.mods, CTRL_C.codepoint) },
+      flick: {
+        hint: "^C",
+        run: () => pressKey(CTRL_C.key, CTRL_C.mods, CTRL_C.codepoint),
+      },
       tap: () => input.pressKey("escape"),
     },
     {
       kind: "action",
       area: "kb-tab",
       label: "Tab",
-      flick: { hint: "⇧", popup: "⇧Tab", run: () => input.pressKey("tab", "shift") },
+      flick: {
+        hint: "⇧",
+        popup: "⇧Tab",
+        run: () => input.pressKey("tab", "shift"),
+      },
       tap: () => input.pressKey("tab"),
     },
     {
       kind: "text",
       area: "kb-text",
       label: texts[0],
-      ariaLabel: t(`文字入力 ${texts[0]}（上フリックで ${texts[1]}、長押しで変更）`, `Type ${texts[0]} (flick up for ${texts[1]}, hold to edit)`),
+      ariaLabel: t(
+        `文字入力 ${texts[0]}（上フリックで ${texts[1]}、長押しで変更）`,
+        `Type ${texts[0]} (flick up for ${texts[1]}, hold to edit)`,
+      ),
       flick: { hint: texts[1], run: () => input.typeText(texts[1]) },
       tap: () => input.typeText(texts[0]),
       longPress: () => editTextKeys(0),
@@ -535,7 +636,10 @@ function buildPages(texts: [string, string, string, string]): { main: KeyDef[]; 
       kind: "text",
       area: "kb-text-dash",
       label: texts[2],
-      ariaLabel: t(`文字入力 ${texts[2]}（上フリックで ${texts[3]}、長押しで変更）`, `Type ${texts[2]} (flick up for ${texts[3]}, hold to edit)`),
+      ariaLabel: t(
+        `文字入力 ${texts[2]}（上フリックで ${texts[3]}、長押しで変更）`,
+        `Type ${texts[2]} (flick up for ${texts[3]}, hold to edit)`,
+      ),
       flick: { hint: texts[3], run: () => input.typeText(texts[3]) },
       tap: () => input.typeText(texts[2]),
       longPress: () => editTextKeys(1),
@@ -574,14 +678,20 @@ function buildPages(texts: [string, string, string, string]): { main: KeyDef[]; 
       kind: "action",
       area: "kb-ctrlc",
       label: "^C",
-      flick: { hint: "^D", run: () => pressKey(CTRL_D.key, CTRL_D.mods, CTRL_D.codepoint) },
+      flick: {
+        hint: "^D",
+        run: () => pressKey(CTRL_D.key, CTRL_D.mods, CTRL_D.codepoint),
+      },
       tap: () => pressKey(CTRL_C.key, CTRL_C.mods, CTRL_C.codepoint),
     },
     {
       kind: "action",
       area: "kb-ctrlr",
       label: "^R",
-      flick: { hint: "^L", run: () => pressKey(CTRL_L.key, CTRL_L.mods, CTRL_L.codepoint) },
+      flick: {
+        hint: "^L",
+        run: () => pressKey(CTRL_L.key, CTRL_L.mods, CTRL_L.codepoint),
+      },
       tap: () => pressKey(CTRL_R.key, CTRL_R.mods, CTRL_R.codepoint),
     },
     { kind: "mod", area: "kb-ctrl", label: "Ctrl", mod: "ctrl" },
@@ -619,7 +729,11 @@ export function renderKeybar() {
     keyButton(enter!),
   );
 
-  const extraPage = h("div", { className: "kb-page kb-page-extra" }, ...extra.map((def) => keyButton(def)));
+  const extraPage = h(
+    "div",
+    { className: "kb-page kb-page-extra" },
+    ...extra.map((def) => keyButton(def)),
+  );
 
   trackEl = h("div", { className: "kb-track" }, mainPage, extraPage);
   viewportEl = h("div", { className: "kb-viewport" }, trackEl);

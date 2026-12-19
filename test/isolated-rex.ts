@@ -12,7 +12,16 @@ process.env.REX_WEB_SOCKET = socketPath;
 const rexBin = Bun.which("rex");
 const server = rexBin
   ? Bun.spawn(
-      [rexBin, "server", "run", "--listen", `unix://${socketPath}`, "--state-dir", join(dir, "state"), "--restore=false"],
+      [
+        rexBin,
+        "server",
+        "run",
+        "--listen",
+        `unix://${socketPath}`,
+        "--state-dir",
+        join(dir, "state"),
+        "--restore=false",
+      ],
       { stdout: "ignore", stderr: "ignore" },
     )
   : null;
@@ -25,7 +34,12 @@ afterAll(async () => {
 
 async function waitForSocket(timeoutMs = 5000) {
   const deadline = Date.now() + timeoutMs;
-  while (!existsSync(socketPath) && server?.exitCode === null && Date.now() < deadline) await Bun.sleep(50);
+  while (
+    !existsSync(socketPath) &&
+    server?.exitCode === null &&
+    Date.now() < deadline
+  )
+    await Bun.sleep(50);
 }
 
 await waitForSocket();

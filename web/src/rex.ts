@@ -15,11 +15,16 @@ export type SessionEvent = { session_id: string; event: RexEvent };
 export type ControlState = "connecting" | "open" | "closed";
 export type SocketFactory = (url: string, protocol: string) => WebSocket;
 
-const browserSocket: SocketFactory = (url, protocol) => new WebSocket(url, protocol);
-const backoff = (attempt: number, base: number, max: number) => Math.min(max, base * 2 ** attempt);
+const browserSocket: SocketFactory = (url, protocol) =>
+  new WebSocket(url, protocol);
+const backoff = (attempt: number, base: number, max: number) =>
+  Math.min(max, base * 2 ** attempt);
 
 type ClientInfo = { name: string; version: string; platform: string };
-type Pending = { resolve: (value: any) => void; reject: (error: Error) => void };
+type Pending = {
+  resolve: (value: any) => void;
+  reject: (error: Error) => void;
+};
 
 const PROBE_METHOD = "session.list";
 const PROBE_TIMEOUT_MS = 4000;
@@ -83,7 +88,8 @@ export class RexControl {
       this.#ws = null;
       this.#abandon = null;
       this.#stopProbe();
-      for (const { reject } of this.#pending.values()) reject(new Error("connection closed"));
+      for (const { reject } of this.#pending.values())
+        reject(new Error("connection closed"));
       this.#pending.clear();
       this.#setState("closed");
       if (!welcomed) welcome.reject(new Error("could not connect to Rex"));
@@ -99,7 +105,9 @@ export class RexControl {
           type: "hello",
           api_revision: API_REVISION,
           client: { kind: "app", ...this.client },
-          ...(this.#reconnectToken && { reconnect_token: this.#reconnectToken }),
+          ...(this.#reconnectToken && {
+            reconnect_token: this.#reconnectToken,
+          }),
         }),
       );
 
@@ -164,7 +172,13 @@ export class RexControl {
 
   probe({ quietForMs = 0, timeoutMs = PROBE_TIMEOUT_MS } = {}) {
     const ws = this.#ws;
-    if (!ws || this.#stopped || this.#probeTimer || Date.now() - this.#heardAt < quietForMs) return;
+    if (
+      !ws ||
+      this.#stopped ||
+      this.#probeTimer ||
+      Date.now() - this.#heardAt < quietForMs
+    )
+      return;
     const wasOpen = this.state === "open";
     if (wasOpen) this.call(PROBE_METHOD).catch(() => {});
     this.#probeTimer = setTimeout(
@@ -187,7 +201,8 @@ export class RexControl {
     clearTimeout(this.#reconnectTimer);
     this.#reconnectTimer = undefined;
     this.#abandon = null;
-    for (const { reject } of this.#pending.values()) reject(new Error("connection closed"));
+    for (const { reject } of this.#pending.values())
+      reject(new Error("connection closed"));
     this.#pending.clear();
     const ws = this.#ws;
     this.#ws = null;
@@ -197,11 +212,19 @@ export class RexControl {
 
   call<T = any>(method: string, payload?: unknown): Promise<T> {
     const ws = this.#ws;
-    if (!ws || this.state !== "open") return Promise.reject(new Error("not connected"));
+    if (!ws || this.state !== "open")
+      return Promise.reject(new Error("not connected"));
     const id = String(this.#nextRequestId++);
     const { promise, resolve, reject } = Promise.withResolvers<T>();
     this.#pending.set(id, { resolve, reject });
-    ws.send(JSON.stringify({ type: "request", id, method, ...(payload !== undefined && { payload }) }));
+    ws.send(
+      JSON.stringify({
+        type: "request",
+        id,
+        method,
+        ...(payload !== undefined && { payload }),
+      }),
+    );
     return promise;
   }
 }
@@ -214,31 +237,67 @@ function parseJson(text: string): any {
   }
 }
 
-const DataFrame = { hello: 0x01, resume: 0x02, welcome: 0x81, reject: 0x82 } as const;
+const DataFrame = {
+  hello: 0x01,
+  resume: 0x02,
+  welcome: 0x81,
+  reject: 0x82,
+} as const;
 const TICKET_BYTES = 16;
 const RESUME_TOKEN_BYTES = 16;
 const WELCOME_NONCE_OFFSET = 24;
 const WELCOME_MIN_BYTES = 32;
 const MAX_RESUME_ATTEMPTS = 5;
 
-const CloseCode = { normal: 1000, policy: 1008, internalError: 1011, tryAgainLater: 1013, blockClosed: 4000 } as const;
-const FATAL_CLOSE_CODES = new Set<number>([CloseCode.policy, CloseCode.internalError, CloseCode.tryAgainLater]);
+const CloseCode = {
+  normal: 1000,
+  policy: 1008,
+  internalError: 1011,
+  tryAgainLater: 1013,
+  blockClosed: 4000,
+} as const;
+const FATAL_CLOSE_CODES = new Set<number>([
+  CloseCode.policy,
+  CloseCode.internalError,
+  CloseCode.tryAgainLater,
+]);
 
 export type RexMessage =
-  | { type: "resize"; cols: number; rows: number; cell_width_px?: number; cell_height_px?: number; owner?: string | null }
-  | { type: "theme"; foreground?: string; background?: string; cursor?: string; palette?: string[]; scheme?: string }
+  | {
+      type: "resize";
+      cols: number;
+      rows: number;
+      cell_width_px?: number;
+      cell_height_px?: number;
+      owner?: string | null;
+    }
+  | {
+      type: "theme";
+      foreground?: string;
+      background?: string;
+      cursor?: string;
+      palette?: string[];
+      scheme?: string;
+    }
   | { type: "child_exited"; exit_code: number }
   | { type: string; [key: string]: unknown };
 
 const ESC = 0x1b;
 const STRING_TERMINATOR_FINAL = 0x5c;
-const REX_APC_PREFIX = Uint8Array.from([ESC, 0x5f, ...new TextEncoder().encode("rex1;")]);
+const REX_APC_PREFIX = Uint8Array.from([
+  ESC,
+  0x5f,
+  ...new TextEncoder().encode("rex1;"),
+]);
 const STRING_TERMINATOR = Uint8Array.of(ESC, STRING_TERMINATOR_FINAL);
 const EMPTY_BYTES = new Uint8Array(0);
 const MAX_APC_BYTES = 256 * 1024;
 const utf8Decoder = new TextDecoder();
 
-function concatBytes(chunks: readonly Uint8Array[], totalBytes: number): Uint8Array {
+function concatBytes(
+  chunks: readonly Uint8Array[],
+  totalBytes: number,
+): Uint8Array {
   if (chunks.length === 1) return chunks[0]!;
   const out = new Uint8Array(totalBytes);
   let offset = 0;
@@ -252,7 +311,13 @@ function concatBytes(chunks: readonly Uint8Array[], totalBytes: number): Uint8Ar
 export function buildTicketHello(ticket: string): Uint8Array<ArrayBuffer> {
   const hello = new Uint8Array(1 + TICKET_BYTES);
   hello[0] = DataFrame.hello;
-  hello.set(Uint8Array.fromBase64(ticket, { alphabet: "base64url" }).subarray(0, TICKET_BYTES), 1);
+  hello.set(
+    Uint8Array.fromBase64(ticket, { alphabet: "base64url" }).subarray(
+      0,
+      TICKET_BYTES,
+    ),
+    1,
+  );
   return hello;
 }
 
@@ -270,12 +335,18 @@ export class ApcFilter {
 
   push(chunk: Uint8Array): void {
     if (!chunk.length) return;
-    if (this.#held.length === 0 && !this.#insideApc && chunk.indexOf(ESC) === -1) {
+    if (
+      this.#held.length === 0 &&
+      !this.#insideApc &&
+      chunk.indexOf(ESC) === -1
+    ) {
       this.onOutput(chunk);
       return;
     }
 
-    const bytes = this.#held.length ? concatBytes([this.#held, chunk], this.#held.length + chunk.length) : chunk;
+    const bytes = this.#held.length
+      ? concatBytes([this.#held, chunk], this.#held.length + chunk.length)
+      : chunk;
     this.#held = EMPTY_BYTES;
     const outputChunks: Uint8Array[] = [];
     let outputBytes = 0;
@@ -335,7 +406,8 @@ export class ApcFilter {
           const body = utf8Decoder.decode(bodyBytes);
           const separator = body.indexOf(";");
           const nonce = separator >= 0 ? body.slice(0, separator) : "";
-          const message = nonce === this.nonce ? parseJson(body.slice(separator + 1)) : null;
+          const message =
+            nonce === this.nonce ? parseJson(body.slice(separator + 1)) : null;
           if (message) {
             this.onMessage(message);
           } else {
@@ -386,7 +458,12 @@ export class ApcFilter {
 
 function matchingPrefixLength(bytes: Uint8Array, at: number) {
   let length = 0;
-  while (length < REX_APC_PREFIX.length && at + length < bytes.length && bytes[at + length] === REX_APC_PREFIX[length]) length++;
+  while (
+    length < REX_APC_PREFIX.length &&
+    at + length < bytes.length &&
+    bytes[at + length] === REX_APC_PREFIX[length]
+  )
+    length++;
   return length;
 }
 
@@ -429,7 +506,10 @@ export class DataStream {
       if (welcomed) {
         this.#bytesReceived += BigInt(bytes.length);
         this.handlers.onBytes(bytes, this.#nonce!);
-      } else if (bytes[0] === DataFrame.welcome && bytes.length >= WELCOME_MIN_BYTES) {
+      } else if (
+        bytes[0] === DataFrame.welcome &&
+        bytes.length >= WELCOME_MIN_BYTES
+      ) {
         welcomed = true;
         this.#acceptWelcome(bytes);
       } else if (bytes[0] === DataFrame.reject) {
@@ -440,9 +520,11 @@ export class DataStream {
       if (this.#ws !== ws) return;
       this.#ws = null;
       if (this.#ended) return;
-      if (code === CloseCode.blockClosed) this.#end("block_closed", "block closed");
+      if (code === CloseCode.blockClosed)
+        this.#end("block_closed", "block closed");
       else if (code === CloseCode.normal) this.#end("closed", "stream ended");
-      else if (FATAL_CLOSE_CODES.has(code)) this.#end("failed", reason || String(code));
+      else if (FATAL_CLOSE_CODES.has(code))
+        this.#end("failed", reason || String(code));
       else this.#resume();
     };
   }
@@ -450,11 +532,14 @@ export class DataStream {
   #acceptWelcome(welcome: Uint8Array) {
     this.#resumeAttempt = 0;
     this.#resumeToken = welcome.slice(1, 1 + RESUME_TOKEN_BYTES);
-    this.#nonce = new DataView(welcome.buffer, welcome.byteOffset).getBigUint64(WELCOME_NONCE_OFFSET, true).toString();
+    this.#nonce = new DataView(welcome.buffer, welcome.byteOffset)
+      .getBigUint64(WELCOME_NONCE_OFFSET, true)
+      .toString();
   }
 
   #resume() {
-    if (!this.#resumeToken || this.#resumeAttempt > MAX_RESUME_ATTEMPTS) return this.#end("failed", "connection lost");
+    if (!this.#resumeToken || this.#resumeAttempt > MAX_RESUME_ATTEMPTS)
+      return this.#end("failed", "connection lost");
     const token = this.#resumeToken;
     clearTimeout(this.#resumeTimer);
     this.#resumeTimer = setTimeout(
@@ -464,7 +549,11 @@ export class DataStream {
         const resume = new Uint8Array(1 + RESUME_TOKEN_BYTES + 8);
         resume[0] = DataFrame.resume;
         resume.set(token, 1);
-        new DataView(resume.buffer).setBigUint64(1 + RESUME_TOKEN_BYTES, this.#bytesReceived, true);
+        new DataView(resume.buffer).setBigUint64(
+          1 + RESUME_TOKEN_BYTES,
+          this.#bytesReceived,
+          true,
+        );
         this.#connect(resume);
       },
       backoff(this.#resumeAttempt++, 300, 5000),

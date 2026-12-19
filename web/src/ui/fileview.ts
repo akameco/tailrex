@@ -7,7 +7,12 @@ import {
   splitTextAroundLine,
   type ClassifiedFile,
 } from "../core/file-preview";
-import { distanceAndMidpoint, settledZoom, ZOOM_RANGE, type Point } from "../core/zoom";
+import {
+  distanceAndMidpoint,
+  settledZoom,
+  ZOOM_RANGE,
+  type Point,
+} from "../core/zoom";
 import { downloadFile, type DownloadedFile } from "../downloads";
 import { $, h } from "../dom";
 import { t } from "../i18n";
@@ -18,9 +23,34 @@ import { imeField } from "../terminal-input";
 import { copyOrShow, toast } from "./overlay";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
-const ACTIVE_CONTENT_EXTENSIONS = new Set(["svg", "html", "htm", "xml", "xhtml"]);
-const ARCHIVE_EXTENSIONS = new Set(["zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar", "dmg", "pkg"]);
-const MEDIA_EXTENSIONS = new Set(["mp3", "wav", "m4a", "ogg", "mp4", "mov", "webm"]);
+const ACTIVE_CONTENT_EXTENSIONS = new Set([
+  "svg",
+  "html",
+  "htm",
+  "xml",
+  "xhtml",
+]);
+const ARCHIVE_EXTENSIONS = new Set([
+  "zip",
+  "tar",
+  "gz",
+  "tgz",
+  "bz2",
+  "xz",
+  "7z",
+  "rar",
+  "dmg",
+  "pkg",
+]);
+const MEDIA_EXTENSIONS = new Set([
+  "mp3",
+  "wav",
+  "m4a",
+  "ogg",
+  "mp4",
+  "mov",
+  "webm",
+]);
 const REVOKE_SAVE_URL_MS = 60_000;
 const DOUBLE_TAP_MS = 280;
 const DOUBLE_TAP_RADIUS_PX = 28;
@@ -52,7 +82,8 @@ let currentRawPath = "";
 let currentLine: number | null = null;
 let textWrapped = true;
 let activePre: HTMLPreElement | null = null;
-let loadingView: { progress: HTMLProgressElement; detail: HTMLElement } | null = null;
+let loadingView: { progress: HTMLProgressElement; detail: HTMLElement } | null =
+  null;
 let imageController: ImageController | null = null;
 
 type DismissSession = {
@@ -101,7 +132,10 @@ function finishDismiss(clientY: number) {
   const dialog = fileView();
   const dy = clientY - session.startY;
   dialog.classList.remove("is-dismissing");
-  if (dy > DISMISS_DRAG_PX || (dy > 32 && session.velocityY > DISMISS_VELOCITY_PX_MS)) {
+  if (
+    dy > DISMISS_DRAG_PX ||
+    (dy > 32 && session.velocityY > DISMISS_VELOCITY_PX_MS)
+  ) {
     dialog.style.transform = "";
     dialog.style.opacity = "";
     dialog.close();
@@ -149,18 +183,32 @@ function cleanupState() {
 
 function pathBasename(rawPath: string): string {
   const idx = rawPath.lastIndexOf("/");
-  return idx >= 0 && idx + 1 < rawPath.length ? rawPath.slice(idx + 1) : rawPath;
+  return idx >= 0 && idx + 1 < rawPath.length
+    ? rawPath.slice(idx + 1)
+    : rawPath;
 }
 
 function safeShareMime(name: string, classified: ClassifiedFile): string {
-  if (classified.kind === "image" || classified.kind === "binary") return classified.mime;
-  return ACTIVE_CONTENT_EXTENSIONS.has(fileExtension(name)) ? "application/octet-stream" : "text/plain";
+  if (classified.kind === "image" || classified.kind === "binary")
+    return classified.mime;
+  return ACTIVE_CONTENT_EXTENSIONS.has(fileExtension(name))
+    ? "application/octet-stream"
+    : "text/plain";
 }
 
-function createShareableFile(file: DownloadedFile, classified: ClassifiedFile): File | null {
-  if (typeof navigator.share !== "function" || typeof navigator.canShare !== "function") return null;
+function createShareableFile(
+  file: DownloadedFile,
+  classified: ClassifiedFile,
+): File | null {
+  if (
+    typeof navigator.share !== "function" ||
+    typeof navigator.canShare !== "function"
+  )
+    return null;
   try {
-    const shareable = new File([file.bytes], file.name, { type: safeShareMime(file.name, classified) });
+    const shareable = new File([file.bytes], file.name, {
+      type: safeShareMime(file.name, classified),
+    });
     return navigator.canShare({ files: [shareable] }) ? shareable : null;
   } catch {
     return null;
@@ -169,9 +217,15 @@ function createShareableFile(file: DownloadedFile, classified: ClassifiedFile): 
 
 function saveCurrentFile() {
   if (!currentFile) return;
-  const blob = new Blob([currentFile.bytes], { type: "application/octet-stream" });
+  const blob = new Blob([currentFile.bytes], {
+    type: "application/octet-stream",
+  });
   const url = URL.createObjectURL(blob);
-  const link = h("a", { href: url, download: currentFile.name, style: "display:none" });
+  const link = h("a", {
+    href: url,
+    download: currentFile.name,
+    style: "display:none",
+  });
   document.body.append(link);
   link.click();
   link.remove();
@@ -186,7 +240,12 @@ async function shareCurrentFile() {
     await navigator.share({ files: [shareable], title: currentFile.name });
   } catch (error) {
     if ((error as Error | null)?.name === "AbortError") return;
-    toast(t(`共有に失敗しました: ${errorText(error)}`, `Share failed: ${errorText(error)}`));
+    toast(
+      t(
+        `共有に失敗しました: ${errorText(error)}`,
+        `Share failed: ${errorText(error)}`,
+      ),
+    );
   }
 }
 
@@ -196,7 +255,9 @@ async function copyCurrentText() {
   const text = selected || currentClassified.text;
   if (!text) return;
   await copyOrShow(text, {
-    copied: selected ? t("選択部分をコピーしました", "Copied the selection") : t("すべてコピーしました", "Copied all"),
+    copied: selected
+      ? t("選択部分をコピーしました", "Copied the selection")
+      : t("すべてコピーしました", "Copied all"),
     title: currentFile?.name ?? t("ファイル", "File"),
   });
 }
@@ -212,14 +273,18 @@ async function copyDisplayedPath() {
 
 function formatErrorDetail(error: unknown): string {
   if (error instanceof RexRequestError) {
-    if (error.code === "not_found") return t("ファイルが見つかりませんでした。", "File not found.");
+    if (error.code === "not_found")
+      return t("ファイルが見つかりませんでした。", "File not found.");
     if (error.code === "bad_request" && /directory/i.test(error.message)) {
       return t("ディレクトリは開けません。", "Cannot open a directory.");
     }
     return error.message;
   }
   if (error instanceof DownloadError && error.code === "too_large") {
-    return t("ファイルが大きすぎます（上限 100 MB）。", "File is too large (limit: 100 MB).");
+    return t(
+      "ファイルが大きすぎます（上限 100 MB）。",
+      "File is too large (limit: 100 MB).",
+    );
   }
   return errorText(error);
 }
@@ -247,32 +312,61 @@ function createFileTypeBadge(name: string, isError = false): HTMLElement {
   const ext = fileExtension(name);
   let paths: readonly string[];
   if (isError) {
-    paths = ["M12 9v4m0 4h.01", "M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"];
+    paths = [
+      "M12 9v4m0 4h.01",
+      "M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z",
+    ];
   } else if (ARCHIVE_EXTENSIONS.has(ext)) {
-    paths = ["M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7Z", "M12 5v14M10 9h4M10 13h4"];
+    paths = [
+      "M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7Z",
+      "M12 5v14M10 9h4M10 13h4",
+    ];
   } else if (MEDIA_EXTENSIONS.has(ext)) {
-    paths = ["M9 18V6l10-2v12", "M6.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM16.5 16a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"];
+    paths = [
+      "M9 18V6l10-2v12",
+      "M6.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM16.5 16a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z",
+    ];
   } else {
-    paths = ["M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z", "M14 3v5h5"];
+    paths = [
+      "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z",
+      "M14 3v5h5",
+    ];
   }
   return h(
     "div",
-    { className: isError ? "fileview-file-badge is-error" : "fileview-file-badge" },
+    {
+      className: isError
+        ? "fileview-file-badge is-error"
+        : "fileview-file-badge",
+    },
     makeBadgeSvg(paths),
-    !isError && ext ? h("span", { className: "fileview-file-ext" }, ext.toUpperCase().slice(0, 5)) : null,
+    !isError && ext
+      ? h(
+          "span",
+          { className: "fileview-file-ext" },
+          ext.toUpperCase().slice(0, 5),
+        )
+      : null,
   );
 }
 
 function renderLoading(received = 0, total = 0) {
   const detailText =
-    total > 0 ? `${formatByteSize(received)} / ${formatByteSize(total)}` : t("準備しています…", "Preparing…");
-  const pct = total > 0 ? Math.min(100, Math.round((received / total) * 100)) : 0;
+    total > 0
+      ? `${formatByteSize(received)} / ${formatByteSize(total)}`
+      : t("準備しています…", "Preparing…");
+  const pct =
+    total > 0 ? Math.min(100, Math.round((received / total) * 100)) : 0;
   if (loadingView) {
     loadingView.progress.value = pct;
     loadingView.detail.textContent = detailText;
     return;
   }
-  const progress = h("progress", { className: "fileview-progress", max: 100, value: pct });
+  const progress = h("progress", {
+    className: "fileview-progress",
+    max: 100,
+    value: pct,
+  });
   const detail = h("p", { className: "fileview-state-detail" }, detailText);
   loadingView = { progress, detail };
   bodyEl().replaceChildren(
@@ -280,7 +374,11 @@ function renderLoading(received = 0, total = 0) {
       "div",
       { className: "fileview-state" },
       h("div", { className: "fileview-spinner", "aria-hidden": "true" }),
-      h("p", { className: "fileview-state-title" }, t("読み込み中…", "Loading…")),
+      h(
+        "p",
+        { className: "fileview-state-title" },
+        t("読み込み中…", "Loading…"),
+      ),
       progress,
       detail,
     ),
@@ -298,18 +396,38 @@ function renderError(rawPath: string, error: unknown) {
       "div",
       { className: "fileview-state" },
       createFileTypeBadge(rawPath, true),
-      h("p", { className: "fileview-state-title" }, t("ファイルを開けませんでした", "Couldn't open file")),
+      h(
+        "p",
+        { className: "fileview-state-title" },
+        t("ファイルを開けませんでした", "Couldn't open file"),
+      ),
       h("p", { className: "fileview-state-detail" }, formatErrorDetail(error)),
-      h("p", { className: "fileview-state-path" }, currentLine ? `${rawPath}:${currentLine}` : rawPath),
+      h(
+        "p",
+        { className: "fileview-state-path" },
+        currentLine ? `${rawPath}:${currentLine}` : rawPath,
+      ),
       h(
         "div",
         { className: "fileview-state-actions" },
         h(
           "button",
-          { type: "button", className: "btn btn-primary", onclick: () => void openFilePreview(rawPath, { line: currentLine }) },
+          {
+            type: "button",
+            className: "btn btn-primary",
+            onclick: () => void openFilePreview(rawPath, { line: currentLine }),
+          },
           t("再試行", "Retry"),
         ),
-        h("button", { type: "button", className: "btn", onclick: () => void copyDisplayedPath() }, t("パスをコピー", "Copy path")),
+        h(
+          "button",
+          {
+            type: "button",
+            className: "btn",
+            onclick: () => void copyDisplayedPath(),
+          },
+          t("パスをコピー", "Copy path"),
+        ),
       ),
     ),
   );
@@ -330,15 +448,30 @@ function mountImageViewer(file: DownloadedFile, mime: string) {
   copyBtn().hidden = true;
   copyPathBtn().hidden = false;
   saveBtn().hidden = false;
-  shareBtn().hidden = createShareableFile(file, { kind: "image", mime }) === null;
+  shareBtn().hidden =
+    createShareableFile(file, { kind: "image", mime }) === null;
   dockEl().hidden = false;
 
   const blob = new Blob([file.bytes], { type: mime });
   activeBlobUrl = URL.createObjectURL(blob);
-  const img = h("img", { className: "fileview-image", src: activeBlobUrl, alt: file.name, draggable: "false" });
+  const img = h("img", {
+    className: "fileview-image",
+    src: activeBlobUrl,
+    alt: file.name,
+    draggable: "false",
+  });
   const frame = h("div", { className: "fileview-image-frame" }, img);
-  const zoomBadge = h("div", { className: "fileview-zoom-badge", "aria-hidden": "true" }, "100%");
-  const stage = h("div", { className: "fileview-image-stage" }, frame, zoomBadge);
+  const zoomBadge = h(
+    "div",
+    { className: "fileview-zoom-badge", "aria-hidden": "true" },
+    "100%",
+  );
+  const stage = h(
+    "div",
+    { className: "fileview-image-stage" },
+    frame,
+    zoomBadge,
+  );
 
   img.addEventListener("load", () => {
     if (currentFile !== file) return;
@@ -356,16 +489,28 @@ function mountImageViewer(file: DownloadedFile, mime: string) {
   let downStart: Point = { x: 0, y: 0 };
   let moved = false;
   let lastPoint: Point = { x: 0, y: 0 };
-  let pinchState: { startDist: number; startScale: number; lastMid: Point } | null = null;
+  let pinchState: {
+    startDist: number;
+    startScale: number;
+    lastMid: Point;
+  } | null = null;
 
   const showZoomBadge = () => {
     zoomBadge.textContent = `${Math.round(scale * 100)}%`;
     zoomBadge.classList.add("is-visible");
     clearTimeout(badgeTimer);
-    badgeTimer = setTimeout(() => zoomBadge.classList.remove("is-visible"), ZOOM_BADGE_HIDE_MS);
+    badgeTimer = setTimeout(
+      () => zoomBadge.classList.remove("is-visible"),
+      ZOOM_BADGE_HIDE_MS,
+    );
   };
 
-  let cachedBounds: { stageW: number; stageH: number; baseW: number; baseH: number } | null = null;
+  let cachedBounds: {
+    stageW: number;
+    stageH: number;
+    baseW: number;
+    baseH: number;
+  } | null = null;
   const measureBounds = () => {
     const bounds = {
       stageW: stage.clientWidth,
@@ -394,12 +539,23 @@ function mountImageViewer(file: DownloadedFile, mime: string) {
 
   const applyTransform = (animate: boolean) => {
     frame.classList.toggle("is-animating", animate);
-    frame.style.transform = scale === 1 && tx === 0 && ty === 0 ? "" : `translate3d(${tx}px, ${ty}px, 0) scale(${scale})`;
+    frame.style.transform =
+      scale === 1 && tx === 0 && ty === 0
+        ? ""
+        : `translate3d(${tx}px, ${ty}px, 0) scale(${scale})`;
     zoomBtn().setAttribute("aria-pressed", String(scale > 1.05));
   };
 
-  const zoomAround = (nextScale: number, clientX: number, clientY: number, animate: boolean) => {
-    const clampedScale = Math.max(ZOOM_RANGE.min, Math.min(ZOOM_RANGE.max, nextScale));
+  const zoomAround = (
+    nextScale: number,
+    clientX: number,
+    clientY: number,
+    animate: boolean,
+  ) => {
+    const clampedScale = Math.max(
+      ZOOM_RANGE.min,
+      Math.min(ZOOM_RANGE.max, nextScale),
+    );
     if (clampedScale <= 1.01) {
       scale = 1;
       tx = 0;
@@ -412,7 +568,11 @@ function mountImageViewer(file: DownloadedFile, mime: string) {
     const py = clientY - (rect.top + rect.height / 2);
     const lx = (px - tx) / scale;
     const ly = (py - ty) / scale;
-    const clamped = clampPan(clampedScale, px - lx * clampedScale, py - ly * clampedScale);
+    const clamped = clampPan(
+      clampedScale,
+      px - lx * clampedScale,
+      py - ly * clampedScale,
+    );
     scale = clampedScale;
     tx = clamped.tx;
     ty = clamped.ty;
@@ -436,7 +596,11 @@ function mountImageViewer(file: DownloadedFile, mime: string) {
     mode = "pinch";
     moved = true;
     const pair = distanceAndMidpoint(a, b);
-    pinchState = { startDist: Math.max(1, pair.distance), startScale: scale, lastMid: pair.midpoint };
+    pinchState = {
+      startDist: Math.max(1, pair.distance),
+      startScale: scale,
+      lastMid: pair.midpoint,
+    };
   };
 
   const onPointerDown = (e: PointerEvent) => {
@@ -461,7 +625,8 @@ function mountImageViewer(file: DownloadedFile, mime: string) {
       const [a, b] = [...pointers.values()];
       if (!a || !b) return;
       const pair = distanceAndMidpoint(a, b);
-      const nextScale = pinchState.startScale * (pair.distance / pinchState.startDist);
+      const nextScale =
+        pinchState.startScale * (pair.distance / pinchState.startDist);
       const dx = pair.midpoint.x - pinchState.lastMid.x;
       const dy = pair.midpoint.y - pinchState.lastMid.y;
       pinchState.lastMid = pair.midpoint;
@@ -504,7 +669,8 @@ function mountImageViewer(file: DownloadedFile, mime: string) {
   const onPointerUpOrCancel = (e: PointerEvent) => {
     pointers.delete(e.pointerId);
     try {
-      if (stage.hasPointerCapture(e.pointerId)) stage.releasePointerCapture(e.pointerId);
+      if (stage.hasPointerCapture(e.pointerId))
+        stage.releasePointerCapture(e.pointerId);
     } catch {}
 
     if (mode === "dismiss") {
@@ -519,7 +685,12 @@ function mountImageViewer(file: DownloadedFile, mime: string) {
         const settled = settledZoom(scale);
         if (settled !== scale) {
           const rect = stage.getBoundingClientRect();
-          zoomAround(settled, rect.left + rect.width / 2, rect.top + rect.height / 2, true);
+          zoomAround(
+            settled,
+            rect.left + rect.width / 2,
+            rect.top + rect.height / 2,
+            true,
+          );
         }
         mode = pointers.size === 1 && scale > 1.01 ? "pan" : "idle";
         if (pointers.size === 1) {
@@ -538,7 +709,8 @@ function mountImageViewer(file: DownloadedFile, mime: string) {
     if (
       lastTap &&
       now - lastTap.time <= DOUBLE_TAP_MS &&
-      Math.hypot(point.x - lastTap.point.x, point.y - lastTap.point.y) <= DOUBLE_TAP_RADIUS_PX
+      Math.hypot(point.x - lastTap.point.x, point.y - lastTap.point.y) <=
+        DOUBLE_TAP_RADIUS_PX
     ) {
       clearTimeout(singleTapTimer);
       singleTapTimer = undefined;
@@ -574,9 +746,16 @@ function mountImageViewer(file: DownloadedFile, mime: string) {
   const ac = new AbortController();
   stage.addEventListener("pointerdown", onPointerDown, { signal: ac.signal });
   stage.addEventListener("pointermove", onPointerMove, { signal: ac.signal });
-  stage.addEventListener("pointerup", onPointerUpOrCancel, { signal: ac.signal });
-  stage.addEventListener("pointercancel", onPointerUpOrCancel, { signal: ac.signal });
-  stage.addEventListener("wheel", onWheel, { passive: false, signal: ac.signal });
+  stage.addEventListener("pointerup", onPointerUpOrCancel, {
+    signal: ac.signal,
+  });
+  stage.addEventListener("pointercancel", onPointerUpOrCancel, {
+    signal: ac.signal,
+  });
+  stage.addEventListener("wheel", onWheel, {
+    passive: false,
+    signal: ac.signal,
+  });
 
   bodyEl().replaceChildren(stage);
 
@@ -604,7 +783,11 @@ function countLines(text: string): number {
   return Math.max(1, count);
 }
 
-function mountTextViewer(file: DownloadedFile, classified: Extract<ClassifiedFile, { kind: "text" }>, line: number | null) {
+function mountTextViewer(
+  file: DownloadedFile,
+  classified: Extract<ClassifiedFile, { kind: "text" }>,
+  line: number | null,
+) {
   const lines = countLines(classified.text);
   const lineText = t(`${lines} 行`, `${lines} lines`);
   const locText = line ? ` · L${line}` : "";
@@ -640,7 +823,11 @@ function mountTextViewer(file: DownloadedFile, classified: Extract<ClassifiedFil
   const split = line ? splitTextAroundLine(classified.text, line) : null;
   let highlight: HTMLSpanElement | null = null;
   if (split) {
-    highlight = h("span", { className: "fileview-line-highlight" }, split.target || " ");
+    highlight = h(
+      "span",
+      { className: "fileview-line-highlight" },
+      split.target || " ",
+    );
     pre.append(split.before, highlight, split.after);
   } else {
     pre.textContent = classified.text;
@@ -652,7 +839,10 @@ function mountTextViewer(file: DownloadedFile, classified: Extract<ClassifiedFil
   }
 }
 
-function mountBinaryViewer(file: DownloadedFile, classified: Extract<ClassifiedFile, { kind: "binary" }>) {
+function mountBinaryViewer(
+  file: DownloadedFile,
+  classified: Extract<ClassifiedFile, { kind: "binary" }>,
+) {
   subEl().textContent = formatByteSize(file.bytes.byteLength);
   wrapBtn().hidden = true;
   zoomBtn().hidden = true;
@@ -660,12 +850,40 @@ function mountBinaryViewer(file: DownloadedFile, classified: Extract<ClassifiedF
 
   const shareable = createShareableFile(file, classified);
   const actions: Node[] = [
-    h("button", { type: "button", className: "btn btn-primary", onclick: saveCurrentFile }, t("保存", "Save")),
+    h(
+      "button",
+      {
+        type: "button",
+        className: "btn btn-primary",
+        onclick: saveCurrentFile,
+      },
+      t("保存", "Save"),
+    ),
   ];
   if (shareable) {
-    actions.push(h("button", { type: "button", className: "btn", onclick: () => void shareCurrentFile() }, t("共有", "Share")));
+    actions.push(
+      h(
+        "button",
+        {
+          type: "button",
+          className: "btn",
+          onclick: () => void shareCurrentFile(),
+        },
+        t("共有", "Share"),
+      ),
+    );
   }
-  actions.push(h("button", { type: "button", className: "btn", onclick: () => void copyDisplayedPath() }, t("パスをコピー", "Copy path")));
+  actions.push(
+    h(
+      "button",
+      {
+        type: "button",
+        className: "btn",
+        onclick: () => void copyDisplayedPath(),
+      },
+      t("パスをコピー", "Copy path"),
+    ),
+  );
 
   bodyEl().replaceChildren(
     h(
@@ -687,7 +905,11 @@ function mountBinaryViewer(file: DownloadedFile, classified: Extract<ClassifiedF
   );
 }
 
-function renderFile(file: DownloadedFile, classified: ClassifiedFile, line: number | null) {
+function renderFile(
+  file: DownloadedFile,
+  classified: ClassifiedFile,
+  line: number | null,
+) {
   resetChrome();
   nameEl().textContent = file.name;
   if (classified.kind === "image") {
@@ -699,7 +921,10 @@ function renderFile(file: DownloadedFile, classified: ClassifiedFile, line: numb
   }
 }
 
-export async function openFilePreview(path: string, options: { line?: number | null } = {}) {
+export async function openFilePreview(
+  path: string,
+  options: { line?: number | null } = {},
+) {
   const target = app.current;
   if (!target) {
     toast(t("ペインが選択されていません", "No active pane"));
@@ -728,7 +953,8 @@ export async function openFilePreview(path: string, options: { line?: number | n
     const file = await downloadFile(target, path, {
       signal: controller.signal,
       onProgress: (received, total) => {
-        if (generation === loadGeneration && dialogEl.open) renderLoading(received, total);
+        if (generation === loadGeneration && dialogEl.open)
+          renderLoading(received, total);
       },
     });
     if (generation !== loadGeneration || !dialogEl.open) return;
@@ -779,7 +1005,8 @@ function setUpHeaderDismiss() {
     if (e.pointerId !== pointerId) return;
     pointerId = null;
     try {
-      if (bar.hasPointerCapture(e.pointerId)) bar.releasePointerCapture(e.pointerId);
+      if (bar.hasPointerCapture(e.pointerId))
+        bar.releasePointerCapture(e.pointerId);
     } catch {}
     if (dragging) {
       dragging = false;
@@ -814,7 +1041,9 @@ export function setUpFileView() {
     activePre.classList.toggle("is-nowrap", !textWrapped);
     wrapBtn().setAttribute("aria-pressed", String(textWrapped));
   });
-  zoomBtn().addEventListener("click", () => imageController?.toggleZoomCenter());
+  zoomBtn().addEventListener("click", () =>
+    imageController?.toggleZoomCenter(),
+  );
   for (const button of fileView().querySelectorAll("button")) {
     button.addEventListener("pointerdown", (e) => e.preventDefault());
   }
@@ -842,7 +1071,8 @@ export function setUpFileView() {
     getSelection()?.removeAllRanges();
     const closeGen = loadGeneration;
     clearTimeout(closeCleanupTimer);
-    if (closeListener) dialog.removeEventListener("transitionend", closeListener);
+    if (closeListener)
+      dialog.removeEventListener("transitionend", closeListener);
     closeListener = (e) => {
       if (e.target === dialog) finishClose(closeGen);
     };

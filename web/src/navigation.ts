@@ -1,13 +1,31 @@
-import { DATA_URL, app, render, rex, store, vtModule, type PaneTarget } from "./app";
+import {
+  DATA_URL,
+  app,
+  render,
+  rex,
+  store,
+  vtModule,
+  type PaneTarget,
+} from "./app";
 import { pickBlockId } from "./core/dock";
-import { MAX_CACHED_PANES, MOBILE_MAX_CACHED_PANES, computeTransitionDirection, type TransitionDirection } from "./core/pane-transition";
+import {
+  MAX_CACHED_PANES,
+  MOBILE_MAX_CACHED_PANES,
+  computeTransitionDirection,
+  type TransitionDirection,
+} from "./core/pane-transition";
 import { fontFamilyFor } from "./core/fonts";
 import { $ } from "./dom";
 import { fontReadySoon, loadFont } from "./fonts";
 import { t } from "./i18n";
 import { PaneManager } from "./pane-manager";
 import { readJson, settings, writeJson } from "./settings";
-import { orderedBlocks, windowBlocks, type SessionView, type WindowView } from "./store";
+import {
+  orderedBlocks,
+  windowBlocks,
+  type SessionView,
+  type WindowView,
+} from "./store";
 import { TerminalView } from "./terminal-view";
 import { getPreferredTheme, rememberLiveTheme, whenThemeLoaded } from "./theme";
 import { stopScrollMomentum } from "./ui/gestures";
@@ -21,12 +39,23 @@ import {
   setSidebarSwipeProgress,
 } from "./ui/layout";
 import { clearSelection, copyFromApp } from "./ui/selection";
-import { flashPaneMinimap, hidePaneMinimap, updatePaneMinimapSwipe } from "./ui/pane-minimap";
+import {
+  flashPaneMinimap,
+  hidePaneMinimap,
+  updatePaneMinimapSwipe,
+} from "./ui/pane-minimap";
 import { markDoneSeen } from "./ui/status";
-import { closeDockPopovers, renderStatus, setPanePillSwipeProgress, setScrollBottomVisible } from "./ui/topbar";
+import {
+  closeDockPopovers,
+  renderStatus,
+  setPanePillSwipeProgress,
+  setScrollBottomVisible,
+} from "./ui/topbar";
 
 const isPaneTarget = (value: unknown): value is PaneTarget =>
-  typeof value === "object" && value !== null && typeof (value as PaneTarget).sessionId === "string";
+  typeof value === "object" &&
+  value !== null &&
+  typeof (value as PaneTarget).sessionId === "string";
 
 const isStringRecord = (value: unknown): value is Record<string, string> =>
   typeof value === "object" &&
@@ -34,12 +63,18 @@ const isStringRecord = (value: unknown): value is Record<string, string> =>
   !Array.isArray(value) &&
   Object.values(value).every((v) => typeof v === "string");
 
-export const collapsed = new Set<string>(readJson("collapsed", (v): v is string[] => Array.isArray(v)) ?? []);
-const lastBlockByWindow = new Map<string, string>(Object.entries(readJson("lastBlockByWindow", isStringRecord) ?? {}));
+export const collapsed = new Set<string>(
+  readJson("collapsed", (v): v is string[] => Array.isArray(v)) ?? [],
+);
+const lastBlockByWindow = new Map<string, string>(
+  Object.entries(readJson("lastBlockByWindow", isStringRecord) ?? {}),
+);
 
-export const lastBlockForWindow = (windowId: string): string | undefined => lastBlockByWindow.get(windowId);
+export const lastBlockForWindow = (windowId: string): string | undefined =>
+  lastBlockByWindow.get(windowId);
 
-export const isSessionExpanded = (sessionId: string) => !collapsed.has(sessionId);
+export const isSessionExpanded = (sessionId: string) =>
+  !collapsed.has(sessionId);
 
 export function expandSession(sessionId: string) {
   collapsed.delete(sessionId);
@@ -61,19 +96,28 @@ export function startFromNotificationLink() {
   const query = new URLSearchParams(location.search);
   const sessionId = query.get("s");
   if (!sessionId) return;
-  writeJson("current", { sessionId, windowId: query.get("w") ?? "", blockId: query.get("b") ?? "" });
+  writeJson("current", {
+    sessionId,
+    windowId: query.get("w") ?? "",
+    blockId: query.get("b") ?? "",
+  });
   history.replaceState(history.state, "", location.pathname);
 }
 
 const pickWindow = (view: SessionView, windowId?: string) =>
-  view.windows.find((w) => w.window_id === windowId) ?? view.windows.find((w) => w.window_id === view.active_window_id) ?? view.windows[0];
+  view.windows.find((w) => w.window_id === windowId) ??
+  view.windows.find((w) => w.window_id === view.active_window_id) ??
+  view.windows[0];
 
 function pickBlock(window: WindowView, blockId?: string) {
   const blocks = orderedBlocks(window);
   const chosenId = pickBlockId({
     blockIds: blocks.map((b) => b.block_id),
     explicitBlockId: blockId,
-    currentBlockId: app.current?.windowId === window.window_id ? app.current.blockId : undefined,
+    currentBlockId:
+      app.current?.windowId === window.window_id
+        ? app.current.blockId
+        : undefined,
     rememberedBlockId: lastBlockByWindow.get(window.window_id),
     focusedBlockId: window.focused_block_id,
   });
@@ -131,12 +175,20 @@ export const paneManager = new PaneManager({
   },
   onSwipeCommit: (target) => {
     stopScrollMomentum();
-    select(target.sessionId, target.windowId, target.blockId, { focusOnMac: true, animate: false, fromSwipe: true });
+    select(target.sessionId, target.windowId, target.blockId, {
+      focusOnMac: true,
+      animate: false,
+      fromSwipe: true,
+    });
   },
   onSwipeProgress: (state) => {
     setPanePillSwipeProgress(state);
     const current = app.current;
-    const window = current ? store.session(current.sessionId)?.view?.windows.find((w) => w.window_id === current.windowId) : undefined;
+    const window = current
+      ? store
+          .session(current.sessionId)
+          ?.view?.windows.find((w) => w.window_id === current.windowId)
+      : undefined;
     updatePaneMinimapSwipe(window, state);
   },
   canSwipeToList: canSwipeToMobileList,
@@ -147,7 +199,8 @@ export const paneManager = new PaneManager({
   onListSwipeProgress: setSidebarSwipeProgress,
   onListSwipeEnd: finishSidebarSwipe,
   isImeFocused: () => document.activeElement === $("#ime"),
-  prefersReducedMotion: () => matchMedia("(prefers-reduced-motion: reduce)").matches,
+  prefersReducedMotion: () =>
+    matchMedia("(prefers-reduced-motion: reduce)").matches,
   maxCached: isTouchScreen() ? MOBILE_MAX_CACHED_PANES : MAX_CACHED_PANES,
 });
 
@@ -170,8 +223,13 @@ export function select(
   if (!block) return;
   const prev = app.current;
   const wasSidebarOpen = isMobileSidebarOpen();
-  const changed = prev?.blockId !== block.block_id || prev?.sessionId !== sessionId;
-  app.current = { sessionId, windowId: window.window_id, blockId: block.block_id };
+  const changed =
+    prev?.blockId !== block.block_id || prev?.sessionId !== sessionId;
+  app.current = {
+    sessionId,
+    windowId: window.window_id,
+    blockId: block.block_id,
+  };
   lastBlockByWindow.set(window.window_id, block.block_id);
   saveNavigation();
   if (focusOnMac && !document.hidden) markDoneSeen(block.block_id);
@@ -180,17 +238,33 @@ export function select(
     else if (prev !== null) flashPaneMinimap(window, block.block_id);
   }
   if (changed && !fromSwipe) {
-    const direction = computeTransitionDirection(prev, app.current, store.sessions);
-    void showTerminal(app.current, { animate: animate && !wasSidebarOpen, direction });
+    const direction = computeTransitionDirection(
+      prev,
+      app.current,
+      store.sessions,
+    );
+    void showTerminal(app.current, {
+      animate: animate && !wasSidebarOpen,
+      direction,
+    });
   } else if (fromSwipe) {
     clearSelection();
   }
-  if (focusOnMac && settings.followFocus) rex.call("session.focus_block", { session_id: sessionId, block_id: block.block_id }).catch(() => {});
+  if (focusOnMac && settings.followFocus)
+    rex
+      .call("session.focus_block", {
+        session_id: sessionId,
+        block_id: block.block_id,
+      })
+      .catch(() => {});
   closeSidebarOnMobile();
   render();
 }
 
-async function showTerminal(target: PaneTarget | null, options: { animate: boolean; direction: TransitionDirection }) {
+async function showTerminal(
+  target: PaneTarget | null,
+  options: { animate: boolean; direction: TransitionDirection },
+) {
   stopScrollMomentum();
   clearSelection();
   setScrollBottomVisible(false);
@@ -227,13 +301,18 @@ export function reconcile() {
         prunedLastBlock = true;
       }
     }
-    if (prunedLastBlock) writeJson("lastBlockByWindow", Object.fromEntries(lastBlockByWindow));
+    if (prunedLastBlock)
+      writeJson("lastBlockByWindow", Object.fromEntries(lastBlockByWindow));
   }
   const { current } = app;
   if (!current) {
     const saved = readJson("current", isPaneTarget);
-    const session = (saved && store.session(saved.sessionId)) || store.sessions[0];
-    if (session?.view) select(session.session_id, saved?.windowId, saved?.blockId, { animate: false });
+    const session =
+      (saved && store.session(saved.sessionId)) || store.sessions[0];
+    if (session?.view)
+      select(session.session_id, saved?.windowId, saved?.blockId, {
+        animate: false,
+      });
     return;
   }
   const session = store.session(current.sessionId);
@@ -245,7 +324,11 @@ export function reconcile() {
     return;
   }
   if (!session.view) return;
-  const window = session.view.windows.find((w) => w.window_id === current.windowId);
-  if (!window) return select(session.session_id, undefined, undefined, { animate: false });
-  if (!windowBlocks(window).some((b) => b.block_id === current.blockId)) select(session.session_id, window.window_id, undefined, { animate: false });
+  const window = session.view.windows.find(
+    (w) => w.window_id === current.windowId,
+  );
+  if (!window)
+    return select(session.session_id, undefined, undefined, { animate: false });
+  if (!windowBlocks(window).some((b) => b.block_id === current.blockId))
+    select(session.session_id, window.window_id, undefined, { animate: false });
 }

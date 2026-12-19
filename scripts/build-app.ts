@@ -1,4 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+} from "node:fs";
 import { cp, mkdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
@@ -8,27 +14,41 @@ export type BuildInfo = {
   builtAt: string;
 };
 
-export function resolvePackageVersion(root: string, explicitVersion?: string): string {
+export function resolvePackageVersion(
+  root: string,
+  explicitVersion?: string,
+): string {
   if (explicitVersion?.trim()) return explicitVersion.trim().replace(/^v/, "");
   try {
-    const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version?: string };
+    const pkg = JSON.parse(
+      readFileSync(join(root, "package.json"), "utf8"),
+    ) as { version?: string };
     return pkg.version?.trim() || "0.1.0";
   } catch {
     return "0.1.0";
   }
 }
 
-export function resolveGitCommit(root: string, explicitCommit?: string): string {
+export function resolveGitCommit(
+  root: string,
+  explicitCommit?: string,
+): string {
   if (explicitCommit?.trim()) return explicitCommit.trim();
   const proc = Bun.spawnSync(["git", "rev-parse", "--short", "HEAD"], {
     cwd: root,
     stdout: "pipe",
     stderr: "pipe",
   });
-  return proc.exitCode === 0 ? proc.stdout.toString().trim() || "unknown" : "unknown";
+  return proc.exitCode === 0
+    ? proc.stdout.toString().trim() || "unknown"
+    : "unknown";
 }
 
-async function bundleBunTarget(entrypoint: string, outDir: string, naming: string): Promise<void> {
+async function bundleBunTarget(
+  entrypoint: string,
+  outDir: string,
+  naming: string,
+): Promise<void> {
   const result = await Bun.build({
     entrypoints: [entrypoint],
     outdir: outDir,
@@ -42,7 +62,10 @@ async function bundleBunTarget(entrypoint: string, outDir: string, naming: strin
   }
 }
 
-export async function compileStandaloneServer(options: { root: string; outFile: string }): Promise<void> {
+export async function compileStandaloneServer(options: {
+  root: string;
+  outFile: string;
+}): Promise<void> {
   const result = await Bun.build({
     entrypoints: [join(options.root, "server/server.ts")],
     compile: { aot: true, trim: true, outfile: options.outFile },
@@ -83,7 +106,10 @@ export async function buildAppBundle(options: {
     commit: resolveGitCommit(root, options.commit),
     builtAt: new Date().toISOString(),
   };
-  await Bun.write(join(outDir, "build-info.json"), `${JSON.stringify(info, null, 2)}\n`);
+  await Bun.write(
+    join(outDir, "build-info.json"),
+    `${JSON.stringify(info, null, 2)}\n`,
+  );
   return info;
 }
 
@@ -123,14 +149,22 @@ export async function installAppBundleAtomically(options: {
 if (import.meta.main) {
   const root = join(import.meta.dir, "..");
   const outArgIndex = process.argv.indexOf("--out");
-  const outDir = outArgIndex >= 0 ? process.argv[outArgIndex + 1] : join(root, ".rex-web-app");
+  const outDir =
+    outArgIndex >= 0
+      ? process.argv[outArgIndex + 1]
+      : join(root, ".rex-web-app");
   if (!outDir) {
     console.error("usage: bun scripts/build-app.ts [--compile] [--out <dir>]");
     process.exit(1);
   }
   const info = await buildAppBundle({ root, outDir });
   if (process.argv.includes("--compile")) {
-    await compileStandaloneServer({ root, outFile: join(outDir, "rex-web-server") });
+    await compileStandaloneServer({
+      root,
+      outFile: join(outDir, "rex-web-server"),
+    });
   }
-  console.log(`built app bundle ${info.version} (${info.commit}) into ${outDir}`);
+  console.log(
+    `built app bundle ${info.version} (${info.commit}) into ${outDir}`,
+  );
 }

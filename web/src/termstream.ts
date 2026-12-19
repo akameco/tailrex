@@ -1,5 +1,11 @@
 import { normalizeTheme } from "./core/theme";
-import { ApcFilter, DataStream, type RexMessage, type SocketFactory, type StreamEnd } from "./rex";
+import {
+  ApcFilter,
+  DataStream,
+  type RexMessage,
+  type SocketFactory,
+  type StreamEnd,
+} from "./rex";
 import type { VtTerminal } from "./vt";
 
 export type TermStreamEvents = {
@@ -29,7 +35,14 @@ export class TermStream {
     private readonly events: TermStreamEvents,
     makeSocket?: SocketFactory,
   ) {
-    this.#stream = new DataStream(url, { onBytes: (bytes, nonce) => this.#onBytes(bytes, nonce), onEnd: events.onEnd }, makeSocket);
+    this.#stream = new DataStream(
+      url,
+      {
+        onBytes: (bytes, nonce) => this.#onBytes(bytes, nonce),
+        onEnd: events.onEnd,
+      },
+      makeSocket,
+    );
   }
 
   open(ticket: string) {
@@ -57,9 +70,14 @@ export class TermStream {
     clearTimeout(this.#attemptTimer);
     const shouldAttemptNow =
       this.#bytesAtLastAttempt === 0 ||
-      this.#snapshotBytes >= this.#bytesAtLastAttempt * 2 + RETRY_AFTER_GROWTH_BYTES;
+      this.#snapshotBytes >=
+        this.#bytesAtLastAttempt * 2 + RETRY_AFTER_GROWTH_BYTES;
     if (shouldAttemptNow) this.#attemptRestore();
-    else this.#attemptTimer = setTimeout(() => this.#attemptRestore(), SNAPSHOT_BURST_PAUSE_MS);
+    else
+      this.#attemptTimer = setTimeout(
+        () => this.#attemptRestore(),
+        SNAPSHOT_BURST_PAUSE_MS,
+      );
   }
 
   #attemptRestore() {
@@ -82,7 +100,12 @@ export class TermStream {
 
   #onRexMessage(message: RexMessage) {
     if (message.type === "resize") {
-      const { cols, rows, cell_width_px = 0, cell_height_px = 0 } = message as Extract<RexMessage, { type: "resize" }>;
+      const {
+        cols,
+        rows,
+        cell_width_px = 0,
+        cell_height_px = 0,
+      } = message as Extract<RexMessage, { type: "resize" }>;
       this.vt.resize(cols, rows, cell_width_px, cell_height_px);
     } else if (message.type === "theme") {
       this.vt.setTheme?.(normalizeTheme(message) ?? {});

@@ -2,14 +2,23 @@ import { $, cx, h } from "../dom";
 import { errorText } from "../app";
 import { t } from "../i18n";
 
-type DialogOptions = { title: string; message?: string; value?: string; ok?: string; danger?: boolean };
+type DialogOptions = {
+  title: string;
+  message?: string;
+  value?: string;
+  ok?: string;
+  danger?: boolean;
+};
 
 const CANCELLED = "";
 const CONFIRMED = "ok";
 
 export function dialog(options: DialogOptions): Promise<string | null> {
   const root = $<HTMLDialogElement>("#dialog");
-  const field = options.value === undefined ? null : h("input", { className: "field", name: "value", value: options.value });
+  const field =
+    options.value === undefined
+      ? null
+      : h("input", { className: "field", name: "value", value: options.value });
   const { promise, resolve } = Promise.withResolvers<string | null>();
 
   if (root.open) root.close();
@@ -23,8 +32,19 @@ export function dialog(options: DialogOptions): Promise<string | null> {
       h(
         "div",
         { className: "dialog-actions" },
-        h("button", { formnovalidate: true, value: CANCELLED, className: "btn" }, t("キャンセル", "Cancel")),
-        h("button", { value: CONFIRMED, className: cx("btn", options.danger ? "btn-danger" : "btn-primary") }, options.ok ?? "OK"),
+        h(
+          "button",
+          { formnovalidate: true, value: CANCELLED, className: "btn" },
+          t("キャンセル", "Cancel"),
+        ),
+        h(
+          "button",
+          {
+            value: CONFIRMED,
+            className: cx("btn", options.danger ? "btn-danger" : "btn-primary"),
+          },
+          options.ok ?? "OK",
+        ),
       ),
     ),
   );
@@ -53,14 +73,23 @@ export function showTextDialog(title: string, text: string) {
       { method: "dialog", className: "dialog-card" },
       h("h2", {}, title),
       area,
-      h("div", { className: "dialog-actions" }, h("button", { value: CANCELLED, className: "btn btn-primary" }, t("閉じる", "Close"))),
+      h(
+        "div",
+        { className: "dialog-actions" },
+        h(
+          "button",
+          { value: CANCELLED, className: "btn btn-primary" },
+          t("閉じる", "Close"),
+        ),
+      ),
     ),
   );
   root.showModal();
   area.select();
 }
 
-export type MenuItem = { label: string; run: () => unknown; danger?: boolean } | null | false;
+export type MenuItem =
+  { label: string; run: () => unknown; danger?: boolean } | null | false;
 
 let menuAnchor: HTMLElement | undefined;
 let anchorOfMenuOpenAtPress: HTMLElement | undefined;
@@ -77,7 +106,9 @@ document.addEventListener(
 );
 
 export function toggleMenu(anchor: HTMLElement, items: MenuItem[]) {
-  const wasOpenHere = anchorOfMenuOpenAtPress === anchor || (menuIsOpen() && menuAnchor === anchor);
+  const wasOpenHere =
+    anchorOfMenuOpenAtPress === anchor ||
+    (menuIsOpen() && menuAnchor === anchor);
   anchorOfMenuOpenAtPress = undefined;
   if (!wasOpenHere) return menu(anchor, items);
   if (menuIsOpen()) $("#menu").hidePopover();
@@ -89,23 +120,29 @@ export function menu(anchor: HTMLElement, items: MenuItem[]) {
   if (root.matches(":popover-open")) root.hidePopover();
   menuAnchor = anchor;
   root.replaceChildren(
-    ...items.filter((item) => item !== false).map((item) =>
-      item
-        ? h(
-            "button",
-            {
-              className: cx("menu-item", item.danger && "danger"),
-              role: "menuitem",
-              onpointerdown: (e: Event) => e.preventDefault(),
-              onclick: () => {
-                void item.run();
-                if (menuGeneration === generation && root.matches(":popover-open")) root.hidePopover();
+    ...items
+      .filter((item) => item !== false)
+      .map((item) =>
+        item
+          ? h(
+              "button",
+              {
+                className: cx("menu-item", item.danger && "danger"),
+                role: "menuitem",
+                onpointerdown: (e: Event) => e.preventDefault(),
+                onclick: () => {
+                  void item.run();
+                  if (
+                    menuGeneration === generation &&
+                    root.matches(":popover-open")
+                  )
+                    root.hidePopover();
+                },
               },
-            },
-            item.label,
-          )
-        : h("hr", { className: "menu-sep" }),
-    ),
+              item.label,
+            )
+          : h("hr", { className: "menu-sep" }),
+      ),
   );
   root.showPopover({ source: anchor });
 }
@@ -126,14 +163,27 @@ export async function attempt(what: string, task: () => Promise<unknown>) {
   try {
     await task();
   } catch (error) {
-    toast(t(`${what}に失敗しました: ${errorText(error)}`, `${what} failed: ${errorText(error)}`));
+    toast(
+      t(
+        `${what}に失敗しました: ${errorText(error)}`,
+        `${what} failed: ${errorText(error)}`,
+      ),
+    );
   }
 }
 
 function legacyCopy(text: string): boolean {
   const host = document.querySelector("dialog[open]") ?? document.body;
-  const area = Object.assign(document.createElement("textarea"), { value: text, readOnly: true });
-  Object.assign(area.style, { position: "fixed", left: "-9999px", top: "0", opacity: "0" });
+  const area = Object.assign(document.createElement("textarea"), {
+    value: text,
+    readOnly: true,
+  });
+  Object.assign(area.style, {
+    position: "fixed",
+    left: "-9999px",
+    top: "0",
+    opacity: "0",
+  });
   host.append(area);
   area.focus();
   area.select();
@@ -159,7 +209,10 @@ export async function writeClipboard(text: string): Promise<boolean> {
   return legacyCopy(text);
 }
 
-export async function copyOrShow(text: string, { copied, title }: { copied: string; title: string }) {
+export async function copyOrShow(
+  text: string,
+  { copied, title }: { copied: string; title: string },
+) {
   if (await writeClipboard(text)) toast(copied);
   else showTextDialog(title, text);
 }

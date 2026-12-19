@@ -39,7 +39,8 @@ const RULE_LINE = /^[─━═\-=_┄┅┈┉]+$/;
 const PROMPT_LINE = /^[❯>›$%]\s*/;
 const EMPTY_PROMPT_LINE = /^[❯>›$%#]\s*$/;
 const USER_INPUT_LINE = /^[❯>›]\s/;
-const TOOL_HEADER_LINE = /^[⏺●]\s*(?:Bash|Read|Edit|Write|Glob|Grep|Agent|Task|WebFetch|WebSearch)\(/;
+const TOOL_HEADER_LINE =
+  /^[⏺●]\s*(?:Bash|Read|Edit|Write|Glob|Grep|Agent|Task|WebFetch|WebSearch)\(/;
 const DONE_SUMMARY_LINE = /^[✻✽✶✳✢·]\s+[A-Za-z]+\s+for\s+/;
 const AUXILIARY_LINE = /^\s*[⎿∷]/;
 const TABLE_BORDER_LINE = /^[┌┐└┘├┤┬┴┼─│═║\s]+$/;
@@ -69,19 +70,31 @@ function truncateText(text: string, maxChars: number): string {
   return text.slice(0, maxChars - 1).trimEnd() + "…";
 }
 
-export function displayProgramName(app: string | undefined): string | undefined {
+export function displayProgramName(
+  app: string | undefined,
+): string | undefined {
   const trimmed = app?.trim();
   if (!trimmed) return undefined;
   return PROGRAM_DISPLAY_NAMES[trimmed.toLowerCase()] ?? trimmed;
 }
 
-export function cleanNotificationTitle(raw: string | undefined, maxChars = DEFAULT_TITLE_MAX_CHARS): string | undefined {
+export function cleanNotificationTitle(
+  raw: string | undefined,
+  maxChars = DEFAULT_TITLE_MAX_CHARS,
+): string | undefined {
   if (!raw) return undefined;
-  const cleaned = raw.trim().replace(LEADING_STATUS_MARKERS, "").replace(/\s+/g, " ").trim();
+  const cleaned = raw
+    .trim()
+    .replace(LEADING_STATUS_MARKERS, "")
+    .replace(/\s+/g, " ")
+    .trim();
   return cleaned ? truncateText(cleaned, maxChars) : undefined;
 }
 
-export function normalizeSnippet(raw: string | undefined, maxChars = DEFAULT_SNIPPET_MAX_CHARS): string | undefined {
+export function normalizeSnippet(
+  raw: string | undefined,
+  maxChars = DEFAULT_SNIPPET_MAX_CHARS,
+): string | undefined {
   if (!raw) return undefined;
   const collapsed = raw.trim().replace(/\s+/g, " ");
   return collapsed ? truncateText(collapsed, maxChars) : undefined;
@@ -93,11 +106,19 @@ export function formatNotificationPlace(
   blockLabel?: string,
 ): { place: string; usedBlockLabel: boolean } {
   const windowName = windowLabel?.trim();
-  if (windowName && !isGeneratedWindowLabel(windowName) && windowName !== sessionLabel) {
+  if (
+    windowName &&
+    !isGeneratedWindowLabel(windowName) &&
+    windowName !== sessionLabel
+  ) {
     return { place: `${sessionLabel} / ${windowName}`, usedBlockLabel: false };
   }
   const blockName = blockLabel?.trim();
-  if (blockName && !GENERIC_BLOCK_LABELS.test(blockName) && blockName !== sessionLabel) {
+  if (
+    blockName &&
+    !GENERIC_BLOCK_LABELS.test(blockName) &&
+    blockName !== sessionLabel
+  ) {
     return { place: `${sessionLabel} / ${blockName}`, usedBlockLabel: true };
   }
   return { place: sessionLabel, usedBlockLabel: false };
@@ -120,7 +141,10 @@ function isInputBoxContent(between: string[]): boolean {
   if (nonEmpty.length === 0) return true;
   if (nonEmpty.some((line) => NUMBERED_CHOICE_LINE.test(line))) return false;
   if (PROMPT_LINE.test(nonEmpty[0]!.trimStart())) return true;
-  return nonEmpty.length <= 4 && nonEmpty.some((line) => PROMPT_LINE.test(line.trimStart()));
+  return (
+    nonEmpty.length <= 4 &&
+    nonEmpty.some((line) => PROMPT_LINE.test(line.trimStart()))
+  );
 }
 
 function stripBottomChrome(lines: string[]): string[] {
@@ -157,7 +181,10 @@ function joinDisplayLines(lines: string[]): string {
     }
     const prevLast = result[result.length - 1]!;
     const nextFirst = piece[0]!;
-    const joinWithoutSpace = FULL_WIDTH_CHAR.test(prevLast) && FULL_WIDTH_CHAR.test(nextFirst) && !LIST_ITEM_START.test(piece);
+    const joinWithoutSpace =
+      FULL_WIDTH_CHAR.test(prevLast) &&
+      FULL_WIDTH_CHAR.test(nextFirst) &&
+      !LIST_ITEM_START.test(piece);
     result += joinWithoutSpace ? piece : ` ${piece}`;
   }
   return result;
@@ -203,7 +230,12 @@ function extractDoneSnippet(lines: string[]): string | undefined {
 
   while (scoped.length > 0) {
     const last = scoped[scoped.length - 1]!;
-    if (!last.trim() || isRuleLine(last) || AUXILIARY_LINE.test(last) || TABLE_BORDER_LINE.test(last)) {
+    if (
+      !last.trim() ||
+      isRuleLine(last) ||
+      AUXILIARY_LINE.test(last) ||
+      TABLE_BORDER_LINE.test(last)
+    ) {
       scoped.pop();
     } else {
       break;
@@ -223,7 +255,10 @@ function extractDoneSnippet(lines: string[]): string | undefined {
   return latest;
 }
 
-function splitTrailingChoices(lines: string[]): { bodyLines: string[]; choiceLines: string[] } {
+function splitTrailingChoices(lines: string[]): {
+  bodyLines: string[];
+  choiceLines: string[];
+} {
   let end = lines.length;
   while (end > 0 && !lines[end - 1]!.trim()) end--;
   if (end === 0) return { bodyLines: [], choiceLines: [] };
@@ -260,11 +295,17 @@ function splitTrailingChoices(lines: string[]): { bodyLines: string[]; choiceLin
   }
   return {
     bodyLines: lines.slice(0, firstChoiceIndex),
-    choiceLines: lines.slice(firstChoiceIndex, end).filter((line) => NUMBERED_CHOICE_LINE.test(line)),
+    choiceLines: lines
+      .slice(firstChoiceIndex, end)
+      .filter((line) => NUMBERED_CHOICE_LINE.test(line)),
   };
 }
 
-function takeTrailingNonEmpty(lines: string[], maxNonEmpty: number, maxParagraphs: number): string[][] {
+function takeTrailingNonEmpty(
+  lines: string[],
+  maxNonEmpty: number,
+  maxParagraphs: number,
+): string[][] {
   const nonEmptyParagraphs: string[][] = [];
   let current: string[] = [];
   let nonEmptyCount = 0;
@@ -296,9 +337,20 @@ function extractBlockedSnippet(lines: string[]): string | undefined {
     const lastRuleIndex = scoped.findLastIndex(isRuleLine);
     const paragraphs =
       lastRuleIndex >= 0
-        ? takeTrailingNonEmpty(scoped.slice(lastRuleIndex + 1), MAX_BLOCKED_LINES_AFTER_RULE, MAX_BLOCKED_PARAGRAPHS)
-        : takeTrailingNonEmpty(scoped, MAX_BLOCKED_LINES, MAX_BLOCKED_PARAGRAPHS);
-    const joined = paragraphs.map((group) => joinDisplayLines(group)).filter(Boolean).join(" ");
+        ? takeTrailingNonEmpty(
+            scoped.slice(lastRuleIndex + 1),
+            MAX_BLOCKED_LINES_AFTER_RULE,
+            MAX_BLOCKED_PARAGRAPHS,
+          )
+        : takeTrailingNonEmpty(
+            scoped,
+            MAX_BLOCKED_LINES,
+            MAX_BLOCKED_PARAGRAPHS,
+          );
+    const joined = paragraphs
+      .map((group) => joinDisplayLines(group))
+      .filter(Boolean)
+      .join(" ");
     if (joined) return joined;
   }
   const fallback = joinDisplayLines(choiceLines);
@@ -316,6 +368,9 @@ export function extractTerminalSnippet(
   const cleaned = stripBottomChrome(tail);
   if (cleaned.length === 0) return undefined;
 
-  const snippet = reason === "blocked" ? extractBlockedSnippet(cleaned) : extractDoneSnippet(cleaned);
+  const snippet =
+    reason === "blocked"
+      ? extractBlockedSnippet(cleaned)
+      : extractDoneSnippet(cleaned);
   return snippet ? truncateText(snippet, maxChars) : undefined;
 }

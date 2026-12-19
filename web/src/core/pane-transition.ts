@@ -18,9 +18,13 @@ export type ListSwipeDecision = "list" | "cancel";
 export type PaneReturnSwipeDecision = "pane" | "cancel";
 export type PaneReturnSwipeStart = "wait" | "swipe" | "ignore";
 
-export const paneKey = (sessionId: string, blockId: string): string => `${sessionId}:${blockId}`;
+export const paneKey = (sessionId: string, blockId: string): string =>
+  `${sessionId}:${blockId}`;
 
-function directionByIndex(prevIndex: number, nextIndex: number): TransitionDirection {
+function directionByIndex(
+  prevIndex: number,
+  nextIndex: number,
+): TransitionDirection {
   if (prevIndex >= 0 && nextIndex >= 0 && prevIndex !== nextIndex) {
     return nextIndex > prevIndex ? "forward" : "backward";
   }
@@ -33,7 +37,8 @@ export function computeTransitionDirection(
   sessions: SessionEntry[],
 ): TransitionDirection {
   if (!prev || !next) return "none";
-  if (prev.sessionId === next.sessionId && prev.blockId === next.blockId) return "none";
+  if (prev.sessionId === next.sessionId && prev.blockId === next.blockId)
+    return "none";
 
   if (prev.sessionId === next.sessionId) {
     const session = sessions.find((s) => s.session_id === next.sessionId);
@@ -58,10 +63,16 @@ export function computeTransitionDirection(
   );
 }
 
-export function adjacentBlockId(current: PaneTarget | null, sessions: SessionEntry[], delta: -1 | 1): string | null {
+export function adjacentBlockId(
+  current: PaneTarget | null,
+  sessions: SessionEntry[],
+  delta: -1 | 1,
+): string | null {
   if (!current) return null;
   const session = sessions.find((s) => s.session_id === current.sessionId);
-  const window = session?.view?.windows.find((w) => w.window_id === current.windowId);
+  const window = session?.view?.windows.find(
+    (w) => w.window_id === current.windowId,
+  );
   if (!window) return null;
   const blocks = orderedBlocks(window);
   const idx = blocks.findIndex((b) => b.block_id === current.blockId);
@@ -77,19 +88,35 @@ export function pickWarmTargets(
   const limit = Math.max(0, maxCount - 1);
   if (!current || limit === 0) return [];
   const session = sessions.find((s) => s.session_id === current.sessionId);
-  const window = session?.view?.windows.find((w) => w.window_id === current.windowId);
+  const window = session?.view?.windows.find(
+    (w) => w.window_id === current.windowId,
+  );
   if (!window) return [];
   const blocks = orderedBlocks(window);
   const idx = blocks.findIndex((b) => b.block_id === current.blockId);
   if (idx < 0) return [];
 
   const targets: PaneTarget[] = [];
-  for (let offset = 1; offset < blocks.length && targets.length < limit; offset++) {
+  for (
+    let offset = 1;
+    offset < blocks.length && targets.length < limit;
+    offset++
+  ) {
     const right = blocks[idx + offset];
-    if (right) targets.push({ sessionId: current.sessionId, windowId: current.windowId, blockId: right.block_id });
+    if (right)
+      targets.push({
+        sessionId: current.sessionId,
+        windowId: current.windowId,
+        blockId: right.block_id,
+      });
     if (targets.length >= limit) break;
     const left = blocks[idx - offset];
-    if (left) targets.push({ sessionId: current.sessionId, windowId: current.windowId, blockId: left.block_id });
+    if (left)
+      targets.push({
+        sessionId: current.sessionId,
+        windowId: current.windowId,
+        blockId: left.block_id,
+      });
   }
   return targets;
 }
@@ -131,10 +158,18 @@ export function decideSwipe(
   hasNext: boolean,
 ): SwipeDecision {
   const threshold = Math.max(1, widthPx) * SWIPE_COMMIT_RATIO;
-  if (offsetPx > 0 && hasPrev && (offsetPx >= threshold || velocityPxPerMs >= SWIPE_COMMIT_VELOCITY)) {
+  if (
+    offsetPx > 0 &&
+    hasPrev &&
+    (offsetPx >= threshold || velocityPxPerMs >= SWIPE_COMMIT_VELOCITY)
+  ) {
     return "prev";
   }
-  if (offsetPx < 0 && hasNext && (-offsetPx >= threshold || -velocityPxPerMs >= SWIPE_COMMIT_VELOCITY)) {
+  if (
+    offsetPx < 0 &&
+    hasNext &&
+    (-offsetPx >= threshold || -velocityPxPerMs >= SWIPE_COMMIT_VELOCITY)
+  ) {
     return "next";
   }
   return "cancel";
@@ -142,29 +177,60 @@ export function decideSwipe(
 
 export function settleDurationMs(remainingRatio: number): number {
   const clamped = Math.max(0, Math.min(1, remainingRatio));
-  return Math.round(Math.max(140, Math.min(PANE_TRANSITION_MS, PANE_TRANSITION_MS * (0.45 + 0.55 * clamped))));
+  return Math.round(
+    Math.max(
+      140,
+      Math.min(
+        PANE_TRANSITION_MS,
+        PANE_TRANSITION_MS * (0.45 + 0.55 * clamped),
+      ),
+    ),
+  );
 }
 
-export function decideListSwipe(offsetPx: number, velocityPxPerMs: number, widthPx: number): ListSwipeDecision {
+export function decideListSwipe(
+  offsetPx: number,
+  velocityPxPerMs: number,
+  widthPx: number,
+): ListSwipeDecision {
   const threshold = Math.max(1, widthPx) * SWIPE_COMMIT_RATIO;
-  if (offsetPx > 0 && (offsetPx >= threshold || velocityPxPerMs >= SWIPE_COMMIT_VELOCITY)) {
+  if (
+    offsetPx > 0 &&
+    (offsetPx >= threshold || velocityPxPerMs >= SWIPE_COMMIT_VELOCITY)
+  ) {
     return "list";
   }
   return "cancel";
 }
 
-export function lockPaneReturnSwipe(dx: number, dy: number, slopPx: number): PaneReturnSwipeStart {
+export function lockPaneReturnSwipe(
+  dx: number,
+  dy: number,
+  slopPx: number,
+): PaneReturnSwipeStart {
   if (Math.hypot(dx, dy) < slopPx) return "wait";
-  return dx < 0 && Math.abs(dx) > Math.abs(dy) * SWIPE_AXIS_LOCK_RATIO ? "swipe" : "ignore";
+  return dx < 0 && Math.abs(dx) > Math.abs(dy) * SWIPE_AXIS_LOCK_RATIO
+    ? "swipe"
+    : "ignore";
 }
 
-export function listProgressDuringPaneReturn(offsetPx: number, widthPx: number): number {
+export function listProgressDuringPaneReturn(
+  offsetPx: number,
+  widthPx: number,
+): number {
   return Math.min(1, Math.max(0, 1 + offsetPx / Math.max(1, widthPx)));
 }
 
-export function decidePaneReturnSwipe(offsetPx: number, velocityPxPerMs: number, widthPx: number): PaneReturnSwipeDecision {
+export function decidePaneReturnSwipe(
+  offsetPx: number,
+  velocityPxPerMs: number,
+  widthPx: number,
+): PaneReturnSwipeDecision {
   const threshold = Math.max(1, widthPx) * SWIPE_COMMIT_RATIO;
-  if (offsetPx < 0 && (-offsetPx >= threshold || -velocityPxPerMs >= SWIPE_COMMIT_VELOCITY)) {
+  if (
+    offsetPx < 0 &&
+    (-offsetPx >= threshold || -velocityPxPerMs >= SWIPE_COMMIT_VELOCITY)
+  ) {
     return "pane";
   }
   return "cancel";

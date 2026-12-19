@@ -8,22 +8,48 @@ process.env.REX_WEB_UPLOAD_DIR = dir;
 const { maxUploadBytes, upload, uploadDir } = await import("../server/upload");
 
 const post = (name: string, body: string) =>
-  upload(new Request("http://x/api/upload", { method: "POST", body, headers: { "x-file-name": encodeURIComponent(name), "content-length": String(body.length) } }));
+  upload(
+    new Request("http://x/api/upload", {
+      method: "POST",
+      body,
+      headers: {
+        "x-file-name": encodeURIComponent(name),
+        "content-length": String(body.length),
+      },
+    }),
+  );
 
 test("uploads of the same name at once each get their own file", async () => {
   const bodies = ["one", "two", "three", "four"];
-  const paths = await Promise.all(bodies.map((b) => post("shot.png", b).then((r) => r.json()).then((j) => j.path as string)));
+  const paths = await Promise.all(
+    bodies.map((b) =>
+      post("shot.png", b)
+        .then((r) => r.json())
+        .then((j) => j.path as string),
+    ),
+  );
   expect(new Set(paths).size).toBe(4);
-  expect(readdirSync(dir).sort()).toEqual(["shot-2.png", "shot-3.png", "shot-4.png", "shot.png"]);
-  expect(paths.map((p) => readFileSync(p, "utf8")).sort()).toEqual([...bodies].sort());
+  expect(readdirSync(dir).sort()).toEqual([
+    "shot-2.png",
+    "shot-3.png",
+    "shot-4.png",
+    "shot.png",
+  ]);
+  expect(paths.map((p) => readFileSync(p, "utf8")).sort()).toEqual(
+    [...bodies].sort(),
+  );
 });
 
 test("uploads need a length and are capped", async () => {
-  const request = (headers: Record<string, string>) => new Request("http://x/api/upload", { method: "POST", body: "x", headers });
+  const request = (headers: Record<string, string>) =>
+    new Request("http://x/api/upload", { method: "POST", body: "x", headers });
   expect((await upload(request({ "content-length": "abc" }))).status).toBe(411);
   expect((await upload(request({ "content-length": "-1" }))).status).toBe(400);
   expect((await upload(request({ "content-length": "1.5" }))).status).toBe(400);
-  expect((await upload(request({ "content-length": String(101 * 1024 * 1024) }))).status).toBe(413);
+  expect(
+    (await upload(request({ "content-length": String(101 * 1024 * 1024) })))
+      .status,
+  ).toBe(413);
 });
 
 test("invalid REX_WEB_UPLOAD_MAX_MB falls back to default and body limit rejects lying content-length", async () => {

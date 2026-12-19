@@ -7,7 +7,11 @@ import {
   shouldStartMomentum,
   stepMomentum,
 } from "../web/src/core/momentum";
-import { PaneManager, type PaneView, type SwipeProgress } from "../web/src/pane-manager";
+import {
+  PaneManager,
+  type PaneView,
+  type SwipeProgress,
+} from "../web/src/pane-manager";
 import type { ProgramStatus, SessionEntry } from "../web/src/store";
 
 describe("scroll momentum physics", () => {
@@ -56,7 +60,13 @@ describe("summarizeOtherAttention", () => {
         windows: [
           {
             window_id: "w1",
-            layers: [{ layer_id: "l1", kind: "tiled", blocks: [{ block_id: "b1" }, { block_id: "b2" }] }],
+            layers: [
+              {
+                layer_id: "l1",
+                kind: "tiled",
+                blocks: [{ block_id: "b1" }, { block_id: "b2" }],
+              },
+            ],
           },
         ],
       },
@@ -71,7 +81,13 @@ describe("summarizeOtherAttention", () => {
         windows: [
           {
             window_id: "w2",
-            layers: [{ layer_id: "l2", kind: "tiled", blocks: [{ block_id: "b3" }, { block_id: "b4" }] }],
+            layers: [
+              {
+                layer_id: "l2",
+                kind: "tiled",
+                blocks: [{ block_id: "b3" }, { block_id: "b4" }],
+              },
+            ],
           },
         ],
       },
@@ -80,10 +96,38 @@ describe("summarizeOtherAttention", () => {
 
   test("excludes current pane, counts other sessions, and prioritizes blocked over error and newer timestamps", () => {
     const statuses = new Map<string, ProgramStatus>([
-      ["b1", { status: "blocked", msg: "current pane", updatedAt: "2026-12-16T03:00:00Z" }],
-      ["b2", { status: "error", msg: "same session err", updatedAt: "2026-12-16T03:05:00Z" }],
-      ["b3", { status: "blocked", msg: "older blocked", updatedAt: "2026-12-16T03:01:00Z" }],
-      ["b4", { status: "blocked", msg: "newer blocked", updatedAt: "2026-12-16T03:04:00Z" }],
+      [
+        "b1",
+        {
+          status: "blocked",
+          msg: "current pane",
+          updatedAt: "2026-12-16T03:00:00Z",
+        },
+      ],
+      [
+        "b2",
+        {
+          status: "error",
+          msg: "same session err",
+          updatedAt: "2026-12-16T03:05:00Z",
+        },
+      ],
+      [
+        "b3",
+        {
+          status: "blocked",
+          msg: "older blocked",
+          updatedAt: "2026-12-16T03:01:00Z",
+        },
+      ],
+      [
+        "b4",
+        {
+          status: "blocked",
+          msg: "newer blocked",
+          updatedAt: "2026-12-16T03:04:00Z",
+        },
+      ],
     ]);
 
     const summary = summarizeOtherAttention(
@@ -140,13 +184,24 @@ describe("PaneManager swipe progress callback", () => {
         parent: null,
         classList: {
           add: (...names: string[]) => names.forEach((n) => classes.add(n)),
-          remove: (...names: string[]) => names.forEach((n) => classes.delete(n)),
-          toggle: (n: string, f?: boolean) => (f === undefined ? (classes.has(n) ? classes.delete(n) : classes.add(n)) : f ? classes.add(n) : classes.delete(n)),
+          remove: (...names: string[]) =>
+            names.forEach((n) => classes.delete(n)),
+          toggle: (n: string, f?: boolean) =>
+            f === undefined
+              ? classes.has(n)
+                ? classes.delete(n)
+                : classes.add(n)
+              : f
+                ? classes.add(n)
+                : classes.delete(n),
           contains: (n: string) => classes.has(n),
         },
         set className(val: string) {
           classes.clear();
-          val.split(/\s+/).filter(Boolean).forEach((n) => classes.add(n));
+          val
+            .split(/\s+/)
+            .filter(Boolean)
+            .forEach((n) => classes.add(n));
         },
         get className() {
           return [...classes].join(" ");
@@ -170,7 +225,9 @@ describe("PaneManager swipe progress callback", () => {
       };
       return el;
     };
-    Object.assign(globalThis, { document: { createElement: (tag: string) => makeEl(tag) } });
+    Object.assign(globalThis, {
+      document: { createElement: (tag: string) => makeEl(tag) },
+    });
     return makeEl("div");
   }
 
@@ -187,7 +244,13 @@ describe("PaneManager swipe progress callback", () => {
           windows: [
             {
               window_id: "w1",
-              layers: [{ layer_id: "l1", kind: "tiled", blocks: [{ block_id: "b0" }, { block_id: "b1" }] }],
+              layers: [
+                {
+                  layer_id: "l1",
+                  kind: "tiled",
+                  blocks: [{ block_id: "b0" }, { block_id: "b1" }],
+                },
+              ],
             },
           ],
         },
@@ -223,7 +286,10 @@ describe("PaneManager swipe progress callback", () => {
       warmDelayMs: 500,
     });
 
-    await manager.show({ sessionId: "s1", windowId: "w1", blockId: "b0" }, { animate: false, direction: "none" });
+    await manager.show(
+      { sessionId: "s1", windowId: "w1", blockId: "b0" },
+      { animate: false, direction: "none" },
+    );
     progressEvents.length = 0;
 
     expect(manager.beginSwipe()).toBe(true);

@@ -45,13 +45,20 @@ type Rect = { x: number; y: number; w: number; h: number };
 const UNIT_RECT: Rect = { x: 0, y: 0, w: 1, h: 1 };
 const EDGE_EPSILON = 1e-4;
 
-const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+const clamp = (value: number, min: number, max: number) =>
+  Math.min(max, Math.max(min, value));
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
 function parseRect(raw: number[] | undefined): Rect | null {
   if (!Array.isArray(raw) || raw.length !== 4) return null;
   const [x, y, w, h] = raw;
-  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(w) || !Number.isFinite(h)) return null;
+  if (
+    !Number.isFinite(x) ||
+    !Number.isFinite(y) ||
+    !Number.isFinite(w) ||
+    !Number.isFinite(h)
+  )
+    return null;
   if (w! <= 0 || h! <= 0) return null;
   return { x: x!, y: y!, w: w!, h: h! };
 }
@@ -61,8 +68,10 @@ function clampRect(rect: Rect): Rect | null {
   const top = clamp(rect.y, 0, 1);
   const right = clamp(rect.x + rect.w, 0, 1);
   const bottom = clamp(rect.y + rect.h, 0, 1);
-  const w = left === rect.x && right === rect.x + rect.w ? rect.w : right - left;
-  const h = top === rect.y && bottom === rect.y + rect.h ? rect.h : bottom - top;
+  const w =
+    left === rect.x && right === rect.x + rect.w ? rect.w : right - left;
+  const h =
+    top === rect.y && bottom === rect.y + rect.h ? rect.h : bottom - top;
   if (w <= 0 || h <= 0) return null;
   return { x: left, y: top, w, h };
 }
@@ -134,7 +143,9 @@ function collectLayoutCells(
   collectLayoutCells(after, afterRect, seen, out);
 }
 
-export function extractWindowMinimapCells(window: WindowView | undefined): MinimapCell[] {
+export function extractWindowMinimapCells(
+  window: WindowView | undefined,
+): MinimapCell[] {
   if (!window) return [];
   const out: MinimapCell[] = [];
   const seen = new Set<string>();
@@ -166,7 +177,10 @@ export function extractWindowMinimapCells(window: WindowView | undefined): Minim
   return out.length >= 2 ? out : [];
 }
 
-function resolveActiveOpacity(blockId: string, options: MinimapRectOptions): number {
+function resolveActiveOpacity(
+  blockId: string,
+  options: MinimapRectOptions,
+): number {
   const { swipe, activeBlockId } = options;
   if (swipe) {
     const p = clamp(swipe.progress, 0, 1);
@@ -178,7 +192,10 @@ function resolveActiveOpacity(blockId: string, options: MinimapRectOptions): num
   return blockId === activeBlockId ? 1 : 0;
 }
 
-export function computeMinimapRects(cells: readonly MinimapCell[], options: MinimapRectOptions = {}): MinimapSvgRect[] {
+export function computeMinimapRects(
+  cells: readonly MinimapCell[],
+  options: MinimapRectOptions = {},
+): MinimapSvgRect[] {
   const width = options.width ?? MINIMAP_WIDTH;
   const height = options.height ?? MINIMAP_HEIGHT;
   const halfGap = (options.gap ?? MINIMAP_GAP) / 2;
@@ -186,9 +203,13 @@ export function computeMinimapRects(cells: readonly MinimapCell[], options: Mini
 
   return cells.map((cell) => {
     const left = cell.x * width + (cell.x > EDGE_EPSILON ? halfGap : 0);
-    const right = (cell.x + cell.w) * width - (cell.x + cell.w < 1 - EDGE_EPSILON ? halfGap : 0);
+    const right =
+      (cell.x + cell.w) * width -
+      (cell.x + cell.w < 1 - EDGE_EPSILON ? halfGap : 0);
     const top = cell.y * height + (cell.y > EDGE_EPSILON ? halfGap : 0);
-    const bottom = (cell.y + cell.h) * height - (cell.y + cell.h < 1 - EDGE_EPSILON ? halfGap : 0);
+    const bottom =
+      (cell.y + cell.h) * height -
+      (cell.y + cell.h < 1 - EDGE_EPSILON ? halfGap : 0);
     const w = Math.max(2, right - left);
     const h = Math.max(2, bottom - top);
     const rx = Math.min(radius, w / 2, h / 2);

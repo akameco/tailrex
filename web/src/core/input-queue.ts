@@ -1,13 +1,19 @@
 import type { KeySpec } from "../input";
 
-export type PendingInput = { kind: "text"; text: string } | { kind: "paste"; text: string } | { kind: "key"; key: KeySpec };
+export type PendingInput =
+  | { kind: "text"; text: string }
+  | { kind: "paste"; text: string }
+  | { kind: "key"; key: KeySpec };
 
 export class InputQueue<Target> {
   #items: PendingInput[] = [];
   #draining = false;
 
   constructor(
-    private readonly send: (input: PendingInput, target: Target) => Promise<unknown>,
+    private readonly send: (
+      input: PendingInput,
+      target: Target,
+    ) => Promise<unknown>,
     private readonly target: () => Target | null,
   ) {}
 
@@ -34,7 +40,11 @@ export class InputQueue<Target> {
     const first = this.#items.shift()!;
     if (first.kind !== "text") return first;
     let text = first.text;
-    for (let next = this.#items[0]; next?.kind === "text"; next = this.#items[0]) {
+    for (
+      let next = this.#items[0];
+      next?.kind === "text";
+      next = this.#items[0]
+    ) {
       text += next.text;
       this.#items.shift();
     }

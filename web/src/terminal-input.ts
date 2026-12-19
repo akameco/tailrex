@@ -8,11 +8,26 @@ function deliver(input: PendingInput, { sessionId, blockId }: PaneTarget) {
   const pane = { session_id: sessionId, block_id: blockId };
   switch (input.kind) {
     case "text":
-      return rex.call("block.method", { ...pane, method: "write", args: { data: input.text } });
+      return rex.call("block.method", {
+        ...pane,
+        method: "write",
+        args: { data: input.text },
+      });
     case "key":
-      return rex.call("client.key", { ...pane, key: { ...input.key, consumed_mods: "", composing: false, action: "press" } });
+      return rex.call("client.key", {
+        ...pane,
+        key: {
+          ...input.key,
+          consumed_mods: "",
+          composing: false,
+          action: "press",
+        },
+      });
     case "paste":
-      return rex.call("block.event", { ...pane, event: { type: "paste", payload: { text: input.text } } });
+      return rex.call("block.event", {
+        ...pane,
+        event: { type: "paste", payload: { text: input.text } },
+      });
   }
 }
 
@@ -36,7 +51,12 @@ export function sendMouseReport(text: string) {
 }
 
 export const pressKey = (key: string, mods = "", codepoint = 0) =>
-  sink.key({ key, mods, text: "", unshifted_codepoint: codepoint } satisfies KeySpec);
+  sink.key({
+    key,
+    mods,
+    text: "",
+    unshifted_codepoint: codepoint,
+  } satisfies KeySpec);
 
 export const imeField = () => $<HTMLTextAreaElement>("#ime");
 
@@ -48,5 +68,11 @@ input.onComposition = (text) => {
   preview.hidden = !text;
 };
 
-imeField().addEventListener("focus", () => app.view && (app.view.focused = true));
-imeField().addEventListener("blur", () => app.view && (app.view.focused = false));
+imeField().addEventListener(
+  "focus",
+  () => app.view && (app.view.focused = true),
+);
+imeField().addEventListener(
+  "blur",
+  () => app.view && (app.view.focused = false),
+);
