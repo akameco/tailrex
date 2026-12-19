@@ -20,7 +20,7 @@ let cachedSvg: SVGSVGElement | null = null;
 let cachedBaseGroup: SVGGElement | null = null;
 let cachedActiveGroup: SVGGElement | null = null;
 let cachedBaseKey = "";
-let activeRectPool: SVGRectElement[] = [];
+const activeRectPool: SVGRectElement[] = [];
 
 const getHost = () => (cachedHost?.isConnected ? cachedHost : (cachedHost = document.querySelector<HTMLElement>("#pane-minimap")));
 

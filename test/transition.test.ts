@@ -244,7 +244,7 @@ describe("TerminalView transition mounting", () => {
   }
 
   function makeRex(resolveDataConnect?: () => void) {
-    let holdConnect = resolveDataConnect !== undefined;
+    const holdConnect = resolveDataConnect !== undefined;
     let releaseConnect = () => {};
     const rex = {
       clientId: "c1",

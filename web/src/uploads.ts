@@ -117,10 +117,9 @@ export function pickFiles({ accept, capture, multiple = true }: FilePickerOption
 }
 
 export async function pasteClipboard() {
-  let text: string | null = null;
   if (navigator.clipboard?.readText) {
     try {
-      text = await navigator.clipboard.readText();
+      const text = await navigator.clipboard.readText();
       if (!text) {
         toast(t("クリップボードが空です", "Clipboard is empty"));
         return;
@@ -128,9 +127,7 @@ export async function pasteClipboard() {
       sink.paste(text);
       toast(t("貼り付けました", "Pasted"));
       return;
-    } catch {
-      text = null;
-    }
+    } catch {}
   }
   const manual = await dialog({
     title: t("貼り付け", "Paste"),
@@ -261,7 +258,6 @@ function paneIsReady(): Promise<PaneTarget | null> {
   let settled = false;
   let unsubState = () => {};
   let unsubStore = () => {};
-  let timer: ReturnType<typeof setTimeout> | undefined;
   const finish = (target: PaneTarget | null) => {
     if (settled) return;
     settled = true;
@@ -270,12 +266,12 @@ function paneIsReady(): Promise<PaneTarget | null> {
     unsubStore();
     resolve(target);
   };
+  const timer = setTimeout(() => finish(app.current), WAIT_FOR_PANE_MS);
   const check = () => {
     if (app.current && rex.state === "open") finish(app.current);
   };
   unsubState = rex.onState(check);
   unsubStore = store.subscribe(check);
-  timer = setTimeout(() => finish(app.current), WAIT_FOR_PANE_MS);
   check();
   return promise;
 }

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { brotliDecompressSync } from "node:zlib";
 import { agentPlist, escapeXml } from "../scripts/launchd";
 import { checkAccess, isSameOrigin, parseLogins } from "../server/access";
 import {
@@ -475,6 +476,24 @@ describe("static files", () => {
       expect(res.headers.get("content-encoding")).toBe("zstd");
       const raw = new Uint8Array(await res.arrayBuffer());
       expect(Buffer.from(Bun.zstdDecompressSync(raw)).toString("utf8")).toBe(appText);
+    }
+
+    for (const accept of ["gzip, deflate, br", "gzip, deflate, br, zstd"]) {
+      const brRes = await handler(new Request("http://127.0.0.1/app.js", { headers: { "accept-encoding": accept } }));
+      expect(brRes.status).toBe(200);
+      expect(brRes.headers.get("content-encoding")).toBe("br");
+      expect(brRes.headers.get("vary")).toBe("Accept-Encoding");
+      const brEtag = brRes.headers.get("etag")!;
+      expect(brEtag).toMatch(/^"\d+-\d+-br"$/);
+      const brBytes = new Uint8Array(await brRes.arrayBuffer());
+      expect(Buffer.from(brotliDecompressSync(brBytes)).toString("utf8")).toBe(appText);
+
+      const brNotModified = await handler(
+        new Request("http://127.0.0.1/app.js", {
+          headers: { "accept-encoding": accept, "if-none-match": `W/${brEtag}` },
+        }),
+      );
+      expect(brNotModified.status).toBe(304);
     }
   });
 });
