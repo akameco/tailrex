@@ -14,7 +14,10 @@ import {
   DEFAULT_PREVIEW_HTTPS_PORT,
   DEFAULT_PREVIEW_PORT,
   startPreviewServer,
+  type PreviewTailscaleAdapter,
 } from "./preview";
+import { createPortlessReader } from "./portless";
+import { DEFAULT_PREVIEW_MAX_PORTS } from "./preview-ports";
 import {
   parseEndpoint,
   parsePromptAnswer,
@@ -28,6 +31,13 @@ import {
 } from "./relay";
 import { rexSocketPath, rexSocketUrl } from "./rexsocket";
 import { parseFrameOrigins, serveDirectory } from "./static";
+import {
+  findTailscaleCli,
+  inspectTailscaleServePorts,
+  publishTailscaleServeHttps,
+  readTailscaleServeStatus,
+  unpublishTailscaleServeHttps,
+} from "./tailscale";
 import { readMacRexTheme } from "./theme";
 import { watchInstallLink } from "./upgrade-watch";
 import { maxUploadBytes, upload } from "./upload";
@@ -77,6 +87,17 @@ export async function startServer() {
     process.env.TAILREX_PREVIEW_HTTPS_PORT,
     DEFAULT_PREVIEW_HTTPS_PORT,
   );
+  const tailrexHttpsPort = parsePort(
+    "TAILREX_HTTPS_PORT",
+    process.env.TAILREX_HTTPS_PORT,
+    7443,
+  );
+  const rawMaxPorts = Number(
+    process.env.TAILREX_PREVIEW_MAX_PORTS ?? DEFAULT_PREVIEW_MAX_PORTS,
+  );
+  const previewMaxPorts = Number.isFinite(rawMaxPorts)
+    ? Math.min(32, Math.max(1, Math.floor(rawMaxPorts)))
+    : DEFAULT_PREVIEW_MAX_PORTS;
   const hostname = process.env.TAILREX_HOST ?? "127.0.0.1";
 
   const upstream = rexSocketUrl(rexSocketPath(), stateDir);
@@ -99,12 +120,32 @@ export async function startServer() {
     process.env.TAILREX_FRAME_ORIGINS ?? "",
   );
   const excludedPorts = new Set([port, previewPort].filter((p) => p > 0));
+  const tailscaleCli = findTailscaleCli();
+  const tailscaleAdapter: PreviewTailscaleAdapter | null = tailscaleCli
+    ? {
+        inspect: async (ownedProxyUrl) =>
+          inspectTailscaleServePorts(
+            await readTailscaleServeStatus(tailscaleCli),
+            ownedProxyUrl,
+          ),
+        publish: (httpsPort, targetUrl) =>
+          publishTailscaleServeHttps(tailscaleCli, httpsPort, targetUrl),
+        unpublish: (httpsPort) =>
+          unpublishTailscaleServeHttps(tailscaleCli, httpsPort),
+      }
+    : null;
+  const portlessReader = createPortlessReader();
   const preview = startPreviewServer({
     hostname,
     previewPort,
     previewHttpsPort,
     excludedPorts,
     allowedLogins,
+    stateDir,
+    tailrexHttpsPort,
+    maxPorts: previewMaxPorts,
+    tailscale: tailscaleAdapter,
+    readPortless: portlessReader,
     findListeningPort: (targetPort, preferredBlockId) =>
       notifier.findListeningPort(targetPort, preferredBlockId, excludedPorts),
     refreshPorts: (sessionId) => notifier.refreshPorts(sessionId),
@@ -192,17 +233,30 @@ export async function startServer() {
           await notifier.answerPrompt(answer.token, answer.action),
         );
       }),
-      "/api/preview/config": authorized(() =>
-        jsonResponse(
+      "/api/preview/config": authorized((req) => {
+        const snapshot = preview?.portlessSnapshot();
+        return jsonResponse(
           {
             enabled: Boolean(preview),
             previewPort: preview?.port ?? previewPort,
             previewHttpsPort,
+            multiPort: preview?.multiPort ?? false,
             current: preview?.current ?? null,
+            active: preview?.listActive(req) ?? [],
+            portless: {
+              routes: [...(snapshot?.routesByPort.values() ?? [])].map(
+                (route) => ({
+                  port: route.port,
+                  hostname: route.hostname,
+                  displayName: route.displayName,
+                }),
+              ),
+              proxyPorts: [...(snapshot?.proxyPorts ?? [])],
+            },
           },
           { headers: NO_STORE },
-        ),
-      ),
+        );
+      }),
       "/api/preview/select": ownOriginPost(async (req) => {
         if (!preview) {
           return jsonResponse(
@@ -229,6 +283,28 @@ export async function startServer() {
           status: result.ok ? 200 : result.status,
           headers: NO_STORE,
         });
+      }),
+      "/api/preview/close": ownOriginPost(async (req) => {
+        if (!preview) {
+          return jsonResponse(
+            { ok: false, message: "preview server unavailable" },
+            { status: 503, headers: NO_STORE },
+          );
+        }
+        const body = await readJson(req);
+        if (!body || typeof body !== "object") return badRequest("bad request");
+        const { httpsPort, port: targetPort } = body as {
+          httpsPort?: unknown;
+          port?: unknown;
+        };
+        const result = await preview.closePort({
+          httpsPort,
+          port: targetPort,
+        });
+        return jsonResponse(
+          { ok: result.ok, active: preview.listActive(req) },
+          { headers: NO_STORE },
+        );
       }),
     },
     fetch: authorized((req) => serveDist(req)),
@@ -272,6 +348,9 @@ export async function startServer() {
     console.log(
       `preview proxy on http://${hostname}:${preview.port} (tailscale https:${previewHttpsPort})`,
     );
+    void preview
+      .reconcileTailscaleServe()
+      .catch((error) => console.error(`preview reconcile failed: ${error}`));
   }
   console.log(`state dir: ${stateDir}`);
   console.log(

@@ -1,6 +1,8 @@
 import { app, errorText, store } from "./app";
 import {
   collectSessionPorts,
+  formatPortPrimaryLabel,
+  type PortlessRouteSummary,
   type ResolvedPort,
   type SessionPortsResult,
 } from "./core/ports";
@@ -19,9 +21,103 @@ import { blockName, windowName } from "./ui/status";
 type PreviewSelectResponse = {
   ok?: boolean;
   port?: number;
+  httpsPort?: number;
+  portlessName?: string;
   url?: string;
   message?: string;
 };
+
+export type ActivePreviewItem = {
+  port: number;
+  httpsPort: number;
+  url: string;
+  blockId: string;
+  portlessHost?: string;
+  portlessName?: string;
+  generation: number;
+};
+
+type PreviewConfigResponse = {
+  active?: ActivePreviewItem[];
+  portless?: {
+    routes?: PortlessRouteSummary[];
+    proxyPorts?: number[];
+  };
+};
+
+let activePreviews: ActivePreviewItem[] = [];
+let portlessByPort = new Map<number, PortlessRouteSummary>();
+let portlessProxyPorts = new Set<number>();
+let configSignature = "";
+let syncInflight: Promise<void> | null = null;
+let previewConfigListener: (() => void) | undefined;
+
+export function setPreviewConfigListener(listener: () => void): void {
+  previewConfigListener = listener;
+}
+
+function buildConfigSignature(
+  active: readonly ActivePreviewItem[],
+  routes: ReadonlyMap<number, PortlessRouteSummary>,
+  proxyPorts: ReadonlySet<number>,
+): string {
+  const activeKey = active
+    .map((a) => `${a.httpsPort}:${a.port}:${a.portlessHost ?? ""}`)
+    .join(",");
+  const routeKey = [...routes.values()]
+    .sort((a, b) => a.port - b.port)
+    .map((r) => `${r.port}:${r.hostname}`)
+    .join(",");
+  const proxyKey = [...proxyPorts].sort((a, b) => a - b).join(",");
+  return `${activeKey}|${routeKey}|${proxyKey}`;
+}
+
+function applyConfigResponse(data: PreviewConfigResponse): void {
+  const nextActive = Array.isArray(data.active) ? data.active : [];
+  const nextRoutes = new Map<number, PortlessRouteSummary>();
+  for (const route of data.portless?.routes ?? []) {
+    if (
+      typeof route?.port === "number" &&
+      typeof route?.hostname === "string"
+    ) {
+      nextRoutes.set(route.port, route);
+    }
+  }
+  const nextProxyPorts = new Set<number>(
+    (data.portless?.proxyPorts ?? []).filter((p) => typeof p === "number"),
+  );
+  const nextSignature = buildConfigSignature(
+    nextActive,
+    nextRoutes,
+    nextProxyPorts,
+  );
+  activePreviews = nextActive;
+  portlessByPort = nextRoutes;
+  portlessProxyPorts = nextProxyPorts;
+  if (nextSignature !== configSignature) {
+    configSignature = nextSignature;
+    previewConfigListener?.();
+  }
+}
+
+export function syncPreviewConfig(): Promise<void> {
+  if (syncInflight) return syncInflight;
+  syncInflight = (async () => {
+    try {
+      const response = await fetch("./api/preview/config", {
+        cache: "no-store",
+      });
+      if (!response.ok) return;
+      const data = (await response.json()) as PreviewConfigResponse;
+      applyConfigResponse(data);
+    } catch {
+      // Ignore transient network errors when refreshing preview metadata.
+    } finally {
+      syncInflight = null;
+    }
+  })();
+  return syncInflight;
+}
 
 export function getSessionPorts(): SessionPortsResult {
   const current = app.current;
@@ -33,16 +129,29 @@ export function getSessionPorts(): SessionPortsResult {
     portsByBlock: store.ports,
     currentWindowId: current.windowId,
     currentBlockId: current.blockId,
+    excludedPorts: portlessProxyPorts,
+    portlessByPort,
   });
+}
+
+function findActivePreview(
+  item: Pick<ResolvedPort, "port" | "portlessHost">,
+): ActivePreviewItem | undefined {
+  return activePreviews.find((active) =>
+    item.portlessHost
+      ? active.portlessHost === item.portlessHost
+      : !active.portlessHost && active.port === item.port,
+  );
 }
 
 export function formatPortMenuLabel(
   item: ResolvedPort,
   session: SessionEntry | undefined,
+  activeItem?: ActivePreviewItem,
 ): string {
-  const parts = [`:${item.port}`];
+  const parts = [formatPortPrimaryLabel(item)];
   if (item.processName) parts.push(item.processName);
-  let label = parts.join(" · ");
+  let label = `${activeItem ? "● " : ""}${parts.join(" · ")}`;
 
   if (!item.inCurrentPane && session) {
     let place: string | undefined;
@@ -59,14 +168,14 @@ export function formatPortMenuLabel(
   return label;
 }
 
-function showPreviewFallbackDialog(port: number, url: string) {
+function showPreviewFallbackDialog(label: string, url: string) {
   const root = $<HTMLDialogElement>("#dialog");
   if (root.open) root.close();
   root.replaceChildren(
     h(
       "div",
       { className: "dialog-card" },
-      h("h2", {}, t(`プレビュー :${port}`, `Preview :${port}`)),
+      h("h2", {}, t(`プレビュー ${label}`, `Preview ${label}`)),
       h(
         "p",
         {},
@@ -159,13 +268,15 @@ export async function openPreviewPort(item: ResolvedPort): Promise<void> {
       return;
     }
 
+    void syncPreviewConfig();
+
     if (popup && !popup.closed) {
       popup.location.replace(data.url);
       return;
     }
     const opened = window.open(data.url, "_blank", "noopener,noreferrer");
     if (opened) return;
-    showPreviewFallbackDialog(item.port, data.url);
+    showPreviewFallbackDialog(formatPortPrimaryLabel(item), data.url);
   } catch (error) {
     if (popup && !popup.closed) popup.close();
     toast(
@@ -177,9 +288,60 @@ export async function openPreviewPort(item: ResolvedPort): Promise<void> {
   }
 }
 
+async function closePreviewPort(item: ActivePreviewItem): Promise<void> {
+  const label = item.portlessName ?? `:${item.port}`;
+  try {
+    const response = await fetch("./api/preview/close", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ httpsPort: item.httpsPort, port: item.port }),
+    });
+    if (response.ok) {
+      const data = (await response.json().catch(() => null)) as {
+        active?: ActivePreviewItem[];
+      } | null;
+      if (Array.isArray(data?.active)) {
+        activePreviews = data.active;
+        configSignature = buildConfigSignature(
+          activePreviews,
+          portlessByPort,
+          portlessProxyPorts,
+        );
+        previewConfigListener?.();
+      } else {
+        await syncPreviewConfig();
+      }
+      toast(t(`${label} の公開を停止しました`, `Stopped preview for ${label}`));
+    }
+  } catch (error) {
+    toast(
+      t(
+        `公開の停止に失敗しました: ${errorText(error)}`,
+        `Couldn't stop preview: ${errorText(error)}`,
+      ),
+    );
+  }
+}
+
+async function closeAllPreviewPorts(): Promise<void> {
+  const targets = [...activePreviews];
+  for (const item of targets) {
+    await fetch("./api/preview/close", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ httpsPort: item.httpsPort, port: item.port }),
+    }).catch(() => null);
+  }
+  await syncPreviewConfig();
+  toast(t("すべてのプレビューを停止しました", "Stopped all previews"));
+}
+
 async function refreshCurrentSessionPorts() {
   const sessionId = app.current?.sessionId;
-  await store.refreshPortsForSession(sessionId);
+  await Promise.all([
+    store.refreshPortsForSession(sessionId),
+    syncPreviewConfig(),
+  ]);
   toast(t("ポート一覧を更新しました", "Refreshed listening ports"));
 }
 
@@ -189,7 +351,7 @@ function buildPortMenuItems(
   includeOther: boolean,
 ): MenuItem[] {
   const items: MenuItem[] = ports.visible.map((item) => ({
-    label: formatPortMenuLabel(item, session),
+    label: formatPortMenuLabel(item, session, findActivePreview(item)),
     run: () => openPreviewPort(item),
   }));
 
@@ -197,7 +359,7 @@ function buildPortMenuItems(
     if (items.length > 0) items.push(null);
     for (const item of ports.other) {
       items.push({
-        label: formatPortMenuLabel(item, session),
+        label: formatPortMenuLabel(item, session, findActivePreview(item)),
         run: () => openPreviewPort(item),
       });
     }
@@ -208,6 +370,40 @@ function buildPortMenuItems(
       label: t("待ち受け中のポートはありません", "No listening ports"),
       run: () => {},
     });
+  }
+
+  if (activePreviews.length > 0) {
+    items.push(null);
+    if (activePreviews.length === 1) {
+      const only = activePreviews[0]!;
+      const label = only.portlessName ?? `:${only.port}`;
+      items.push({
+        label: t(`URL をコピー (${label})`, `Copy URL (${label})`),
+        run: async () => {
+          if (await writeClipboard(only.url))
+            toast(t("URL をコピーしました", "Copied URL"));
+        },
+      });
+      items.push({
+        label: t(`公開を停止 (${label})`, `Stop preview (${label})`),
+        danger: true,
+        run: () => closePreviewPort(only),
+      });
+    } else {
+      for (const act of activePreviews) {
+        const label = act.portlessName ?? `:${act.port}`;
+        items.push({
+          label: t(`公開を停止 (${label})`, `Stop preview (${label})`),
+          danger: true,
+          run: () => closePreviewPort(act),
+        });
+      }
+      items.push({
+        label: t("すべて停止", "Stop all previews"),
+        danger: true,
+        run: () => closeAllPreviewPorts(),
+      });
+    }
   }
 
   items.push(null, {
@@ -223,17 +419,26 @@ export function openPreviewMenu(anchor: HTMLElement): void {
     ? store.session(app.current.sessionId)
     : undefined;
   const ports = getSessionPorts();
-  if (ports.visible.length === 1) {
+  const singleOnly =
+    ports.visible.length === 1 &&
+    (activePreviews.length === 0 ||
+      (activePreviews.length === 1 &&
+        Boolean(findActivePreview(ports.visible[0]!))));
+  if (singleOnly) {
     const popover = $("#menu");
     if (popover.matches(":popover-open")) popover.hidePopover();
     void openPreviewPort(ports.visible[0]!);
     return;
   }
+  void syncPreviewConfig();
   toggleMenu(anchor, buildPortMenuItems(ports, session, false));
 }
 
 export async function openAllPortsMenu(anchor: HTMLElement): Promise<void> {
-  await store.refreshPortsForSession(app.current?.sessionId);
+  await Promise.all([
+    store.refreshPortsForSession(app.current?.sessionId),
+    syncPreviewConfig(),
+  ]);
   const session = app.current
     ? store.session(app.current.sessionId)
     : undefined;

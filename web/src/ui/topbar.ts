@@ -20,7 +20,14 @@ import { $, h } from "../dom";
 import { t } from "../i18n";
 import { lastBlockForWindow, select } from "../navigation";
 import type { SwipeProgress } from "../pane-manager";
-import { openAllPortsMenu, openPreviewMenu, getSessionPorts } from "../preview";
+import { formatPortPrimaryLabel } from "../core/ports";
+import {
+  getSessionPorts,
+  openAllPortsMenu,
+  openPreviewMenu,
+  setPreviewConfigListener,
+  syncPreviewConfig,
+} from "../preview";
 import {
   orderedBlocks,
   worstStatus,
@@ -529,6 +536,8 @@ function renderBottomDock(
   syncPillIndicator(buttonsHost, $("#pane-pill-indicator"), activeIndex);
 }
 
+let lastSyncedPreviewPortsKey = "";
+
 function renderPreviewButton() {
   const btn = $<HTMLButtonElement>("#dock-preview");
   const countBadge = $("#dock-preview-count");
@@ -536,18 +545,25 @@ function renderPreviewButton() {
   btn.hidden = visible.length === 0;
   if (visible.length === 0) {
     countBadge.hidden = true;
+    lastSyncedPreviewPortsKey = "";
     return;
   }
+  const portsKey = visible.map((item) => item.port).join(",");
+  if (portsKey !== lastSyncedPreviewPortsKey) {
+    lastSyncedPreviewPortsKey = portsKey;
+    void syncPreviewConfig();
+  }
   const first = visible[0]!;
+  const primary = formatPortPrimaryLabel(first);
   const extra = visible.length > 1 ? ` +${visible.length - 1}` : "";
-  $("#dock-preview-label").textContent = `:${first.port}${extra}`;
+  $("#dock-preview-label").textContent = `${primary}${extra}`;
   countBadge.hidden = visible.length <= 1;
   if (visible.length > 1) countBadge.textContent = String(visible.length);
   const title =
     visible.length === 1
       ? t(
-          `開発サーバーを開く (:${first.port}${first.processName ? ` · ${first.processName}` : ""})`,
-          `Open dev server (:${first.port}${first.processName ? ` · ${first.processName}` : ""})`,
+          `開発サーバーを開く (${primary}${first.processName ? ` · ${first.processName}` : ""})`,
+          `Open dev server (${primary}${first.processName ? ` · ${first.processName}` : ""})`,
         )
       : t(
           `開発サーバーを開く (${visible.length}件)`,
@@ -738,6 +754,7 @@ export function setUpPaneMenu() {
     () => void splitPane("horizontal"),
   );
   const dockPreview = $("#dock-preview");
+  setPreviewConfigListener(() => renderPreviewButton());
   dockPreview.addEventListener("pointerdown", (e) => e.preventDefault());
   attachTrigger.addEventListener("pointerdown", (e) => e.preventDefault());
   snippetsTrigger.addEventListener("pointerdown", (e) => e.preventDefault());
