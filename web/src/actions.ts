@@ -1,5 +1,7 @@
 import { SHELL_FLAVOR, app, blockMethod, rex, store } from "./app";
 import type { BlocksCreated, SessionCreated, WindowCreated } from "./rex";
+import type { BlockProcess } from "./core/model";
+import { paneWorkingDirectory } from "./core/working-directory";
 import { t } from "./i18n";
 import { expandSession, paneManager, select } from "./navigation";
 import type { SessionEntry, WindowView } from "./store";
@@ -129,12 +131,18 @@ export async function splitPane(direction: "horizontal" | "vertical") {
   const target = app.current;
   if (!target) return;
   await attempt(t("ペインの分割", "Splitting the pane"), async () => {
+    const process = (await blockMethod(target, "process").catch(
+      () => null,
+    )) as BlockProcess | null;
+    const cwd = paneWorkingDirectory(process);
     const created = await rex.call<BlocksCreated>("session.new_split", {
       session_id: target.sessionId,
       anchor_id: target.blockId,
       direction,
       side: "after",
-      layout: SHELL_LAYOUT,
+      layout: cwd
+        ? { block: { flavor: SHELL_FLAVOR, options: { cwd } } }
+        : SHELL_LAYOUT,
       focus: true,
     });
     await store.refreshSession(target.sessionId);
