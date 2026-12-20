@@ -14,6 +14,8 @@ function viewOf(state: unknown): NavView | null {
 
 export class MobileNavStack {
   #currentView: NavView | null = null;
+  #pendingBack = false;
+  #reopenTerminalOnPop = false;
 
   constructor(
     private readonly history: HistoryLike | null,
@@ -28,6 +30,8 @@ export class MobileNavStack {
   }
 
   syncInitial(initialView: NavView) {
+    this.#pendingBack = false;
+    this.#reopenTerminalOnPop = false;
     this.#currentView = initialView;
     this.onViewChange(initialView);
     if (!this.history || !this.isMobile()) return;
@@ -37,6 +41,12 @@ export class MobileNavStack {
   }
 
   openTerminal() {
+    if (this.#pendingBack) {
+      this.#reopenTerminalOnPop = true;
+      this.#currentView = "terminal";
+      this.onViewChange("terminal");
+      return;
+    }
     this.#setView("terminal");
     if (
       this.history &&
@@ -53,6 +63,8 @@ export class MobileNavStack {
       this.isMobile() &&
       viewOf(this.history.state) === "terminal"
     ) {
+      this.#pendingBack = true;
+      this.#reopenTerminalOnPop = false;
       this.history.back();
       return;
     }
@@ -61,6 +73,16 @@ export class MobileNavStack {
 
   handlePopState() {
     if (!this.isMobile()) return;
+    const reopenTerminal = this.#reopenTerminalOnPop;
+    this.#pendingBack = false;
+    this.#reopenTerminalOnPop = false;
+    if (reopenTerminal) {
+      this.#currentView = "terminal";
+      if (this.history && viewOf(this.history.state) !== "terminal") {
+        this.history.pushState({ rexView: "terminal" }, "");
+      }
+      return;
+    }
     this.#setView(
       viewOf(this.history?.state) === "terminal" ? "terminal" : "list",
     );

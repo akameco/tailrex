@@ -219,6 +219,27 @@ describe("MobileNavStack", () => {
     desktop.handlePopState();
     expect(history.entries).toEqual([null]);
   });
+
+  test("keeps terminal active if openTerminal runs before pending history.back() popstate", () => {
+    const history = new FakeHistory();
+    const views: NavView[] = [];
+    const stack = new MobileNavStack(
+      history,
+      () => true,
+      (view) => views.push(view),
+    );
+
+    stack.syncInitial("terminal");
+    stack.openList();
+    expect(history.index).toBe(0);
+
+    stack.openTerminal();
+    expect(views).toEqual(["terminal", "terminal"]);
+
+    stack.handlePopState();
+    expect(views).toEqual(["terminal", "terminal"]);
+    expect(history.state).toEqual({ rexView: "terminal" });
+  });
 });
 
 describe("isKeybarExpanded", () => {
