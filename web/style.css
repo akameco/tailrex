@@ -142,6 +142,10 @@
       }
     }
 
+    #session-list {
+      touch-action: pan-y;
+    }
+
     #scrim {
       display: block;
       position: absolute;

@@ -5,7 +5,7 @@ import {
   lockPaneReturnSwipe,
   SWIPE_EDGE_GUARD_PX,
 } from "../core/pane-transition";
-import { $ } from "../dom";
+import { $, tryCapturePointer, tryReleasePointer } from "../dom";
 import {
   finishSidebarSwipe,
   isMobileSidebarOpen,
@@ -27,20 +27,63 @@ type ReturnSwipe = {
 };
 
 let swipe: ReturnSwipe | null = null;
+let suppressClick = false;
+let clearSuppressClickTimer: ReturnType<typeof setTimeout> | undefined;
 
 const startsAtRightEdge = (x: number) => x > innerWidth - SWIPE_EDGE_GUARD_PX;
+const isEditableTarget = (target: EventTarget | null) =>
+  target instanceof Element &&
+  target.closest("input, textarea, select") !== null;
+
+function clearSuppressClick() {
+  clearTimeout(clearSuppressClickTimer);
+  clearSuppressClickTimer = undefined;
+  suppressClick = false;
+}
+
+function scheduleClearSuppressClick() {
+  clearTimeout(clearSuppressClickTimer);
+  clearSuppressClickTimer = setTimeout(() => {
+    clearSuppressClickTimer = undefined;
+    suppressClick = false;
+  }, 0);
+}
+
+function cancelActiveSwipe() {
+  const s = swipe;
+  if (!s) return;
+  swipe = null;
+  tryReleasePointer($("#sidebar"), s.pointerId);
+  if (s.swiping) {
+    scheduleClearSuppressClick();
+    finishSidebarSwipe(
+      true,
+      listProgressDuringPaneReturn(s.lastX - s.startX, s.width),
+    );
+  }
+}
 
 function onPointerDown(e: PointerEvent) {
-  swipe = null;
-  if (e.pointerType !== "touch" || !e.isPrimary) return;
-  if (!isMobileSidebarOpen() || !app.current || startsAtRightEdge(e.clientX))
+  clearSuppressClick();
+  if (e.pointerType !== "touch") return;
+  if (!e.isPrimary) {
+    cancelActiveSwipe();
+    return;
+  }
+  cancelActiveSwipe();
+  if (
+    !isMobileSidebarOpen() ||
+    !app.current ||
+    startsAtRightEdge(e.clientX) ||
+    isEditableTarget(e.target)
+  )
     return;
   swipe = {
     pointerId: e.pointerId,
     startX: e.clientX,
     startY: e.clientY,
     lastX: e.clientX,
-    lastTime: e.timeStamp,
+    lastTime: e.timeStamp || performance.now(),
     velocityX: 0,
     width: Math.max(1, innerWidth),
     swiping: false,
@@ -63,14 +106,16 @@ function onPointerMove(e: PointerEvent) {
       return;
     }
     s.swiping = true;
-    $("#sidebar").setPointerCapture(e.pointerId);
+    suppressClick = true;
+    tryCapturePointer($("#sidebar"), e.pointerId);
   }
-  const dt = Math.max(1, e.timeStamp - s.lastTime);
+  const now = e.timeStamp || performance.now();
+  const dt = Math.max(1, now - s.lastTime);
   s.velocityX =
     s.velocityX * VELOCITY_SMOOTHING +
     ((e.clientX - s.lastX) / dt) * (1 - VELOCITY_SMOOTHING);
   s.lastX = e.clientX;
-  s.lastTime = e.timeStamp;
+  s.lastTime = now;
   setSidebarSwipeProgress(listProgressDuringPaneReturn(dx, s.width));
 }
 
@@ -78,7 +123,9 @@ function onPointerUp(e: PointerEvent) {
   const s = swipe;
   if (!s || s.pointerId !== e.pointerId) return;
   swipe = null;
+  tryReleasePointer($("#sidebar"), s.pointerId);
   if (!s.swiping) return;
+  scheduleClearSuppressClick();
   const dx = e.clientX - s.startX;
   const backToPane = decidePaneReturnSwipe(dx, s.velocityX, s.width) === "pane";
   finishSidebarSwipe(!backToPane, listProgressDuringPaneReturn(dx, s.width));
@@ -87,12 +134,14 @@ function onPointerUp(e: PointerEvent) {
 function onPointerCancel(e: PointerEvent) {
   const s = swipe;
   if (!s || s.pointerId !== e.pointerId) return;
-  swipe = null;
-  if (s.swiping)
-    finishSidebarSwipe(
-      true,
-      listProgressDuringPaneReturn(s.lastX - s.startX, s.width),
-    );
+  cancelActiveSwipe();
+}
+
+function onClickCapture(e: MouseEvent) {
+  if (!suppressClick) return;
+  clearSuppressClick();
+  e.preventDefault();
+  e.stopPropagation();
 }
 
 export function setUpListSwipeBack() {
@@ -101,4 +150,6 @@ export function setUpListSwipeBack() {
   sidebar.addEventListener("pointermove", onPointerMove, { passive: true });
   sidebar.addEventListener("pointerup", onPointerUp);
   sidebar.addEventListener("pointercancel", onPointerCancel);
+  sidebar.addEventListener("click", onClickCapture, { capture: true });
+  addEventListener("blur", cancelActiveSwipe);
 }
