@@ -27,6 +27,12 @@ export type BlockPortsSnapshot = {
   processes: PortProcess[];
 };
 
+export type PortlessRouteSummary = {
+  port: number;
+  hostname: string;
+  displayName: string;
+};
+
 export type ResolvedPort = {
   port: number;
   address: string;
@@ -38,9 +44,17 @@ export type ResolvedPort = {
   inCurrentPane: boolean;
   inCurrentWindow: boolean;
   processName?: string;
+  portlessName?: string;
+  portlessHost?: string;
   cwd?: string;
   hidden: boolean;
 };
+
+export function formatPortPrimaryLabel(
+  item: Pick<ResolvedPort, "port" | "portlessName">,
+): string {
+  return item.portlessName ?? `:${item.port}`;
+}
 
 export type SessionPortsResult = {
   visible: ResolvedPort[];
@@ -298,6 +312,7 @@ export function collectSessionPorts(options: {
   currentWindowId?: string;
   currentBlockId?: string;
   excludedPorts?: ReadonlySet<number>;
+  portlessByPort?: ReadonlyMap<number, PortlessRouteSummary>;
 }): SessionPortsResult {
   const {
     session,
@@ -305,6 +320,7 @@ export function collectSessionPorts(options: {
     currentWindowId,
     currentBlockId,
     excludedPorts,
+    portlessByPort,
   } = options;
   const windows = session.view?.windows ?? [];
   const deduped = new Map<number, ResolvedPort>();
@@ -326,6 +342,7 @@ export function collectSessionPorts(options: {
         if (!connectHost) continue;
         const proc =
           entry.pid !== undefined ? processByPid.get(entry.pid) : undefined;
+        const portlessRoute = portlessByPort?.get(entry.port);
         const candidate: ResolvedPort = {
           port: entry.port,
           address: entry.address,
@@ -337,6 +354,12 @@ export function collectSessionPorts(options: {
           inCurrentPane,
           inCurrentWindow,
           processName: formatPortProcessLabel(proc),
+          ...(portlessRoute
+            ? {
+                portlessName: portlessRoute.displayName,
+                portlessHost: portlessRoute.hostname,
+              }
+            : {}),
           cwd: proc?.cwd,
           hidden: isNoisePort(entry.port, proc, excludedPorts),
         };

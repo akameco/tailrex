@@ -3,6 +3,7 @@ import {
   collectSessionPorts,
   connectHostOf,
   findActivePortTarget,
+  formatPortPrimaryLabel,
   formatPortProcessLabel,
   isNoisePort,
   parseBlockPortsSnapshot,
@@ -276,5 +277,71 @@ describe("ports core", () => {
       }),
     ).toBeNull();
     expect(findActivePortTarget(portsByBlock, 9999)).toBeNull();
+  });
+
+  test("collectSessionPorts enriches portless routes, filters proxy port, and formats primary label", () => {
+    const session: SessionEntry = {
+      session_id: "s1",
+      label: "work",
+      view: {
+        revision: 1,
+        session_id: "s1",
+        label: "work",
+        windows: [
+          {
+            window_id: "w1",
+            label: "web",
+            layers: [
+              {
+                layer_id: "l1",
+                kind: "tile",
+                blocks: [{ block_id: "b1", label: "dev" }],
+              },
+            ],
+          },
+        ],
+      },
+    };
+
+    const portsByBlock = new Map<string, BlockPortsSnapshot>([
+      [
+        "b1",
+        {
+          status: "ok",
+          ports: [
+            { port: 1355, address: "127.0.0.1", protocol: "tcp", pid: 1 },
+            { port: 4127, address: "127.0.0.1", protocol: "tcp", pid: 2 },
+            { port: 3000, address: "127.0.0.1", protocol: "tcp", pid: 3 },
+          ],
+          processes: [
+            { pid: 1, name: "node" },
+            { pid: 2, name: "node", script: "/repo/node_modules/.bin/next" },
+            { pid: 3, name: "bun", script: "/repo/server.ts" },
+          ],
+        },
+      ],
+    ]);
+
+    const result = collectSessionPorts({
+      session,
+      portsByBlock,
+      currentWindowId: "w1",
+      currentBlockId: "b1",
+      excludedPorts: new Set([1355]),
+      portlessByPort: new Map([
+        [
+          4127,
+          { port: 4127, hostname: "myapp.localhost", displayName: "myapp" },
+        ],
+      ]),
+    });
+
+    expect(result.visible.map((p) => formatPortPrimaryLabel(p))).toEqual([
+      ":3000",
+      "myapp",
+    ]);
+    expect(result.visible.find((p) => p.port === 4127)?.portlessHost).toBe(
+      "myapp.localhost",
+    );
   });
 });

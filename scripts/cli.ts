@@ -17,7 +17,13 @@ import {
 } from "../server/config";
 import { readBuildInfo, type BuildInfo } from "../server/fs-utils";
 import { rexSocketPath } from "../server/rexsocket";
-import { findTailscaleCli, tailscaleSelfDnsName } from "../server/tailscale";
+import {
+  findTailscaleCli,
+  inspectTailscaleServePorts,
+  readTailscaleServeStatusSync,
+  tailscaleSelfDnsName,
+  unpublishTailscaleServeHttpsSync,
+} from "../server/tailscale";
 import { WASM_MAGIC, hasWasmMagic } from "./build-vt";
 import {
   LAUNCHD_LABEL,
@@ -494,12 +500,28 @@ function cmdLogs(ctx: InstallContext, args: readonly string[]): never {
 function cmdUninstall(ctx: InstallContext): never {
   applyStateEnv(ctx.stateDir);
   const httpsPort = process.env.TAILREX_HTTPS_PORT ?? "7443";
+  const previewPort = process.env.TAILREX_PREVIEW_PORT ?? "7299";
   const previewHttpsPort = process.env.TAILREX_PREVIEW_HTTPS_PORT ?? "7444";
+  const previewHost = process.env.TAILREX_HOST ?? "127.0.0.1";
   uninstallLaunchAgent();
   const tailscale = findTailscaleCli();
   if (tailscale) {
     runSync([tailscale, "serve", `--https=${httpsPort}`, "off"], true);
-    runSync([tailscale, "serve", `--https=${previewHttpsPort}`, "off"], true);
+    const inspection = inspectTailscaleServePorts(
+      readTailscaleServeStatusSync(tailscale),
+      `http://${previewHost}:${previewPort}`,
+    );
+    const previewPortsToClose = new Set<number>(inspection.ownedHttpsPorts);
+    const configuredPreviewHttps = Number(previewHttpsPort);
+    if (
+      Number.isInteger(configuredPreviewHttps) &&
+      configuredPreviewHttps > 0
+    ) {
+      previewPortsToClose.add(configuredPreviewHttps);
+    }
+    for (const p of previewPortsToClose) {
+      unpublishTailscaleServeHttpsSync(tailscale, p);
+    }
   }
 
   if (ctx.installMode === "source") {
