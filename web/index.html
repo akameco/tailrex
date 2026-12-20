@@ -828,6 +828,42 @@
         ✕
       </button>
     </div>
+    <div
+      id="install-sheet"
+      role="dialog"
+      popover="manual"
+      aria-labelledby="install-title"
+    >
+      <div class="dock-sheet install-sheet glass-surface">
+        <header class="dock-sheet-head">
+          <span
+            id="install-title"
+            class="dock-sheet-title"
+            data-en="Add to Home Screen"
+            >ホーム画面に追加</span
+          >
+        </header>
+        <p id="install-steps" class="install-steps"></p>
+        <div class="dialog-actions">
+          <button
+            class="btn"
+            commandfor="install-sheet"
+            command="hide-popover"
+            data-en="Later"
+          >
+            あとで
+          </button>
+          <button
+            id="install-now"
+            class="btn btn-primary"
+            hidden
+            data-en="Install"
+          >
+            インストール
+          </button>
+        </div>
+      </div>
+    </div>
     <script type="module" src="./app.js"></script>
   </body>
 </html>

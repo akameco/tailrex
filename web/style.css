@@ -2569,6 +2569,41 @@
     }
   }
 
+  #install-sheet {
+    inset: auto auto calc(12px + env(safe-area-inset-bottom)) 50%;
+    translate: -50% 0;
+    transform: translateY(0);
+    transition:
+      opacity var(--fade),
+      transform 0.22s var(--ease-spring),
+      display var(--fade) allow-discrete,
+      overlay var(--fade) allow-discrete;
+
+    &:not(:popover-open) {
+      transform: translateY(12px);
+    }
+    @starting-style {
+      &:popover-open {
+        transform: translateY(12px);
+      }
+    }
+  }
+
+  .install-sheet {
+    width: min(360px, calc(100vw - 20px));
+
+    .install-steps {
+      margin: 0;
+      padding: 12px 14px;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .dialog-actions {
+      padding: 0 12px 12px;
+    }
+  }
+
   dialog {
     color: inherit;
     padding: 0;
