@@ -137,3 +137,41 @@ test.skipIf(!existsSync(wasmPath))(
     source.dispose();
   },
 );
+
+test.skipIf(!existsSync(wasmPath))(
+  "render with maxTailRows appends scrolled-off rows without changing scroll position",
+  async () => {
+    const term = await vt();
+    term.initBlank(20, 4);
+    const lines = Array.from({ length: 12 }, (_, i) => `row-${i}`);
+    term.write(enc.encode(lines.join("\r\n")));
+
+    const atBottomFrame = term.render(3)!;
+    expect(atBottomFrame.atBottom).toBe(true);
+    expect(atBottomFrame.rows).toBe(4);
+    expect(frameToText(atBottomFrame)).toBe("row-8\nrow-9\nrow-10\nrow-11");
+
+    term.scroll(-1);
+    const oneUpA = term.render(3)!;
+    const oneUpB = term.render(3)!;
+    expect(oneUpA.atBottom).toBe(false);
+    expect(oneUpA.rows).toBe(5);
+    expect(frameToText(oneUpA)).toBe("row-7\nrow-8\nrow-9\nrow-10\nrow-11");
+    expect(frameToText(oneUpB)).toBe(frameToText(oneUpA));
+
+    term.scroll(-4);
+    const fiveUp = term.render(3)!;
+    expect(fiveUp.atBottom).toBe(false);
+    expect(fiveUp.rows).toBe(7);
+    expect(frameToText(fiveUp)).toBe(
+      "row-3\nrow-4\nrow-5\nrow-6\nrow-7\nrow-8\nrow-9",
+    );
+
+    term.scrollToBottom();
+    const backAtBottom = term.render(3)!;
+    expect(backAtBottom.atBottom).toBe(true);
+    expect(backAtBottom.rows).toBe(4);
+    expect(frameToText(backAtBottom)).toBe("row-8\nrow-9\nrow-10\nrow-11");
+    term.dispose();
+  },
+);

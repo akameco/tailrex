@@ -98,6 +98,7 @@ type Exports = {
   rv_scroll(rv: number, delta: number): void;
   rv_mode(rv: number, mode: number, ansi: boolean): number;
   rv_render(rv: number): number;
+  rv_render_with_tail?(rv: number, maxTailRows: number): number;
   rv_format_vt(rv: number, lengthPointer: number): number;
   rv_scrollback_rows(rv: number): number;
   rv_has_clipboard?(rv: number): number;
@@ -367,9 +368,12 @@ export class VtTerminal {
     this.writeGeneration++;
   }
 
-  render(): Frame | null {
+  render(maxTailRows = 0): Frame | null {
     if (this.#disposed) return null;
-    const pointer = this.#exports.rv_render(this.#rv);
+    const pointer =
+      maxTailRows > 0 && this.#exports.rv_render_with_tail
+        ? this.#exports.rv_render_with_tail(this.#rv, maxTailRows)
+        : this.#exports.rv_render(this.#rv);
     if (!pointer) return null;
     this.#syncMemory();
     const wordOffset = pointer >>> 2;

@@ -162,19 +162,32 @@
             aria-label="サイドバー"
             data-en-label="Sidebar"
           >
-            <span class="menu-icon-desktop" aria-hidden="true">☰</span
+            <svg
+              class="menu-icon-desktop"
+              viewBox="0 0 24 24"
+              width="18"
+              height="18"
+              aria-hidden="true"
+            >
+              <path
+                d="M4 7h16M4 12h16M4 17h16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.9"
+                stroke-linecap="round"
+              /></svg
             ><svg
               class="menu-icon-mobile"
               viewBox="0 0 24 24"
-              width="22"
-              height="22"
+              width="20"
+              height="20"
               aria-hidden="true"
             >
               <path
                 d="M15 6l-6 6 6 6"
                 fill="none"
                 stroke="currentColor"
-                stroke-width="2"
+                stroke-width="1.9"
                 stroke-linecap="round"
                 stroke-linejoin="round"
               /></svg
@@ -186,38 +199,67 @@
             ></span>
           </button>
           <div id="title">Tailrex</div>
-          <button
-            id="attention-jump"
-            class="attention-jump"
-            aria-hidden="true"
-            tabindex="-1"
-            title="入力待ちのペインへ移動"
-            data-en-label="Jump to waiting pane"
-          >
-            <span id="attention-jump-dot" class="dot" aria-hidden="true"></span
-            ><span
-              id="attention-jump-count"
-              class="attention-jump-count"
-            ></span>
-          </button>
-          <button
-            id="reflow-btn"
-            class="icon-btn"
-            aria-label="読みやすい表示"
-            aria-pressed="false"
-            title="読みやすい表示（この画面の幅で折り返す）"
-            data-en-label="Readable view (wrap to this screen)"
-          >
-            ↩︎
-          </button>
-          <button
-            id="pane-menu"
-            class="icon-btn"
-            aria-label="ペインのメニュー"
-            data-en-label="Pane menu"
-          >
-            ⋯
-          </button>
+          <div class="topbar-actions">
+            <button
+              id="attention-jump"
+              class="attention-jump"
+              aria-hidden="true"
+              tabindex="-1"
+              title="入力待ちのペインへ移動"
+              data-en-label="Jump to waiting pane"
+            >
+              <span
+                id="attention-jump-dot"
+                class="dot"
+                aria-hidden="true"
+              ></span
+              ><span
+                id="attention-jump-count"
+                class="attention-jump-count"
+              ></span>
+            </button>
+            <button
+              id="reflow-btn"
+              class="icon-btn"
+              aria-label="読みやすい表示"
+              aria-pressed="false"
+              title="読みやすい表示（この画面の幅で折り返す）"
+              data-en-label="Readable view (wrap to this screen)"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                width="18"
+                height="18"
+                aria-hidden="true"
+              >
+                <path
+                  d="M4 6h16M4 12h12a3 3 0 0 1 0 6h-3m0 0 2.5-2.5M13 18l2.5 2.5M4 18h5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.9"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </button>
+            <button
+              id="pane-menu"
+              class="icon-btn"
+              aria-label="ペインのメニュー"
+              data-en-label="Pane menu"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                width="18"
+                height="18"
+                aria-hidden="true"
+              >
+                <circle cx="5.5" cy="12" r="1.6" fill="currentColor" />
+                <circle cx="12" cy="12" r="1.6" fill="currentColor" />
+                <circle cx="18.5" cy="12" r="1.6" fill="currentColor" />
+              </svg>
+            </button>
+          </div>
         </header>
         <section id="term-wrap">
           <div id="term-box"></div>
@@ -235,173 +277,152 @@
           >
             ↓
           </button>
-        </section>
-        <nav
-          id="bottom-dock"
-          aria-label="ペインとタブ"
-          data-en-label="Panes and tabs"
-          hidden
-        >
-          <button
-            id="tab-trigger"
-            type="button"
-            class="dock-tab-trigger glass-surface"
-            popovertarget="tab-popover"
-            aria-haspopup="true"
-            aria-expanded="false"
-            aria-controls="tab-popover"
-            aria-label="タブを切り替え"
-            title="タブを切り替え"
-            data-en-label="Switch tabs"
+          <nav
+            id="bottom-dock"
+            aria-label="ペインとタブ"
+            data-en-label="Panes and tabs"
+            hidden
           >
-            <span
-              id="tab-trigger-stack"
-              class="tab-trigger-stack"
-              aria-hidden="true"
-            ></span>
-            <span id="tab-trigger-count" class="tab-trigger-count">1</span>
-            <span
-              id="tab-trigger-dot"
-              class="tab-trigger-dot dot"
-              aria-hidden="true"
-              hidden
-            ></span>
-          </button>
-          <div id="pane-controls" class="pane-controls" hidden>
-            <div id="pane-pill-wrap" class="dock-pill glass-surface">
+            <button
+              id="tab-trigger"
+              type="button"
+              class="dock-tab-trigger glass-surface"
+              popovertarget="tab-popover"
+              aria-haspopup="true"
+              aria-expanded="false"
+              aria-controls="tab-popover"
+              aria-label="タブを切り替え"
+              title="タブを切り替え"
+              data-en-label="Switch tabs"
+            >
               <span
-                id="pane-pill-indicator"
-                class="pill-indicator"
+                id="tab-trigger-stack"
+                class="tab-trigger-stack"
                 aria-hidden="true"
               ></span>
-              <div id="pane-pill-buttons" class="pill-buttons"></div>
-            </div>
-            <button
-              id="pane-add-btn"
-              class="glass-btn dock-add-btn"
-              aria-label="ペインを分割"
-              title="ペインを分割"
-              data-en-label="Split pane"
-            >
-              <svg
-                viewBox="0 0 24 24"
-                width="13"
-                height="13"
-                aria-hidden="true"
-              >
-                <path
-                  d="M12 5v14M5 12h14"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2.1"
-                  stroke-linecap="round"
-                />
-              </svg>
-            </button>
-          </div>
-          <div id="dock-actions" class="dock-actions dock-pill glass-surface">
-            <button
-              id="dock-preview"
-              type="button"
-              class="dock-action-btn dock-preview-btn"
-              hidden
-              aria-label="開発サーバーを開く"
-              title="開発サーバーを開く"
-              data-en-label="Open dev server"
-            >
-              <span class="dock-preview-dot" aria-hidden="true"></span>
-              <svg
-                viewBox="0 0 24 24"
-                width="13"
-                height="13"
-                aria-hidden="true"
-              >
-                <path
-                  d="M14 4h6v6M10 14 20 4M19 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.9"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg>
-              <span id="dock-preview-label" class="dock-preview-label"></span>
               <span
-                id="dock-preview-count"
-                class="dock-preview-count"
+                id="tab-trigger-dot"
+                class="tab-trigger-dot dot"
                 aria-hidden="true"
                 hidden
               ></span>
             </button>
+            <div id="pane-controls" class="pane-controls" hidden>
+              <div id="pane-pill-wrap" class="dock-pill glass-surface">
+                <span
+                  id="pane-pill-indicator"
+                  class="pill-indicator"
+                  aria-hidden="true"
+                ></span>
+                <div id="pane-pill-buttons" class="pill-buttons"></div>
+              </div>
+              <button
+                id="pane-add-btn"
+                class="glass-btn dock-add-btn"
+                aria-label="ペインを分割"
+                title="ペインを分割"
+                data-en-label="Split pane"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  width="13"
+                  height="13"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M12 5v14M5 12h14"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                  />
+                </svg>
+              </button>
+            </div>
             <button
-              id="dock-attach"
+              id="dock-action-trigger"
               type="button"
-              class="dock-action-btn"
-              popovertarget="attach-popover"
+              class="dock-action-trigger glass-surface"
+              popovertarget="action-dial"
               aria-haspopup="true"
               aria-expanded="false"
-              aria-controls="attach-popover"
-              aria-label="貼付・送る"
-              title="貼付・送る"
-              data-en-label="Attach or paste"
+              aria-controls="action-dial"
+              aria-label="アクション"
+              title="アクション"
+              data-en-label="Actions"
             >
               <svg
+                class="dial-icon-open"
                 viewBox="0 0 24 24"
-                width="15"
-                height="15"
+                width="16"
+                height="16"
                 aria-hidden="true"
               >
                 <rect
-                  x="3.5"
-                  y="4.5"
-                  width="17"
-                  height="15"
-                  rx="3"
+                  x="4"
+                  y="4"
+                  width="6.5"
+                  height="6.5"
+                  rx="2"
                   fill="none"
                   stroke="currentColor"
                   stroke-width="1.85"
                 />
-                <circle cx="8.5" cy="9.5" r="1.4" fill="currentColor" />
-                <path
-                  d="m20.5 15.5-4.3-4.3a1.5 1.5 0 0 0-2.1 0L7.5 17.8"
+                <rect
+                  x="13.5"
+                  y="4"
+                  width="6.5"
+                  height="6.5"
+                  rx="2"
                   fill="none"
                   stroke="currentColor"
                   stroke-width="1.85"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
+                />
+                <rect
+                  x="4"
+                  y="13.5"
+                  width="6.5"
+                  height="6.5"
+                  rx="2"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.85"
+                />
+                <rect
+                  x="13.5"
+                  y="13.5"
+                  width="6.5"
+                  height="6.5"
+                  rx="2"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.85"
                 />
               </svg>
-            </button>
-            <button
-              id="dock-snippets"
-              type="button"
-              class="dock-action-btn"
-              popovertarget="snippets-popover"
-              aria-haspopup="true"
-              aria-expanded="false"
-              aria-controls="snippets-popover"
-              aria-label="よく使う入力"
-              title="よく使う入力"
-              data-en-label="Snippets"
-            >
               <svg
+                class="dial-icon-close"
                 viewBox="0 0 24 24"
-                width="15"
-                height="15"
+                width="16"
+                height="16"
                 aria-hidden="true"
               >
                 <path
-                  d="M13.5 2.5 5.5 13h6l-1 8.5 8-10.5h-6l1-8.5Z"
+                  d="M18 6 6 18M6 6l12 12"
                   fill="none"
                   stroke="currentColor"
-                  stroke-width="1.85"
+                  stroke-width="2"
                   stroke-linecap="round"
-                  stroke-linejoin="round"
                 />
               </svg>
+              <span
+                id="dock-action-dot"
+                class="dock-action-dot"
+                aria-hidden="true"
+                hidden
+              ></span>
             </button>
-          </div>
-        </nav>
+          </nav>
+        </section>
         <div id="sel-start" class="sel-handle" hidden></div>
         <div id="sel-end" class="sel-handle" hidden></div>
         <div id="sel-bar" role="toolbar" hidden>
@@ -463,6 +484,96 @@
           </button>
         </div>
         <div id="tab-pill-buttons" class="tab-sheet-list" role="listbox"></div>
+      </div>
+    </div>
+    <div
+      id="action-dial"
+      popover
+      aria-label="アクション"
+      data-en-label="Actions"
+    >
+      <div class="dial-list">
+        <button
+          id="dock-preview"
+          type="button"
+          class="dial-item dial-item-preview"
+          hidden
+          aria-label="開発サーバーを開く"
+          title="開発サーバーを開く"
+          data-en-label="Open dev server"
+        >
+          <span class="dial-label">
+            <span class="dock-preview-dot" aria-hidden="true"></span>
+            <span id="dock-preview-label" class="dock-preview-label"></span>
+          </span>
+          <span class="dial-fab" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+              <path
+                d="M14 4h6v6M10 14 20 4M19 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.85"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </span>
+        </button>
+        <button
+          id="dock-attach"
+          type="button"
+          class="dial-item dial-item-attach"
+          aria-label="貼付・送る"
+          title="貼付・送る"
+          data-en-label="Attach or paste"
+        >
+          <span class="dial-label" data-en="Attach / Paste">貼付・送る</span>
+          <span class="dial-fab" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+              <rect
+                x="3.5"
+                y="4.5"
+                width="17"
+                height="15"
+                rx="3"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.85"
+              />
+              <circle cx="8.5" cy="9.5" r="1.4" fill="currentColor" />
+              <path
+                d="m20.5 15.5-4.3-4.3a1.5 1.5 0 0 0-2.1 0L7.5 17.8"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.85"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </span>
+        </button>
+        <button
+          id="dock-snippets"
+          type="button"
+          class="dial-item dial-item-snippets"
+          aria-label="ショートカット"
+          title="ショートカット"
+          data-en-label="Shortcuts"
+        >
+          <span class="dial-label" data-en="Shortcuts">ショートカット</span>
+          <span class="dial-fab" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+              <path
+                d="M13.5 2.5 5.5 13h6l-1 8.5 8-10.5h-6l1-8.5Z"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.85"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </span>
+        </button>
       </div>
     </div>
     <div

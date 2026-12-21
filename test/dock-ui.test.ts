@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  computeDockTailRows,
   computeSheetPosition,
   computeVerticalScrollTop,
   pickBlockId,
@@ -232,5 +233,31 @@ describe("pickBlockId", () => {
     expect(
       pickBlockId({ blockIds: [], explicitBlockId: "b1" }),
     ).toBeUndefined();
+  });
+});
+
+describe("computeDockTailRows", () => {
+  test("returns 0 when clearance, cellHeight, or boxHeight is non-positive", () => {
+    expect(
+      computeDockTailRows({ boxHeight: 400, clearancePx: 0, cellHeight: 16 }),
+    ).toBe(0);
+    expect(
+      computeDockTailRows({ boxHeight: 400, clearancePx: 44, cellHeight: 0 }),
+    ).toBe(0);
+    expect(
+      computeDockTailRows({ boxHeight: 0, clearancePx: 44, cellHeight: 16 }),
+    ).toBe(0);
+  });
+
+  test("computes exact tail rows and rounds partial overflow up", () => {
+    expect(
+      computeDockTailRows({ boxHeight: 400, clearancePx: 48, cellHeight: 16 }),
+    ).toBe(3);
+    expect(
+      computeDockTailRows({ boxHeight: 400, clearancePx: 44, cellHeight: 16 }),
+    ).toBe(3);
+    expect(
+      computeDockTailRows({ boxHeight: 401, clearancePx: 44, cellHeight: 16 }),
+    ).toBe(4);
   });
 });

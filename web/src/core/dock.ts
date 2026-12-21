@@ -192,3 +192,19 @@ export function pickBlockId({
   }
   return blockIds[0];
 }
+
+export function computeDockTailRows({
+  boxHeight,
+  clearancePx,
+  cellHeight,
+}: {
+  boxHeight: number;
+  clearancePx: number;
+  cellHeight: number;
+}): number {
+  if (clearancePx <= 0 || cellHeight <= 0 || boxHeight <= 0) return 0;
+  const usableHeight = Math.max(0, boxHeight - clearancePx);
+  const fittedRows = Math.floor(usableHeight / cellHeight);
+  const overflowPx = Math.max(0, boxHeight - fittedRows * cellHeight);
+  return Math.ceil(overflowPx / cellHeight);
+}

@@ -324,5 +324,5 @@ export function setUpSnippetsSheet() {
 
 export function openSnippets() {
   renderSnippetsSheet(true);
-  $("#snippets-popover").showPopover({ source: $("#dock-snippets") });
+  $("#snippets-popover").showPopover({ source: $("#dock-action-trigger") });
 }
