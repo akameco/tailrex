@@ -45,6 +45,25 @@ describe("groupByStatus", () => {
       "unknown",
     ]);
   });
+
+  test("lists seen done panes after the unseen ones", () => {
+    const seen = (blockId: string, updatedAt: string) => ({
+      ...pane(blockId, "done", updatedAt),
+      seen: true,
+    });
+    const [done] = groupByStatus([
+      seen("seen-new", "2026-12-15T12:00:00Z"),
+      pane("unseen-old", "done", "2026-12-15T09:00:00Z"),
+      seen("seen-old", "2026-12-15T08:00:00Z"),
+      pane("unseen-new", "done", "2026-12-15T11:00:00Z"),
+    ]);
+    expect(done!.panes.map((p) => p.blockId)).toEqual([
+      "unseen-new",
+      "unseen-old",
+      "seen-new",
+      "seen-old",
+    ]);
+  });
 });
 
 describe("timeAgo", () => {

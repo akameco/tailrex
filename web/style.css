@@ -572,6 +572,15 @@
       width: 8px;
       height: 8px;
     }
+    &.seen {
+      .tool-badge {
+        opacity: 0.5;
+      }
+      .listed-title {
+        font-weight: 400;
+        color: var(--muted);
+      }
+    }
   }
 
   .listed-title {
