@@ -10,7 +10,7 @@ import { $, cx, h } from "../dom";
 import { t } from "../i18n";
 import { select } from "../navigation";
 import { orderedBlocks } from "../store";
-import { blockTool, statusOf, windowName } from "./status";
+import { blockTool, isSeenDone, windowName } from "./status";
 import { toolBadge } from "./tool-icons";
 
 const GROUP_TITLE: Record<ListedStatus, string> = {
@@ -24,7 +24,7 @@ function listedPanes(): ListedPane[] {
   return store.sessions.flatMap((session) =>
     (session.view?.windows ?? []).flatMap((window, windowIndex) =>
       orderedBlocks(window).flatMap((block) => {
-        const status = statusOf(block.block_id);
+        const status = store.status.get(block.block_id);
         if (!status) return [];
         return [
           {
@@ -36,6 +36,7 @@ function listedPanes(): ListedPane[] {
               store.titles.get(block.block_id) ||
               windowName(window, windowIndex),
             status,
+            seen: isSeenDone(block.block_id, status),
           },
         ];
       }),
@@ -53,6 +54,7 @@ function paneRow(pane: ListedPane, now: number) {
       className: cx(
         "listed-pane",
         pane.blockId === app.current?.blockId && "current",
+        pane.seen && "seen",
       ),
       title: [pane.title, pane.status.app, pane.status.msg]
         .filter(Boolean)

@@ -10,6 +10,7 @@ export type ListedPane = {
   blockId: string;
   title: string;
   status: ProgramStatus;
+  seen?: boolean;
 };
 
 export type StatusGroup = { status: ListedStatus; panes: ListedPane[] };
@@ -18,6 +19,8 @@ const isListed = (status: string): status is ListedStatus =>
   (STATUS_ORDER as readonly string[]).includes(status);
 const updatedAt = (pane: ListedPane) =>
   Date.parse(pane.status.updatedAt ?? "") || 0;
+const unseenFirst = (a: ListedPane, b: ListedPane) =>
+  Number(a.seen ?? false) - Number(b.seen ?? false);
 
 export function groupByStatus(panes: ListedPane[]): StatusGroup[] {
   const groups = Map.groupBy(
@@ -29,7 +32,7 @@ export function groupByStatus(panes: ListedPane[]): StatusGroup[] {
     panes: groups
       .get(status)!
       .map((pane) => ({ pane, time: updatedAt(pane) }))
-      .toSorted((a, b) => b.time - a.time)
+      .toSorted((a, b) => unseenFirst(a.pane, b.pane) || b.time - a.time)
       .map(({ pane }) => pane),
   }));
 }

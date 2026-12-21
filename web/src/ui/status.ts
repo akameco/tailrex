@@ -28,7 +28,7 @@ const isObject = (value: unknown): value is object =>
   typeof value === "object" && value !== null;
 let seenDone = seenMapOf(readJson("seenDone", isObject));
 
-const isSeenDone = (blockId: string, status: ProgramStatus) =>
+export const isSeenDone = (blockId: string, status: ProgramStatus) =>
   status.status === "done" &&
   seenDone.get(blockId) === (status.updatedAt ?? "");
 
