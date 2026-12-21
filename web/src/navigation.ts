@@ -156,6 +156,10 @@ export const paneManager = new PaneManager({
       getTheme: getPreferredTheme,
       whenThemeReady: whenThemeLoaded,
       onServerTheme: rememberLiveTheme,
+      getBottomClearance: () => {
+        const dock = $("#bottom-dock");
+        return dock.hidden ? 0 : dock.offsetHeight || 38;
+      },
       onExit: () => {},
     });
     view.setReflow(settings.reflow);

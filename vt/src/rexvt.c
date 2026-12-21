@@ -255,49 +255,23 @@ static uint32_t link_index(RV *rv, uint16_t x, uint32_t y, size_t *pool) {
   return rv->link_count;
 }
 
-EXPORT uint32_t *rv_render(RV *rv) {
-  if (!rv->term) return NULL;
-  if (ghostty_render_state_update(rv->rs, rv->term) != GHOSTTY_SUCCESS) return NULL;
-
-  uint16_t cols = 0, rows = 0;
-  ghostty_render_state_get(rv->rs, GHOSTTY_RENDER_STATE_DATA_COLS, &cols);
-  ghostty_render_state_get(rv->rs, GHOSTTY_RENDER_STATE_DATA_ROWS, &rows);
-
-  size_t ncells = (size_t)cols * rows;
-  if (!ensure_cap(rv, HEADER_WORDS + ncells * CELL_WORDS + 1024, 0)) return NULL;
-
-  GhosttyRenderStateColors colors = GHOSTTY_INIT_SIZED(GhosttyRenderStateColors);
-  ghostty_render_state_get(rv->rs, GHOSTTY_RENDER_STATE_DATA_COLORS, &colors);
-  GhosttyRenderStateCursor cursor = GHOSTTY_INIT_SIZED(GhosttyRenderStateCursor);
-  ghostty_render_state_get(rv->rs, GHOSTTY_RENDER_STATE_DATA_CURSOR, &cursor);
-  bool viewport_active = true;
-  ghostty_terminal_get(rv->term, GHOSTTY_TERMINAL_DATA_VIEWPORT_ACTIVE, &viewport_active);
-
-  uint32_t *h = rv->buf;
-  h[0] = cols;
-  h[1] = rows;
-  h[2] = (cursor.visible && cursor.viewport_has_value ? 1u : 0u) |
-         (cursor.blinking ? 2u : 0u) | (cursor.wide_tail ? 4u : 0u) |
-         (cursor.password_input ? 8u : 0u);
-  h[3] = cursor.viewport_x;
-  h[4] = cursor.viewport_y;
-  h[5] = (uint32_t)cursor.visual_style;
-  h[6] = rgb(colors.background);
-  h[7] = rgb(colors.foreground);
-  h[8] = rgb(colors.cursor) | (colors.cursor_has_value ? HAS_COLOR : 0);
-  h[10] = viewport_active ? 1u : 0u;
-  h[11] = h[12] = h[13] = h[14] = h[15] = 0;
-  rv->last_bg = h[6];
-  rv->last_fg = h[7];
-  rv->has_last_colors = true;
-
-  size_t pool = HEADER_WORDS + ncells * CELL_WORDS; // next free word
+static void emit_viewport_rows(
+  RV *rv,
+  uint16_t cols,
+  uint16_t rows,
+  uint16_t skip_rows,
+  uint16_t dst_start_row,
+  size_t *pool
+) {
   uint32_t cps[32];
-  rv->link_count = 0;
-
   ghostty_render_state_get(rv->rs, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &rv->rows);
-  size_t y = 0;
-  while (y < rows && ghostty_render_state_row_iterator_next(rv->rows)) {
+  uint16_t src_y = 0;
+  uint16_t dst_y = dst_start_row;
+  while (src_y < rows && ghostty_render_state_row_iterator_next(rv->rows)) {
+    if (src_y < skip_rows) {
+      src_y++;
+      continue;
+    }
     GhosttyRow row = 0;
     bool row_has_link = false;
     if (ghostty_render_state_row_get(rv->rows, GHOSTTY_RENDER_STATE_ROW_DATA_RAW, &row) == GHOSTTY_SUCCESS)
@@ -305,7 +279,7 @@ EXPORT uint32_t *rv_render(RV *rv) {
     ghostty_render_state_row_get(rv->rows, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &rv->cells);
     size_t x = 0;
     while (x < cols && ghostty_render_state_row_cells_next(rv->cells)) {
-      uint32_t *c = rv->buf + HEADER_WORDS + (y * cols + x) * CELL_WORDS;
+      uint32_t *c = rv->buf + HEADER_WORDS + ((size_t)dst_y * cols + x) * CELL_WORDS;
       c[0] = c[1] = c[2] = c[3] = 0;
 
       uint32_t glen = 0;
@@ -317,12 +291,11 @@ EXPORT uint32_t *rv_render(RV *rv) {
         if (n == 1) {
           c[0] = cps[0];
         } else if (n > 1) {
-          if (!ensure_cap(rv, pool + n + 1, pool)) return NULL;
-          h = rv->buf;
-          c = rv->buf + HEADER_WORDS + (y * cols + x) * CELL_WORDS;
-          c[0] = TEXT_POOL_FLAG | (uint32_t)pool;
-          rv->buf[pool++] = (uint32_t)n;
-          for (size_t i = 0; i < n; i++) rv->buf[pool++] = cps[i];
+          if (!ensure_cap(rv, *pool + n + 1, *pool)) return;
+          c = rv->buf + HEADER_WORDS + ((size_t)dst_y * cols + x) * CELL_WORDS;
+          c[0] = TEXT_POOL_FLAG | (uint32_t)*pool;
+          rv->buf[(*pool)++] = (uint32_t)n;
+          for (size_t i = 0; i < n; i++) rv->buf[(*pool)++] = cps[i];
         }
       }
 
@@ -349,21 +322,85 @@ EXPORT uint32_t *rv_render(RV *rv) {
         attrs |= ((uint32_t)wide & 0x3) << 16;
         bool has_link = false;
         if (row_has_link && ghostty_cell_get(raw, GHOSTTY_CELL_DATA_HAS_HYPERLINK, &has_link) == GHOSTTY_SUCCESS && has_link)
-          attrs |= link_index(rv, (uint16_t)x, (uint32_t)y, &pool) << LINK_SHIFT;
+          attrs |= link_index(rv, (uint16_t)x, (uint32_t)src_y, pool) << LINK_SHIFT;
       }
       bool selected = false;
       ghostty_render_state_row_cells_get(rv->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_SELECTED, &selected);
       if (selected) attrs |= 1u << 18;
-      rv->buf[HEADER_WORDS + (y * cols + x) * CELL_WORDS + 3] = attrs;
+      rv->buf[HEADER_WORDS + ((size_t)dst_y * cols + x) * CELL_WORDS + 3] = attrs;
       x++;
     }
     // Bit 19 on the row's last cell: the row soft-wraps into the next one.
     bool wrap = false;
     if (cols > 0 && row && ghostty_row_get(row, GHOSTTY_ROW_DATA_WRAP, &wrap) == GHOSTTY_SUCCESS && wrap) {
-      rv->buf[HEADER_WORDS + (y * cols + cols - 1) * CELL_WORDS + 3] |= 1u << 19;
+      rv->buf[HEADER_WORDS + ((size_t)dst_y * cols + cols - 1) * CELL_WORDS + 3] |= 1u << 19;
     }
-    y++;
+    src_y++;
+    dst_y++;
   }
+}
+
+EXPORT uint32_t *rv_render_with_tail(RV *rv, uint16_t max_tail_rows) {
+  if (!rv->term) return NULL;
+  if (ghostty_render_state_update(rv->rs, rv->term) != GHOSTTY_SUCCESS) return NULL;
+
+  uint16_t cols = 0, rows = 0;
+  ghostty_render_state_get(rv->rs, GHOSTTY_RENDER_STATE_DATA_COLS, &cols);
+  ghostty_render_state_get(rv->rs, GHOSTTY_RENDER_STATE_DATA_ROWS, &rows);
+
+  uint16_t tail = 0;
+  if (max_tail_rows > 0 && rows > 0) {
+    GhosttyTerminalScrollbar sb = {0};
+    if (ghostty_terminal_get(rv->term, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &sb) == GHOSTTY_SUCCESS &&
+        sb.total > sb.offset + sb.len) {
+      size_t below = sb.total - (sb.offset + sb.len);
+      size_t limit = max_tail_rows < rows ? max_tail_rows : rows;
+      tail = (uint16_t)(below < limit ? below : limit);
+    }
+  }
+
+  uint16_t total_rows = (uint16_t)(rows + tail);
+  size_t ncells = (size_t)cols * total_rows;
+  if (!ensure_cap(rv, HEADER_WORDS + ncells * CELL_WORDS + 1024, 0)) return NULL;
+
+  GhosttyRenderStateColors colors = GHOSTTY_INIT_SIZED(GhosttyRenderStateColors);
+  ghostty_render_state_get(rv->rs, GHOSTTY_RENDER_STATE_DATA_COLORS, &colors);
+  GhosttyRenderStateCursor cursor = GHOSTTY_INIT_SIZED(GhosttyRenderStateCursor);
+  ghostty_render_state_get(rv->rs, GHOSTTY_RENDER_STATE_DATA_CURSOR, &cursor);
+  bool viewport_active = true;
+  ghostty_terminal_get(rv->term, GHOSTTY_TERMINAL_DATA_VIEWPORT_ACTIVE, &viewport_active);
+
+  uint32_t *h = rv->buf;
+  h[0] = cols;
+  h[1] = total_rows;
+  h[2] = (cursor.visible && cursor.viewport_has_value ? 1u : 0u) |
+         (cursor.blinking ? 2u : 0u) | (cursor.wide_tail ? 4u : 0u) |
+         (cursor.password_input ? 8u : 0u);
+  h[3] = cursor.viewport_x;
+  h[4] = cursor.viewport_y;
+  h[5] = (uint32_t)cursor.visual_style;
+  h[6] = rgb(colors.background);
+  h[7] = rgb(colors.foreground);
+  h[8] = rgb(colors.cursor) | (colors.cursor_has_value ? HAS_COLOR : 0);
+  h[10] = viewport_active ? 1u : 0u;
+  h[11] = h[12] = h[13] = h[14] = h[15] = 0;
+  rv->last_bg = h[6];
+  rv->last_fg = h[7];
+  rv->has_last_colors = true;
+
+  size_t pool = HEADER_WORDS + ncells * CELL_WORDS; // next free word
+  rv->link_count = 0;
+
+  emit_viewport_rows(rv, cols, rows, 0, 0, &pool);
+
+  if (tail > 0) {
+    rv_scroll(rv, (int32_t)tail);
+    if (ghostty_render_state_update(rv->rs, rv->term) == GHOSTTY_SUCCESS) {
+      emit_viewport_rows(rv, cols, rows, (uint16_t)(rows - tail), rows, &pool);
+    }
+    rv_scroll(rv, -(int32_t)tail);
+  }
+
   // The link table: h[11] is its pool offset, h[12] its length, and each
   // entry the pool offset of a URI.
   if (rv->link_count > 0 && ensure_cap(rv, pool + rv->link_count, pool)) {
@@ -375,6 +412,10 @@ EXPORT uint32_t *rv_render(RV *rv) {
   h[9] = (uint32_t)(pool - (HEADER_WORDS + ncells * CELL_WORDS));
   ghostty_render_state_clean(rv->rs);
   return rv->buf;
+}
+
+EXPORT uint32_t *rv_render(RV *rv) {
+  return rv_render_with_tail(rv, 0);
 }
 
 // The active screen and its scrollback as VT sequences (text and styles),

@@ -42,7 +42,11 @@ export class ReflowView {
     return false;
   }
 
-  async build(source: VtTerminal, grid: Grid): Promise<Frame | null> {
+  async build(
+    source: VtTerminal,
+    grid: Grid,
+    maxTailRows = 0,
+  ): Promise<Frame | null> {
     if (this.#disposed) return null;
     const seq = ++this.#buildSeq;
     this.#lastBuiltAt = performance.now();
@@ -76,7 +80,7 @@ export class ReflowView {
       copy.scrollbackRows(),
     );
     copy.scroll(-this.linesFromBottom);
-    const frame = copy.render();
+    const frame = copy.render(maxTailRows);
     const sourceColors = source.getColors() ?? source.render();
     if (frame && sourceColors) {
       frame.bg = sourceColors.bg;

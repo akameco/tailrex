@@ -123,6 +123,7 @@ function checkSvg(): SVGSVGElement {
 export function closeDockPopovers() {
   for (const id of [
     "#tab-popover",
+    "#action-dial",
     "#attach-popover",
     "#snippets-popover",
     "#settings-popover",
@@ -145,6 +146,7 @@ export function positionDockPopover(
     boundsRect: bounds.getBoundingClientRect(),
     align,
     preferredMaxWidth,
+    margin: 8,
   });
   popover.style.left = `${pos.left}px`;
   popover.style.top = `${pos.top}px`;
@@ -453,10 +455,15 @@ function renderBottomDock(
       ),
     );
   }
-  $("#tab-trigger-count").textContent =
+  const tabLabel =
     windows.length > 1
-      ? `${activeTabIndex + 1}/${windows.length}`
-      : String(windows.length);
+      ? t(
+          `タブを切り替え (${activeTabIndex + 1}/${windows.length})`,
+          `Switch tabs (${activeTabIndex + 1}/${windows.length})`,
+        )
+      : t("タブを切り替え", "Switch tabs");
+  if (tabTrigger.ariaLabel !== tabLabel) tabTrigger.ariaLabel = tabLabel;
+  if (tabTrigger.title !== tabLabel) tabTrigger.title = tabLabel;
   const otherStatus = worstStatus(
     windows
       .filter((w) => w.window_id !== app.current?.windowId)
@@ -540,11 +547,11 @@ let lastSyncedPreviewPortsKey = "";
 
 function renderPreviewButton() {
   const btn = $<HTMLButtonElement>("#dock-preview");
-  const countBadge = $("#dock-preview-count");
+  const triggerDot = $("#dock-action-dot");
   const { visible } = getSessionPorts();
   btn.hidden = visible.length === 0;
+  triggerDot.hidden = visible.length === 0;
   if (visible.length === 0) {
-    countBadge.hidden = true;
     lastSyncedPreviewPortsKey = "";
     return;
   }
@@ -557,8 +564,6 @@ function renderPreviewButton() {
   const primary = formatPortPrimaryLabel(first);
   const extra = visible.length > 1 ? ` +${visible.length - 1}` : "";
   $("#dock-preview-label").textContent = `${primary}${extra}`;
-  countBadge.hidden = visible.length <= 1;
-  if (visible.length > 1) countBadge.textContent = String(visible.length);
   const title =
     visible.length === 1
       ? t(
@@ -681,22 +686,27 @@ export function setUpPaneMenu() {
 
   const tabTrigger = $<HTMLButtonElement>("#tab-trigger");
   const tabPopover = $("#tab-popover");
+  const actionTrigger = $<HTMLButtonElement>("#dock-action-trigger");
+  const actionDial = $("#action-dial");
   const attachTrigger = $<HTMLButtonElement>("#dock-attach");
   const attachPopover = $("#attach-popover");
   const snippetsTrigger = $<HTMLButtonElement>("#dock-snippets");
   const snippetsPopover = $("#snippets-popover");
 
   tabTrigger.addEventListener("pointerdown", (e) => e.preventDefault());
+  actionTrigger.addEventListener("pointerdown", (e) => e.preventDefault());
   $("#tab-add-btn").addEventListener("pointerdown", (e) => e.preventDefault());
   $("#pane-add-btn").addEventListener("pointerdown", (e) => e.preventDefault());
 
   const positionOpenSheets = () => {
     if (tabPopover.matches(":popover-open"))
       positionDockPopover(tabPopover, tabTrigger, "left", 292);
+    if (actionDial.matches(":popover-open"))
+      positionDockPopover(actionDial, actionTrigger, "right", 260);
     if (attachPopover.matches(":popover-open"))
-      positionDockPopover(attachPopover, attachTrigger, "right", 296);
+      positionDockPopover(attachPopover, actionTrigger, "right", 296);
     if (snippetsPopover.matches(":popover-open"))
-      positionDockPopover(snippetsPopover, snippetsTrigger, "right", 296);
+      positionDockPopover(snippetsPopover, actionTrigger, "right", 296);
   };
 
   tabPopover.addEventListener("beforetoggle", (e) => {
@@ -718,27 +728,30 @@ export function setUpPaneMenu() {
     scrollActiveTabIntoView($("#tab-pill-buttons"), activeIndex);
   });
 
+  actionDial.addEventListener("beforetoggle", (e) => {
+    if ((e as ToggleEvent).newState === "open")
+      positionDockPopover(actionDial, actionTrigger, "right", 260);
+  });
+  actionDial.addEventListener("toggle", (e) => {
+    const isOpen = (e as ToggleEvent).newState === "open";
+    actionTrigger.setAttribute("aria-expanded", String(isOpen));
+  });
+
   attachPopover.addEventListener("beforetoggle", (e) => {
     if ((e as ToggleEvent).newState === "open") {
       renderAttachSheet();
-      positionDockPopover(attachPopover, attachTrigger, "right", 296);
+      positionDockPopover(attachPopover, actionTrigger, "right", 296);
     }
-  });
-  attachPopover.addEventListener("toggle", (e) => {
-    const isOpen = (e as ToggleEvent).newState === "open";
-    attachTrigger.setAttribute("aria-expanded", String(isOpen));
   });
 
   snippetsPopover.addEventListener("beforetoggle", (e) => {
     if ((e as ToggleEvent).newState === "open") {
       renderSnippetsSheet(true);
-      positionDockPopover(snippetsPopover, snippetsTrigger, "right", 296);
+      positionDockPopover(snippetsPopover, actionTrigger, "right", 296);
     }
   });
   snippetsPopover.addEventListener("toggle", (e) => {
-    const isOpen = (e as ToggleEvent).newState === "open";
-    snippetsTrigger.setAttribute("aria-expanded", String(isOpen));
-    if (!isOpen) renderSnippetsSheet(true);
+    if ((e as ToggleEvent).newState !== "open") renderSnippetsSheet(true);
   });
 
   onViewportChange(positionOpenSheets);
@@ -758,9 +771,18 @@ export function setUpPaneMenu() {
   dockPreview.addEventListener("pointerdown", (e) => e.preventDefault());
   attachTrigger.addEventListener("pointerdown", (e) => e.preventDefault());
   snippetsTrigger.addEventListener("pointerdown", (e) => e.preventDefault());
-  dockPreview.addEventListener("click", (e) =>
-    openPreviewMenu(e.currentTarget as HTMLElement),
-  );
+  dockPreview.addEventListener("click", () => {
+    if (actionDial.matches(":popover-open")) actionDial.hidePopover();
+    openPreviewMenu(actionTrigger);
+  });
+  attachTrigger.addEventListener("click", () => {
+    if (actionDial.matches(":popover-open")) actionDial.hidePopover();
+    attachPopover.showPopover({ source: actionTrigger });
+  });
+  snippetsTrigger.addEventListener("click", () => {
+    if (actionDial.matches(":popover-open")) actionDial.hidePopover();
+    snippetsPopover.showPopover({ source: actionTrigger });
+  });
   $("#attention-jump").addEventListener("click", () => {
     if (nextAttentionTarget) {
       select(

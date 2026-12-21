@@ -1,5 +1,6 @@
 import { BlockFit, boxIsUsable, type Grid } from "./block-fit";
 import { CanvasZoom } from "./canvas-zoom";
+import { computeDockTailRows } from "./core/dock";
 import type { TerminalModes } from "./core/mouse-report";
 import { isSameTheme, normalizeTheme, type TerminalTheme } from "./core/theme";
 import type { Point } from "./core/zoom";
@@ -35,6 +36,7 @@ export type TerminalViewOptions = {
   getTheme?(): TerminalTheme;
   whenThemeReady?(): Promise<void>;
   onServerTheme?(theme: TerminalTheme): void;
+  getBottomClearance?(): number;
 };
 
 const RETRY_AFTER_STREAM_END_MS = 800;
@@ -174,13 +176,26 @@ export class TerminalView {
     this.#draw();
   }
 
+  #bottomClearance() {
+    return Math.max(0, this.options.getBottomClearance?.() ?? 0);
+  }
+
+  #tailRows() {
+    return computeDockTailRows({
+      boxHeight: this.#box.clientHeight,
+      clearancePx: this.#bottomClearance(),
+      cellHeight: this.#renderer.effectiveCellH,
+    });
+  }
+
   #measureFit() {
     if (!boxIsUsable(this.#box)) return null;
+    const usableHeight = Math.max(
+      0,
+      this.#box.clientHeight - this.#bottomClearance(),
+    );
     return {
-      grid: this.#renderer.gridFor(
-        this.#box.clientWidth,
-        this.#box.clientHeight,
-      ),
+      grid: this.#renderer.gridFor(this.#box.clientWidth, usableHeight),
       cellPx: {
         width: Math.round(this.#renderer.cellW * devicePixelRatio),
         height: Math.round(this.#renderer.cellH * devicePixelRatio),
@@ -512,18 +527,20 @@ export class TerminalView {
         void this.#drawReflowed(this.#reflow, this.#vt);
       return;
     }
-    const frame = this.#vt.render();
+    const frame = this.#vt.render(this.#tailRows());
     if (frame) this.#show(frame);
   }
 
   async #drawReflowed(reflow: ReflowView, vt: VtTerminal) {
     const zoom = this.#zoom.level;
+    const usableHeight = Math.max(
+      0,
+      this.#box.clientHeight - this.#bottomClearance(),
+    );
     const frame = await reflow.build(
       vt,
-      this.#renderer.gridFor(
-        this.#box.clientWidth / zoom,
-        this.#box.clientHeight / zoom,
-      ),
+      this.#renderer.gridFor(this.#box.clientWidth / zoom, usableHeight / zoom),
+      this.#tailRows(),
     );
     if (frame && this.#reflow === reflow && !this.#disposed) this.#show(frame);
   }
