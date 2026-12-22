@@ -1,5 +1,6 @@
 import { BlockFit, boxIsUsable, type Grid } from "./block-fit";
 import { CanvasZoom } from "./canvas-zoom";
+import { resolveCompositionAnchor } from "./core/composition";
 import { computeDockTailRows } from "./core/dock";
 import type { TerminalModes } from "./core/mouse-report";
 import { isSameTheme, normalizeTheme, type TerminalTheme } from "./core/theme";
@@ -273,25 +274,32 @@ export class TerminalView {
     };
   }
 
-  cursorClientRect() {
-    const frame = this.#lastFrame;
-    if (
-      !frame ||
-      !frame.cursor.visible ||
-      this.#reflow ||
-      !this.atBottom ||
-      frame.cursor.x >= frame.cols ||
-      frame.cursor.y >= frame.rows
-    ) {
-      return null;
+  setComposition(text: string | null): boolean {
+    const normalized = text || null;
+    this.#renderer.composition = normalized;
+    if (normalized && !this.atBottom && !this.#reflow) {
+      this.scrollToBottom();
+      this.drawNow();
+    } else {
+      this.#schedule();
     }
-    const cell = this.cellClientRect(frame.cursor.x, frame.cursor.y);
-    return {
-      ...cell,
-      fontSize: this.#renderer.effectiveFontSize,
-      bg: rgbCss(frame.bg),
-      fg: rgbCss(frame.fg),
-    };
+    if (!normalized) return false;
+    return (
+      this.#lastFrame !== null &&
+      resolveCompositionAnchor(this.#lastFrame, {
+        allowHardwareCursor: !this.#renderer.hideCursor,
+      }) !== null
+    );
+  }
+
+  compositionClientRect() {
+    const frame = this.#lastFrame;
+    if (!frame) return null;
+    const anchor = resolveCompositionAnchor(frame, {
+      allowHardwareCursor: !this.#renderer.hideCursor,
+    });
+    if (!anchor) return null;
+    return this.cellClientRect(anchor.col, anchor.row);
   }
 
   pinchStart(fingers: Point) {
@@ -606,6 +614,7 @@ export class TerminalView {
     this.#fit.background = !active;
     if (!active) {
       this.focused = false;
+      this.#renderer.composition = null;
       return;
     }
     this.options.onStatus(this.#status);

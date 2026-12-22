@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   findPromptInputBox,
+  findPromptInputBoxDetails,
   isRowInPromptInputBox,
   isTapToImeTool,
 } from "../web/src/core/input-box";
@@ -225,5 +226,16 @@ describe("findPromptInputBox", () => {
 
     expect(findPromptInputBox([])).toBeNull();
     expect(findPromptInputBox(["   ", ""])).toBeNull();
+  });
+
+  test("findPromptInputBoxDetails returns outer and inner content row ranges", () => {
+    const lines = ["output", RULE, "❯ 1行目", "  2行目", RULE, "  status"];
+    expect(findPromptInputBoxDetails(lines)).toEqual({
+      topRow: 1,
+      bottomRow: 4,
+      contentTopRow: 2,
+      contentBottomRow: 3,
+    });
+    expect(findPromptInputBox(lines)).toEqual({ topRow: 1, bottomRow: 4 });
   });
 });

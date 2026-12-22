@@ -1,142 +1,336 @@
 import { describe, expect, test } from "bun:test";
 import {
-  computeCompositionLayout,
   extractCompositionFromInput,
-  type CompositionCursor,
+  graphemeCellSpan,
+  layoutCompositionCells,
+  resolveCompositionAnchor,
+  splitGraphemes,
 } from "../web/src/core/composition";
 import {
   InputController,
   type InputSink,
   type KeySpec,
 } from "../web/src/input";
+import {
+  ATTR,
+  CELL_WORDS,
+  CellWord,
+  HAS_COLOR,
+  HEADER_WORDS,
+  TEXT_POOL,
+  WIDE,
+  type Frame,
+} from "../web/src/vt";
 
-const SAMPLE_CURSOR: CompositionCursor = {
-  left: 48,
-  top: 120,
-  height: 20,
-  fontSize: 14,
-  bg: "rgb(22 23 29)",
-  fg: "rgb(230 232 239)",
+const DEFAULT_BG = 0x16171d;
+const DEFAULT_FG = 0xe6e8ef;
+const MUTED_FG = 0x888888;
+const BAND_BG = 0x353640;
+
+type CellSpec = {
+  text?: string;
+  fg?: number;
+  bg?: number;
+  attrs?: number;
 };
 
-describe("computeCompositionLayout", () => {
-  test("places preview inline at the cursor on desktop when visible", () => {
-    expect(
-      computeCompositionLayout({
-        touchScreen: false,
-        cursor: SAMPLE_CURSOR,
-        wrapWidth: 640,
-        wrapHeight: 400,
-        bottomClearance: 40,
-      }),
-    ).toEqual({
-      mode: "inline",
-      left: 48,
-      top: 120,
-      maxWidth: 584,
-      minHeight: 20,
-      fontSize: 14,
-      bg: SAMPLE_CURSOR.bg,
-      fg: SAMPLE_CURSOR.fg,
-    });
-  });
+function makeFrame(
+  cols: number,
+  rows: number,
+  opts: {
+    cursor?: Partial<Frame["cursor"]>;
+    bg?: number;
+    fg?: number;
+  } = {},
+) {
+  const words = new Uint32Array(HEADER_WORDS + cols * rows * CELL_WORDS);
+  const frame: Frame = {
+    cols,
+    rows,
+    words,
+    cursor: {
+      visible: false,
+      blinking: false,
+      x: 0,
+      y: 0,
+      style: 0,
+      color: null,
+      ...opts.cursor,
+    },
+    bg: opts.bg ?? DEFAULT_BG,
+    fg: opts.fg ?? DEFAULT_FG,
+    atBottom: true,
+  };
 
-  test("uses bar mode on touch screens", () => {
-    expect(
-      computeCompositionLayout({
-        touchScreen: true,
-        cursor: SAMPLE_CURSOR,
-        wrapWidth: 390,
-        wrapHeight: 500,
-        bottomClearance: 40,
-      }),
-    ).toEqual({ mode: "bar" });
-  });
+  function setCell(col: number, row: number, spec: CellSpec) {
+    if (col < 0 || col >= cols || row < 0 || row >= rows) return;
+    const base = HEADER_WORDS + (row * cols + col) * CELL_WORDS;
+    const ch = spec.text ?? "";
+    words[base + CellWord.text] = ch ? (ch.codePointAt(0) ?? 0) : 0;
+    words[base + CellWord.foreground] =
+      spec.fg !== undefined ? HAS_COLOR | spec.fg : 0;
+    words[base + CellWord.background] =
+      spec.bg !== undefined ? HAS_COLOR | spec.bg : 0;
+    words[base + CellWord.attrs] = spec.attrs ?? 0;
+  }
 
-  test("uses bar mode when cursor is missing", () => {
-    expect(
-      computeCompositionLayout({
-        touchScreen: false,
-        cursor: null,
-        wrapWidth: 640,
-        wrapHeight: 400,
-        bottomClearance: 0,
-      }),
-    ).toEqual({ mode: "bar" });
-  });
-
-  test("uses bar mode when cursor is hidden behind bottomClearance or outside viewport", () => {
-    expect(
-      computeCompositionLayout({
-        touchScreen: false,
-        cursor: { ...SAMPLE_CURSOR, top: 345, height: 20 },
-        wrapWidth: 640,
-        wrapHeight: 400,
-        bottomClearance: 40,
-      }),
-    ).toEqual({ mode: "bar" });
-    expect(
-      computeCompositionLayout({
-        touchScreen: false,
-        cursor: { ...SAMPLE_CURSOR, top: -1 },
-        wrapWidth: 640,
-        wrapHeight: 400,
-        bottomClearance: 0,
-      }),
-    ).toEqual({ mode: "bar" });
-    expect(
-      computeCompositionLayout({
-        touchScreen: false,
-        cursor: { ...SAMPLE_CURSOR, left: -1 },
-        wrapWidth: 640,
-        wrapHeight: 400,
-        bottomClearance: 0,
-      }),
-    ).toEqual({ mode: "bar" });
-    expect(
-      computeCompositionLayout({
-        touchScreen: false,
-        cursor: { ...SAMPLE_CURSOR, left: 640 },
-        wrapWidth: 640,
-        wrapHeight: 400,
-        bottomClearance: 0,
-      }),
-    ).toEqual({ mode: "bar" });
-  });
-
-  test("clamps inline left near the right edge to keep minimum width", () => {
-    expect(
-      computeCompositionLayout({
-        touchScreen: false,
-        cursor: { ...SAMPLE_CURSOR, left: 610 },
-        wrapWidth: 640,
-        wrapHeight: 400,
-        bottomClearance: 0,
-      }),
-    ).toEqual({
-      mode: "inline",
-      left: 512,
-      top: 120,
-      maxWidth: 120,
-      minHeight: 20,
-      fontSize: 14,
-      bg: SAMPLE_CURSOR.bg,
-      fg: SAMPLE_CURSOR.fg,
-    });
-  });
-
-  test("clamps very small font size to 11px", () => {
-    const layout = computeCompositionLayout({
-      touchScreen: false,
-      cursor: { ...SAMPLE_CURSOR, fontSize: 7 },
-      wrapWidth: 640,
-      wrapHeight: 400,
-      bottomClearance: 0,
-    });
-    expect(layout.mode).toBe("inline");
-    if (layout.mode === "inline") {
-      expect(layout.fontSize).toBe(11);
+  function writeLine(
+    row: number,
+    text: string,
+    spec: Omit<CellSpec, "text"> = {},
+  ) {
+    let col = 0;
+    for (const ch of text) {
+      const span = graphemeCellSpan(ch);
+      if (col + span > cols) break;
+      const baseAttrs = spec.attrs ?? 0;
+      const attrs = span === 2 ? baseAttrs | (WIDE.wide << 16) : baseAttrs;
+      setCell(col, row, { text: ch, fg: spec.fg, bg: spec.bg, attrs });
+      if (span === 2) {
+        setCell(col + 1, row, {
+          text: "",
+          fg: spec.fg,
+          bg: spec.bg,
+          attrs: baseAttrs | (WIDE.spacerTail << 16),
+        });
+      }
+      col += span;
     }
+  }
+
+  function fillRowBg(row: number, bg: number) {
+    for (let col = 0; col < cols; col++) {
+      const base = HEADER_WORDS + (row * cols + col) * CELL_WORDS;
+      words[base + CellWord.background] = HAS_COLOR | bg;
+    }
+  }
+
+  function markInverse(col: number, row: number) {
+    const base = HEADER_WORDS + (row * cols + col) * CELL_WORDS;
+    words[base + CellWord.attrs] =
+      (words[base + CellWord.attrs] ?? 0) | ATTR.inverse;
+  }
+
+  void TEXT_POOL;
+  return { frame, setCell, writeLine, fillRowBg, markInverse };
+}
+
+describe("splitGraphemes and graphemeCellSpan", () => {
+  test("splits ASCII, Japanese, fullwidth, and emoji graphemes with cell spans", () => {
+    expect(splitGraphemes("ほa補Ａ🎉")).toEqual(["ほ", "a", "補", "Ａ", "🎉"]);
+    expect(graphemeCellSpan("h")).toBe(1);
+    expect(graphemeCellSpan("k")).toBe(1);
+    expect(graphemeCellSpan("ほ")).toBe(2);
+    expect(graphemeCellSpan("補")).toBe(2);
+    expect(graphemeCellSpan("Ａ")).toBe(2);
+    expect(graphemeCellSpan("🎉")).toBe(2);
+  });
+});
+
+describe("resolveCompositionAnchor", () => {
+  test("prefers visible hardware cursor (e.g. zsh)", () => {
+    const { frame, writeLine } = makeFrame(40, 5, {
+      cursor: { visible: true, x: 5, y: 2 },
+    });
+    writeLine(2, "$ ls ");
+    expect(resolveCompositionAnchor(frame)).toEqual({
+      col: 5,
+      row: 2,
+      leftBound: 0,
+      rightBound: 40,
+      bg: DEFAULT_BG,
+      fg: DEFAULT_FG,
+      clearPlaceholderEndRow: null,
+      placeholderFg: null,
+    });
+  });
+
+  test("detects empty Claude Code prompt with faint /clear placeholder", () => {
+    const rule = "─".repeat(40);
+    const { frame, writeLine } = makeFrame(40, 6);
+    writeLine(0, "● Done.");
+    writeLine(1, rule, { fg: MUTED_FG });
+    writeLine(2, "❯\u00a0");
+    const col = 2;
+    for (let i = 0; i < "/clear".length; i++) {
+      const ch = "/clear"[i]!;
+      const base = HEADER_WORDS + (2 * 40 + (col + i)) * CELL_WORDS;
+      frame.words[base + CellWord.text] = ch.codePointAt(0)!;
+      frame.words[base + CellWord.attrs] = ATTR.faint;
+    }
+    writeLine(3, rule, { fg: MUTED_FG });
+    writeLine(4, "  rex-web (main) | Opus");
+
+    const anchor = resolveCompositionAnchor(frame);
+    expect(anchor).toMatchObject({
+      col: 2,
+      row: 2,
+      leftBound: 0,
+      rightBound: 40,
+      bg: DEFAULT_BG,
+      fg: DEFAULT_FG,
+      clearPlaceholderEndRow: 2,
+    });
+  });
+
+  test("places composition right after typed text in Claude Code input box", () => {
+    const rule = "─".repeat(40);
+    const { frame, writeLine } = makeFrame(40, 5);
+    writeLine(1, rule, { fg: MUTED_FG });
+    writeLine(2, "❯ テスト");
+    writeLine(3, rule, { fg: MUTED_FG });
+    writeLine(4, "  status");
+
+    const anchor = resolveCompositionAnchor(frame);
+    expect(anchor).toMatchObject({
+      col: 8,
+      row: 2,
+      clearPlaceholderEndRow: null,
+    });
+  });
+
+  test("uses single inverse cell as pseudo-cursor inside Claude Code input box", () => {
+    const rule = "─".repeat(40);
+    const { frame, writeLine, markInverse } = makeFrame(40, 5);
+    writeLine(1, rule, { fg: MUTED_FG });
+    writeLine(2, "❯ hello world");
+    markInverse(4, 2);
+    writeLine(3, rule, { fg: MUTED_FG });
+    writeLine(4, "  status");
+
+    const anchor = resolveCompositionAnchor(frame);
+    expect(anchor).toMatchObject({
+      col: 4,
+      row: 2,
+      clearPlaceholderEndRow: null,
+    });
+  });
+
+  test("detects empty Antigravity prompt with rule-colored placeholder", () => {
+    const rule = "─".repeat(40);
+    const { frame, writeLine } = makeFrame(40, 5);
+    writeLine(0, rule, { fg: MUTED_FG });
+    writeLine(1, "> ");
+    const placeholder = "Auto mode: edits auto-approved";
+    for (let i = 0; i < placeholder.length; i++) {
+      const base = HEADER_WORDS + (1 * 40 + (2 + i)) * CELL_WORDS;
+      frame.words[base + CellWord.text] = placeholder.codePointAt(i)!;
+      frame.words[base + CellWord.foreground] = HAS_COLOR | MUTED_FG;
+    }
+    writeLine(2, rule, { fg: MUTED_FG });
+    writeLine(3, "video | Orchestrator");
+
+    const anchor = resolveCompositionAnchor(frame);
+    expect(anchor).toMatchObject({
+      col: 2,
+      row: 1,
+      clearPlaceholderEndRow: 1,
+      placeholderFg: MUTED_FG,
+    });
+  });
+
+  test("detects Codex CLI background band input box and inherits band background", () => {
+    const { frame, writeLine, fillRowBg } = makeFrame(40, 5);
+    fillRowBg(0, BAND_BG);
+    fillRowBg(1, BAND_BG);
+    writeLine(1, "› ", { bg: BAND_BG });
+    const placeholder = "Ask Codex to do anything";
+    for (let i = 0; i < placeholder.length; i++) {
+      const base = HEADER_WORDS + (1 * 40 + (2 + i)) * CELL_WORDS;
+      frame.words[base + CellWord.text] = placeholder.codePointAt(i)!;
+      frame.words[base + CellWord.background] = HAS_COLOR | BAND_BG;
+      frame.words[base + CellWord.attrs] = ATTR.faint;
+    }
+    fillRowBg(2, BAND_BG);
+    writeLine(3, "GPT-5.6 | ~/dev");
+
+    const anchor = resolveCompositionAnchor(frame);
+    expect(anchor).toMatchObject({
+      col: 2,
+      row: 1,
+      bg: BAND_BG,
+      fg: DEFAULT_FG,
+      clearPlaceholderEndRow: 2,
+    });
+  });
+
+  test("falls back to input box detection when allowHardwareCursor is false", () => {
+    const rule = "─".repeat(40);
+    const { frame, writeLine } = makeFrame(40, 5, {
+      cursor: { visible: true, x: 0, y: 0 },
+    });
+    writeLine(1, rule, { fg: MUTED_FG });
+    writeLine(2, "❯ ok");
+    writeLine(3, rule, { fg: MUTED_FG });
+
+    const anchor = resolveCompositionAnchor(frame, {
+      allowHardwareCursor: false,
+    });
+    expect(anchor).toMatchObject({
+      col: 4,
+      row: 2,
+    });
+  });
+
+  test("returns null when cursor is hidden and no input box exists", () => {
+    const { frame, writeLine } = makeFrame(40, 5, {
+      cursor: { visible: false },
+    });
+    writeLine(0, "plain output");
+    expect(resolveCompositionAnchor(frame)).toBeNull();
+  });
+});
+
+describe("layoutCompositionCells", () => {
+  const baseAnchor = {
+    col: 2,
+    row: 1,
+    leftBound: 2,
+    rightBound: 10,
+    bg: DEFAULT_BG,
+    fg: DEFAULT_FG,
+    clearPlaceholderEndRow: null,
+    placeholderFg: null,
+  };
+
+  test("lays out mixed ASCII and wide characters and places caret after them", () => {
+    const plan = layoutCompositionCells("aほか", baseAnchor, 5);
+    expect(plan.glyphs).toEqual([
+      { text: "a", col: 2, row: 1, span: 1 },
+      { text: "ほ", col: 3, row: 1, span: 2 },
+      { text: "か", col: 5, row: 1, span: 2 },
+    ]);
+    expect(plan.rowSpans).toEqual([{ row: 1, startCol: 2, endCol: 7 }]);
+    expect(plan.caretCol).toBe(7);
+    expect(plan.caretRow).toBe(1);
+    expect(plan.startRow).toBe(1);
+    expect(plan.endRow).toBe(1);
+  });
+
+  test("wraps to leftBound on the next row when exceeding rightBound", () => {
+    const plan = layoutCompositionCells("ほかんてすと", baseAnchor, 5);
+    expect(plan.glyphs).toEqual([
+      { text: "ほ", col: 2, row: 1, span: 2 },
+      { text: "か", col: 4, row: 1, span: 2 },
+      { text: "ん", col: 6, row: 1, span: 2 },
+      { text: "て", col: 8, row: 1, span: 2 },
+      { text: "す", col: 2, row: 2, span: 2 },
+      { text: "と", col: 4, row: 2, span: 2 },
+    ]);
+    expect(plan.rowSpans).toEqual([
+      { row: 1, startCol: 2, endCol: 10 },
+      { row: 2, startCol: 2, endCol: 6 },
+    ]);
+    expect(plan.caretCol).toBe(6);
+    expect(plan.caretRow).toBe(2);
+    expect(plan.endRow).toBe(2);
+  });
+
+  test("clips when wrapping would exceed the bottom row", () => {
+    const plan = layoutCompositionCells("ほかんてすと", baseAnchor, 2);
+    expect(plan.glyphs).toHaveLength(4);
+    expect(plan.caretRow).toBe(1);
+    expect(plan.caretCol).toBe(10);
   });
 });
 
