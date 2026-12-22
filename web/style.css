@@ -939,7 +939,7 @@
     }
   }
 
-  #reflow-btn[aria-pressed="true"] {
+  #reflow-btn {
     color: var(--accent);
     background: var(--panel-2);
   }
