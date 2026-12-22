@@ -33,7 +33,7 @@ const PWA_ICONS: readonly {
   monochrome?: boolean;
 }[] = [
   { name: "icon", sizes: [512, 192] },
-  { name: "icon-maskable", sizes: [512, 192] },
+  { name: "icon-maskable", sizes: [512, 192, 180] },
   { name: "icon-badge", sizes: [96], monochrome: true },
 ];
 const LARGE_ICON_PX = 512;
