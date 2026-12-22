@@ -1,10 +1,8 @@
 import { app, rex, type PaneTarget } from "./app";
-import { computeCompositionLayout } from "./core/composition";
-import { fontFamilyFor } from "./core/fonts";
 import { InputQueue, type PendingInput } from "./core/input-queue";
 import { $ } from "./dom";
 import { InputController, type InputSink, type KeySpec } from "./input";
-import { settings } from "./settings";
+import type { TerminalView } from "./terminal-view";
 import { isTouchScreen } from "./ui/layout";
 import { clearSelection } from "./ui/selection";
 
@@ -66,24 +64,13 @@ export const imeField = () => $<HTMLTextAreaElement>("#ime");
 
 export const input = new InputController(imeField(), sink);
 
-function resetCompositionStyles(preview: HTMLElement) {
-  preview.classList.remove("is-inline");
-  preview.style.left = "";
-  preview.style.top = "";
-  preview.style.maxWidth = "";
-  preview.style.minHeight = "";
-  preview.style.fontSize = "";
-  preview.style.lineHeight = "";
-  preview.style.fontFamily = "";
-  preview.style.backgroundColor = "";
-  preview.style.color = "";
-}
+let compositionView: TerminalView | null = null;
 
 function syncImePosition() {
   const field = imeField();
   const cursor = isTouchScreen()
     ? null
-    : (app.view?.cursorClientRect() ?? null);
+    : (app.view?.compositionClientRect() ?? null);
   if (!cursor) {
     field.style.left = "";
     field.style.top = "";
@@ -99,49 +86,23 @@ function syncImePosition() {
 }
 
 function renderComposition(text: string | null) {
+  const view = app.view;
+  if (compositionView && compositionView !== view) {
+    compositionView.setComposition(null);
+    compositionView = null;
+  }
   const preview = $("#composition");
   if (!text) {
+    view?.setComposition(null);
+    compositionView = null;
     preview.textContent = "";
     preview.hidden = true;
-    resetCompositionStyles(preview);
     return;
   }
-  preview.textContent = text;
-  const wrapRect = $("#term-wrap").getBoundingClientRect();
-  const dock = $("#bottom-dock");
-  const bottomClearance = dock.hidden ? 0 : dock.offsetHeight || 38;
-  const cursorRect = app.view?.cursorClientRect() ?? null;
-  const layout = computeCompositionLayout({
-    touchScreen: isTouchScreen(),
-    cursor: cursorRect
-      ? {
-          left: cursorRect.left - wrapRect.left,
-          top: cursorRect.top - wrapRect.top,
-          height: cursorRect.height,
-          fontSize: cursorRect.fontSize,
-          bg: cursorRect.bg,
-          fg: cursorRect.fg,
-        }
-      : null,
-    wrapWidth: wrapRect.width,
-    wrapHeight: wrapRect.height,
-    bottomClearance,
-  });
-  if (layout.mode === "inline") {
-    preview.classList.add("is-inline");
-    preview.style.left = `${layout.left}px`;
-    preview.style.top = `${layout.top}px`;
-    preview.style.maxWidth = `${layout.maxWidth}px`;
-    preview.style.minHeight = `${layout.minHeight}px`;
-    preview.style.fontSize = `${layout.fontSize}px`;
-    preview.style.lineHeight = `${layout.minHeight}px`;
-    preview.style.fontFamily = fontFamilyFor(settings.font);
-    preview.style.backgroundColor = layout.bg;
-    preview.style.color = layout.fg;
-  } else {
-    resetCompositionStyles(preview);
-  }
-  preview.hidden = false;
+  const inlineDrawn = view ? view.setComposition(text) : false;
+  compositionView = inlineDrawn ? view : null;
+  preview.textContent = inlineDrawn ? "" : text;
+  preview.hidden = inlineDrawn;
   syncImePosition();
 }
 

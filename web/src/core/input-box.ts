@@ -13,6 +13,11 @@ export type InputBoxRows = {
   bottomRow: number;
 };
 
+export type InputBoxDetails = InputBoxRows & {
+  contentTopRow: number;
+  contentBottomRow: number;
+};
+
 export type InputBoxCursor = {
   visible: boolean;
   row: number;
@@ -107,10 +112,10 @@ function isInputContent(
   );
 }
 
-export function findPromptInputBox(
+export function findPromptInputBoxDetails(
   lines: readonly string[],
   options: FindPromptInputBoxOptions = {},
-): InputBoxRows | null {
+): InputBoxDetails | null {
   const lastNonEmpty = findLastNonEmptyRow(lines);
   if (lastNonEmpty < 0) return null;
 
@@ -143,7 +148,12 @@ export function findPromptInputBox(
       }
 
       if (isInputContent(lines, contentStart, contentEnd, options.cursor))
-        return { topRow: topStart, bottomRow: bottomEnd };
+        return {
+          topRow: topStart,
+          bottomRow: bottomEnd,
+          contentTopRow: contentStart,
+          contentBottomRow: contentEnd,
+        };
       break;
     }
 
@@ -151,6 +161,16 @@ export function findPromptInputBox(
   }
 
   return null;
+}
+
+export function findPromptInputBox(
+  lines: readonly string[],
+  options: FindPromptInputBoxOptions = {},
+): InputBoxRows | null {
+  const details = findPromptInputBoxDetails(lines, options);
+  return details
+    ? { topRow: details.topRow, bottomRow: details.bottomRow }
+    : null;
 }
 
 export function isRowInPromptInputBox(

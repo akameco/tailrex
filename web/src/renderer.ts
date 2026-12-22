@@ -1,4 +1,10 @@
 import { drawBoxGlyphAt } from "./box-glyphs";
+import {
+  layoutCompositionCells,
+  resolveCompositionAnchor,
+  type CompositionAnchor,
+  type CompositionPlan,
+} from "./core/composition";
 import { DEFAULT_FONT, fontFamilyFor } from "./core/fonts";
 import {
   ATTR,
@@ -26,6 +32,8 @@ const SQUEEZE_WIDER_THAN = 1.05;
 const SELECTION_FILL = "rgba(122,162,247,0.38)";
 const SEARCH_MATCH_FILL = "rgba(120,160,255,0.45)";
 const HOVER_LINK_COLOR = "#7aa2f7";
+const COMPOSITION_FILL = "rgba(122, 162, 247, 0.14)";
+const COMPOSITION_UNDERLINE = "#7aa2f7";
 const UNDERLINE = {
   single: 1,
   double: 2,
@@ -90,6 +98,10 @@ function rowUnchanged(previous: Frame, f: Frame, row: number): boolean {
 const cursorRow = (f: Frame) => (f.cursor.visible ? f.cursor.y : -1);
 const rowInRange = (row: number, sel: Selection | null) =>
   sel !== null && row >= sel.startRow && row <= sel.endRow;
+const rowInCompositionRange = (
+  row: number,
+  range: { startRow: number; endRow: number } | null,
+) => range !== null && row >= range.startRow && row <= range.endRow;
 const fontIndexFor = (attrs: number) =>
   (attrs & ATTR.italic ? 2 : 0) | (attrs & ATTR.bold ? 1 : 0);
 
@@ -102,6 +114,7 @@ export class Renderer {
   zoom = 1;
   selection: Selection | null = null;
   hoverLink: Selection | null = null;
+  composition: string | null = null;
   readonly #ctx: CanvasRenderingContext2D;
   #baseline = 12;
   #devicePixelRatio = 1;
@@ -109,6 +122,7 @@ export class Renderer {
   #lastDrawn: Frame | null = null;
   #lastSelection: Selection | null = null;
   #lastHoverLink: Selection | null = null;
+  #lastCompositionRows: { startRow: number; endRow: number } | null = null;
   #dirtyRows = new Set<number>();
   #fonts: [string, string, string, string] = ["", "", "", ""];
   #currentFontIdx = -1;
@@ -274,7 +288,12 @@ export class Renderer {
     this.invalidate();
   }
 
-  #canSkipRow(previous: Frame | null, f: Frame, row: number) {
+  #canSkipRow(
+    previous: Frame | null,
+    f: Frame,
+    row: number,
+    currCompositionRows: { startRow: number; endRow: number } | null,
+  ) {
     return (
       previous !== null &&
       !this.#dirtyRows.has(row) &&
@@ -282,6 +301,8 @@ export class Renderer {
       !rowInRange(row, this.#lastSelection) &&
       !rowInRange(row, this.hoverLink) &&
       !rowInRange(row, this.#lastHoverLink) &&
+      !rowInCompositionRange(row, currCompositionRows) &&
+      !rowInCompositionRange(row, this.#lastCompositionRows) &&
       row !== cursorRow(previous) &&
       row !== cursorRow(f) &&
       rowUnchanged(previous, f, row)
@@ -296,6 +317,17 @@ export class Renderer {
     this.#currentFontIdx = -1;
     this.#lastFillStyle = "";
 
+    const compositionAnchor = this.composition
+      ? resolveCompositionAnchor(f, { allowHardwareCursor: !this.hideCursor })
+      : null;
+    const compositionPlan =
+      this.composition && compositionAnchor
+        ? layoutCompositionCells(this.composition, compositionAnchor, f.rows)
+        : null;
+    const currCompositionRows = compositionPlan
+      ? { startRow: compositionPlan.startRow, endRow: compositionPlan.endRow }
+      : null;
+
     const previous = this.#lastDrawn;
     const comparable =
       previous &&
@@ -306,14 +338,18 @@ export class Renderer {
         ? previous
         : null;
     for (let row = 0; row < f.rows; row++)
-      if (!this.#canSkipRow(comparable, f, row)) this.#drawRow(f, row);
-    if (!this.hideCursor) this.#drawCursor(f);
+      if (!this.#canSkipRow(comparable, f, row, currCompositionRows))
+        this.#drawRow(f, row);
+    if (!this.hideCursor && !compositionPlan) this.#drawCursor(f);
     if (this.hoverLink) this.#drawHoverLink(f, this.hoverLink);
     if (this.selection) this.#drawSelection(f, this.selection);
+    if (compositionAnchor && compositionPlan)
+      this.#drawComposition(f, compositionAnchor, compositionPlan);
     this.#dirtyRows.clear();
     this.#lastDrawn = f;
     this.#lastSelection = this.selection ? { ...this.selection } : null;
     this.#lastHoverLink = this.hoverLink ? { ...this.hoverLink } : null;
+    this.#lastCompositionRows = currCompositionRows;
   }
 
   #drawHoverLink(f: Frame, selection: Selection) {
@@ -537,22 +573,15 @@ export class Renderer {
     this.#lastFillStyle = "";
   }
 
-  #drawGlyphWord(
-    words: Uint32Array,
-    textWord: number,
+  #drawTextInCell(
+    text: string,
+    codePoint: number,
     fontIdx: number,
     left: number,
     top: number,
     width: number,
   ) {
     const ctx = this.#ctx;
-    const text = cellText(words, textWord);
-    if (
-      text.length === 1 &&
-      drawBoxGlyphAt(ctx, text, left, top, width, this.cellH)
-    )
-      return;
-    const codePoint = textWord & TEXT_POOL ? -1 : textWord;
     if (this.#isMonospace && codePoint >= 0x20 && codePoint <= 0x7e) {
       this.#setFont(fontIdx);
       ctx.fillText(text, left, top + this.#baseline);
@@ -571,6 +600,86 @@ export class Renderer {
     ctx.restore();
     this.#currentFontIdx = -1;
     this.#lastFillStyle = "";
+  }
+
+  #drawGlyphWord(
+    words: Uint32Array,
+    textWord: number,
+    fontIdx: number,
+    left: number,
+    top: number,
+    width: number,
+  ) {
+    const text = cellText(words, textWord);
+    if (
+      text.length === 1 &&
+      drawBoxGlyphAt(this.#ctx, text, left, top, width, this.cellH)
+    )
+      return;
+    const codePoint = textWord & TEXT_POOL ? -1 : textWord;
+    this.#drawTextInCell(text, codePoint, fontIdx, left, top, width);
+  }
+
+  #drawComposition(f: Frame, anchor: CompositionAnchor, plan: CompositionPlan) {
+    const ctx = this.#ctx;
+    const { cellW, cellH } = this;
+    const bgCss = this.#colorCss(anchor.bg);
+
+    if (anchor.clearPlaceholderEndRow !== null) {
+      this.#setFillStyle(bgCss);
+      for (let row = anchor.row; row <= anchor.clearPlaceholderEndRow; row++) {
+        const fromCol = row === anchor.row ? anchor.col : anchor.leftBound;
+        for (let col = fromCol; col < anchor.rightBound; col++) {
+          const base = cellBase(f, col, row);
+          const attrs = f.words[base + CellWord.attrs]!;
+          if (isSpacer(attrs)) continue;
+          const fg = colorOf(f.words[base + CellWord.foreground]!) ?? f.fg;
+          const isPlaceholder =
+            (attrs & ATTR.faint) !== 0 ||
+            (anchor.placeholderFg !== null && fg === anchor.placeholderFg);
+          if (!isPlaceholder) continue;
+          const span = widthOf(attrs) === WIDE.wide ? 2 : 1;
+          ctx.fillRect(col * cellW, row * cellH, span * cellW, cellH);
+        }
+      }
+    }
+
+    const underlineH = Math.max(1.5, Math.round(cellH * 0.09));
+    for (const span of plan.rowSpans) {
+      const left = span.startCol * cellW;
+      const top = span.row * cellH;
+      const width = (span.endCol - span.startCol) * cellW;
+      this.#setFillStyle(bgCss);
+      ctx.fillRect(left, top, width, cellH);
+      this.#setFillStyle(COMPOSITION_FILL);
+      ctx.fillRect(left, top, width, cellH);
+      this.#setFillStyle(COMPOSITION_UNDERLINE);
+      ctx.fillRect(left, top + cellH - underlineH, width, underlineH);
+    }
+
+    this.#setFillStyle(this.#colorCss(anchor.fg));
+    for (const glyph of plan.glyphs) {
+      const codePoint =
+        glyph.text.length === 1 ? (glyph.text.codePointAt(0) ?? -1) : -1;
+      this.#drawTextInCell(
+        glyph.text,
+        codePoint,
+        0,
+        glyph.col * cellW,
+        glyph.row * cellH,
+        glyph.span * cellW,
+      );
+      this.#setFillStyle(this.#colorCss(anchor.fg));
+    }
+
+    if (plan.caretRow < f.rows) {
+      const caretX =
+        plan.caretCol < f.cols
+          ? plan.caretCol * cellW
+          : Math.max(0, f.cols * cellW - 2);
+      this.#setFillStyle(this.#colorCss(f.cursor.color ?? f.fg));
+      ctx.fillRect(caretX, plan.caretRow * cellH, 2, cellH);
+    }
   }
 
   #drawCursor(f: Frame) {
