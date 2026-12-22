@@ -226,10 +226,10 @@
             <button
               id="reflow-btn"
               class="icon-btn"
-              aria-label="読みやすい表示"
-              aria-pressed="false"
-              title="読みやすい表示（この画面の幅で折り返す）"
-              data-en-label="Readable view (wrap to this screen)"
+              hidden
+              aria-label="折り返しをやめる"
+              title="折り返しをやめる"
+              data-en-label="Stop wrapping"
             >
               <svg
                 viewBox="0 0 24 24"
@@ -902,6 +902,11 @@
             ><span data-en="Give it back while the Mac is in use"
               >Mac を使っている間は Mac の大きさ</span
             ><input id="yield-mac" type="checkbox"
+          /></label>
+          <label class="setting"
+            ><span data-en="Wrap to this screen's width"
+              >この画面の幅で折り返す</span
+            ><input id="reflow" type="checkbox"
           /></label>
           <label class="setting"
             ><span data-en="Show the chosen tab on the Mac too"

@@ -15,19 +15,14 @@ import { positionDockPopover } from "./topbar";
 const checkbox = (selector: string) => $<HTMLInputElement>(selector);
 const fontSelect = () => $<HTMLSelectElement>("#font-select");
 
-function renderReflowButton() {
-  const button = $("#reflow-btn");
-  button.classList.toggle("on", settings.reflow);
-  button.ariaPressed = String(settings.reflow);
-}
-
 export function renderSettings() {
-  renderReflowButton();
   $("#font-size").textContent = `${settings.fontSize}px`;
   fontSelect().value = settings.font;
   checkbox("#fit").checked = settings.fit;
   checkbox("#yield-mac").checked = settings.yieldToMac;
   $("#yield-mac-row").hidden = !settings.fit;
+  checkbox("#reflow").checked = settings.reflow;
+  $("#reflow-btn").hidden = !settings.reflow;
   checkbox("#follow-focus").checked = settings.followFocus;
   $<HTMLSelectElement>("#lang-select").value = languageSetting();
 }
@@ -64,19 +59,14 @@ function setUpFontSelect() {
   });
 }
 
-function toggleReflow() {
-  update(() => {
-    settings.reflow = !settings.reflow;
-    paneManager.setReflow(settings.reflow);
-  });
-  toast(
-    settings.reflow
-      ? t(
-          "読みやすい表示：この画面の幅で折り返します",
-          "Readable view: wrapped to this screen",
-        )
-      : t("通常の表示に戻しました", "Back to the normal view"),
-  );
+function setReflow(on: boolean) {
+  settings.reflow = on;
+  paneManager.setReflow(on);
+}
+
+function stopReflow() {
+  update(() => setReflow(false));
+  toast(t("通常の表示に戻しました", "Back to the normal view"));
 }
 
 function onToggle(selector: string, apply: (checked: boolean) => void) {
@@ -111,7 +101,7 @@ function setUpSettingsPopover() {
 export function setUpSettings() {
   setUpSettingsPopover();
   setUpFontSelect();
-  $("#reflow-btn").addEventListener("click", toggleReflow);
+  $("#reflow-btn").addEventListener("click", stopReflow);
   $("#font-dec").addEventListener("click", () =>
     setFontSize(settings.fontSize - 1),
   );
@@ -126,6 +116,7 @@ export function setUpSettings() {
     settings.yieldToMac = checked;
     if (!checked) paneManager.resumeFit();
   });
+  onToggle("#reflow", setReflow);
   onToggle("#follow-focus", (checked) => {
     settings.followFocus = checked;
   });
