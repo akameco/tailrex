@@ -1260,7 +1260,7 @@
       bottom: 44px;
     }
 
-    #composition {
+    #composition:not(.is-inline) {
       bottom: 42px;
     }
 
@@ -1269,7 +1269,7 @@
         bottom: calc(44px + env(safe-area-inset-bottom));
       }
 
-      #composition {
+      #composition:not(.is-inline) {
         bottom: calc(42px + env(safe-area-inset-bottom));
       }
     }
@@ -1279,7 +1279,7 @@
         bottom: calc(44px + env(safe-area-inset-bottom));
       }
 
-      #composition {
+      #composition:not(.is-inline) {
         bottom: calc(42px + env(safe-area-inset-bottom));
       }
     }
@@ -2307,7 +2307,11 @@
   #composition {
     position: absolute;
     inset: auto 8px 8px;
-    background: rgb(30 32 40 / 0.95);
+    z-index: 14;
+    background: var(--glass-bg-strong);
+    backdrop-filter: blur(18px) saturate(1.4);
+    -webkit-backdrop-filter: blur(18px) saturate(1.4);
+    color: var(--text);
     border: 0;
     box-shadow:
       0 0 0 0.5px color-mix(in srgb, var(--accent) 55%, transparent),
@@ -2315,7 +2319,27 @@
     border-radius: 8px;
     padding: 6px 10px;
     font-size: 15px;
+    line-height: 1.4;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    text-decoration: underline;
+    text-decoration-color: var(--accent);
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 3px;
     pointer-events: none;
+
+    &.is-inline {
+      inset: auto;
+      border-radius: 4px;
+      padding: 0 3px;
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+      box-shadow:
+        0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent),
+        0 4px 14px rgb(0 0 0 / 0.35);
+      text-decoration-thickness: 2px;
+      text-underline-offset: 2px;
+    }
   }
 
   #keybar {

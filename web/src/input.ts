@@ -1,3 +1,5 @@
+import { extractCompositionFromInput } from "./core/composition";
+
 export type KeySpec = {
   key: string;
   mods: string;
@@ -102,6 +104,7 @@ export class InputController {
   onComposition: (text: string | null) => void = () => {};
   #composing = false;
   #compositionText = "";
+  #lastEmittedComposition: string | null = null;
   #committedByUs = false;
   #ac = new AbortController();
 
@@ -114,24 +117,23 @@ export class InputController {
     field.addEventListener("beforeinput", (e) => this.#onBeforeInput(e), {
       signal,
     });
-    field.addEventListener("input", () => this.#onInputWithoutBeforeInput(), {
+    field.addEventListener("input", (e) => this.#onInput(e), {
       signal,
     });
     field.addEventListener(
       "compositionstart",
-      () => {
+      (e) => {
         this.#composing = true;
         this.#committedByUs = false;
-        this.#compositionText = "";
-        this.onComposition("");
+        this.#emitComposition(e.data ?? "");
       },
       { signal },
     );
     field.addEventListener(
       "compositionupdate",
       (e) => {
-        this.#compositionText = e.data ?? "";
-        this.onComposition(this.#compositionText);
+        this.#composing = true;
+        this.#emitComposition(e.data ?? "");
       },
       { signal },
     );
@@ -139,10 +141,20 @@ export class InputController {
       "compositionend",
       (e) => {
         this.#composing = false;
-        this.onComposition(null);
+        this.#emitComposition(null);
         if (e.data && !this.#committedByUs) this.typeText(e.data);
         this.#committedByUs = false;
         this.#keepSentinel();
+      },
+      { signal },
+    );
+    field.addEventListener(
+      "blur",
+      () => {
+        if (!this.#composing) return;
+        this.#composing = false;
+        this.#committedByUs = false;
+        this.#emitComposition(null);
       },
       { signal },
     );
@@ -166,6 +178,13 @@ export class InputController {
     this.#ac.abort();
   }
 
+  #emitComposition(text: string | null) {
+    this.#compositionText = text ?? "";
+    if (this.#lastEmittedComposition === text) return;
+    this.#lastEmittedComposition = text;
+    this.onComposition(text);
+  }
+
   #keepSentinel() {
     this.field.value = SENTINEL;
     this.field.setSelectionRange(1, 1);
@@ -176,7 +195,7 @@ export class InputController {
     const text = this.#compositionText;
     this.#composing = false;
     this.#committedByUs = true;
-    this.onComposition(null);
+    this.#emitComposition(null);
     if (text) this.typeText(text);
     this.#keepSentinel();
     if (keepKeyboard) this.focus();
@@ -252,8 +271,18 @@ export class InputController {
     this.pressKey(...key);
   }
 
-  #onInputWithoutBeforeInput() {
-    if (this.#composing) return;
+  #onInput(e: Event) {
+    if (this.#composing) {
+      const inputEvent = e as InputEvent;
+      const text = extractCompositionFromInput({
+        inputType: inputEvent.inputType ?? "",
+        data: inputEvent.data,
+        fieldValue: this.field.value,
+        sentinel: SENTINEL,
+      });
+      this.#emitComposition(text);
+      return;
+    }
     const value = this.field.value;
     if (value.length > 1 && value.startsWith(SENTINEL))
       this.typeText(value.slice(1));
