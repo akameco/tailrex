@@ -587,10 +587,10 @@ export function wordAt(f: Frame, col: number, row: number): Selection {
   return orderSelection(start, end);
 }
 
-export const frameToText = (f: Frame) =>
-  Array.from({ length: f.rows }, (_, row) => rowText(f, row).trimEnd()).join(
-    "\n",
-  );
+export const frameLines = (f: Frame): string[] =>
+  Array.from({ length: f.rows }, (_, row) => rowText(f, row).trimEnd());
+
+export const frameToText = (f: Frame) => frameLines(f).join("\n");
 
 function logicalRowSpan(
   f: Frame,

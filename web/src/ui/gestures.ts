@@ -1,5 +1,6 @@
 import { tryCapturePointer, tryVibrate } from "../dom.ts";
 import { app } from "../app";
+import { findPromptInputBox, isTapToImeTool } from "../core/input-box";
 import {
   sampleVelocity,
   shouldStartMomentum,
@@ -13,9 +14,10 @@ import {
 import { distanceAndMidpoint, type Point } from "../core/zoom";
 import { $ } from "../dom";
 import { paneManager } from "../navigation";
-import { input, pressKey, sink } from "../terminal-input";
+import { imeField, input, pressKey, sink } from "../terminal-input";
 import {
   expandSelection,
+  frameLines,
   lineAt,
   linkAt,
   wordAt,
@@ -24,6 +26,7 @@ import {
   type Selection,
 } from "../vt";
 import { sendDrag } from "./app-drag";
+import { keyboardVisible } from "./layout";
 import {
   clearAppRange,
   clearSelection,
@@ -32,6 +35,7 @@ import {
   setSelection,
   showAppRange,
 } from "./selection";
+import { blockTool } from "./status";
 
 const LONG_PRESS_MS = 450;
 const LONG_PRESS_VIBRATION_MS = 12;
@@ -218,6 +222,27 @@ function sendClick(at: Point) {
   if (!view || !app.current || view.reflowing) return;
   const report = clickReport(view.modes(), view.cellAt(at.x, at.y));
   if (report) sink.text(report);
+}
+
+function isPointInPromptInputBox(at: Point): boolean {
+  const { current, view } = app;
+  if (!current || !view?.mounted || !view.frame || !view.atBottom) return false;
+  if (!isTapToImeTool(blockTool(current.blockId))) return false;
+  const frame = view.frame;
+  if (frame.cols <= 0 || frame.rows <= 0) return false;
+  const inputBox = findPromptInputBox(frameLines(frame), {
+    cols: frame.cols,
+    cursor: { visible: frame.cursor.visible, row: frame.cursor.y },
+  });
+  if (!inputBox) return false;
+  const topLeft = view.cellClientRect(0, inputBox.topRow);
+  const bottomRight = view.cellClientRect(frame.cols - 1, inputBox.bottomRow);
+  return (
+    at.x >= topLeft.left &&
+    at.x < bottomRight.left + bottomRight.width &&
+    at.y >= topLeft.top &&
+    at.y < bottomRight.top + bottomRight.height
+  );
 }
 
 function onPointerDown(e: PointerEvent) {
@@ -517,6 +542,8 @@ function onPointerUp(e: PointerEvent) {
     if (count === 2 && selectTargetAt("word", ended.start)) return;
   }
   sendClick(ended.start);
+  if (count === 1 && isPointInPromptInputBox(ended.start) && !keyboardVisible())
+    input.focus();
 }
 
 function onWheel(e: WheelEvent) {
@@ -536,6 +563,10 @@ function onWheel(e: WheelEvent) {
 export function setUpGestures() {
   const terminal = box();
   terminal.addEventListener("contextmenu", (e) => e.preventDefault());
+  // iPadOS は touchend のあとに mousedown を送ることがあり、直前に開いた #ime のフォーカスが外れる。
+  terminal.addEventListener("mousedown", (e) => {
+    if (document.activeElement === imeField()) e.preventDefault();
+  });
   terminal.addEventListener("pointerdown", onPointerDown);
   terminal.addEventListener("pointermove", onPointerMove);
   terminal.addEventListener("pointerup", onPointerUp);
