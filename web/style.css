@@ -22,6 +22,18 @@
     --error: #f7768e;
     --done: #99b7f6;
     --green: #9ece6a;
+    --syn-comment: #7982a1;
+    --syn-keyword: #bb9af7;
+    --syn-string: #9ece6a;
+    --syn-number: #ff9e64;
+    --syn-type: #2ac3de;
+    --syn-function: #7aa2f7;
+    --syn-property: #7dcfff;
+    --syn-tag: #f7768e;
+    --syn-operator: #89ddff;
+    --syn-meta: #e0af68;
+    --syn-added: #9ece6a;
+    --syn-removed: #f7768e;
     --vvh: 100dvh;
     --side-w: 290px;
     --hover: rgb(255 255 255 / 0.06);
@@ -3252,6 +3264,44 @@
       white-space: pre;
       overflow-wrap: normal;
       overflow-x: auto;
+    }
+
+    .syn-comment {
+      color: var(--syn-comment);
+      font-style: italic;
+    }
+    .syn-keyword {
+      color: var(--syn-keyword);
+    }
+    .syn-string {
+      color: var(--syn-string);
+    }
+    .syn-number {
+      color: var(--syn-number);
+    }
+    .syn-type {
+      color: var(--syn-type);
+    }
+    .syn-function {
+      color: var(--syn-function);
+    }
+    .syn-property {
+      color: var(--syn-property);
+    }
+    .syn-tag {
+      color: var(--syn-tag);
+    }
+    .syn-operator {
+      color: var(--syn-operator);
+    }
+    .syn-meta {
+      color: var(--syn-meta);
+    }
+    .syn-added {
+      color: var(--syn-added);
+    }
+    .syn-removed {
+      color: var(--syn-removed);
     }
   }
 
