@@ -1,3 +1,4 @@
+import { dotStatusOf } from "../core/status-dot";
 import { TOOL_META, type ToolId } from "../core/tool-icon";
 import { h } from "../dom";
 import type { ProgramStatus } from "../store";
@@ -299,6 +300,7 @@ export function toolBadge(
   status?: ProgramStatus | null,
   extraTitle?: string,
 ): HTMLElement {
+  const dotStatus = dotStatusOf(status);
   const tooltip = [
     ...new Set(
       [TOOL_META[toolId].label, status?.status, status?.msg, extraTitle].filter(
@@ -310,9 +312,9 @@ export function toolBadge(
     "span",
     { className: "tool-badge", "data-tool": toolId, title: tooltip },
     toolIcon(toolId),
-    status &&
+    dotStatus &&
       h("span", {
-        className: `tool-status dot dot-${status.status}`,
+        className: `tool-status dot dot-${dotStatus.status}`,
         "aria-hidden": "true",
       }),
   );

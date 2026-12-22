@@ -7,17 +7,13 @@ import {
   renameWindow,
 } from "../actions";
 import { app, rex, store } from "../app";
-import { filterSessions, hasAttentionStatus } from "../core/sidebar-filter";
+import { filterSessions } from "../core/sidebar-filter";
+import { worstDotStatus } from "../core/status-dot";
 import { TOOL_META } from "../core/tool-icon";
 import { $, cx, h } from "../dom";
 import { t } from "../i18n";
 import { isSessionExpanded, select, toggleExpanded } from "../navigation";
-import {
-  orderedBlocks,
-  worstStatus,
-  type SessionEntry,
-  type WindowView,
-} from "../store";
+import { orderedBlocks, type SessionEntry, type WindowView } from "../store";
 import { saveSettings, settings } from "../settings";
 import { isSidebarVisible, onSidebarOpen } from "./layout";
 import { menu } from "./overlay";
@@ -26,10 +22,12 @@ import {
   blockTool,
   statusLine,
   statusOf,
+  windowDotStatus,
   windowHeadline,
+  windowIsWorking,
   windowName,
-  windowStatus,
   windowTool,
+  workingDots,
 } from "./status";
 import { toolBadge } from "./tool-icons";
 
@@ -146,12 +144,14 @@ function sessionHeader(session: SessionEntry, index: number, open: boolean) {
   const windows = session.view?.windows ?? [];
   const isFirst = index === 0;
   const isLast = index === store.sessions.length - 1;
-  const worst = !open ? worstStatus(windows.map(windowStatus)) : null;
-  const showCollapsedDot =
-    worst &&
-    (worst.status === "blocked" ||
-      worst.status === "error" ||
-      worst.status === "working");
+  const dot = !open
+    ? worstDotStatus(
+        windows.flatMap((w) =>
+          orderedBlocks(w).map((b) => statusOf(b.block_id)),
+        ),
+      )
+    : null;
+  const working = !open && !dot && windows.some(windowIsWorking);
   return h(
     "div",
     { className: "session-header" },
@@ -177,11 +177,12 @@ function sessionHeader(session: SessionEntry, index: number, open: boolean) {
         { className: "session-collapsed-count" },
         String(windows.length),
       ),
-    showCollapsedDot &&
+    dot &&
       h("span", {
-        className: `dot dot-${worst.status}`,
+        className: `dot dot-${dot.status}`,
         "aria-hidden": "true",
       }),
+    working && workingDots(),
     h(
       "span",
       { className: "session-actions" },
@@ -227,7 +228,8 @@ function sessionHeader(session: SessionEntry, index: number, open: boolean) {
 function windowRow(session: SessionEntry, window: WindowView, index: number) {
   const blocks = orderedBlocks(window);
   const paneCount = blocks.length;
-  const winStatus = windowStatus(window);
+  const dotStatus = windowDotStatus(window);
+  const working = windowIsWorking(window);
   const news = windowHeadline(window);
   const urgentBlockId =
     news && (news.status === "blocked" || news.status === "error")
@@ -251,7 +253,7 @@ function windowRow(session: SessionEntry, window: WindowView, index: number) {
             focusOnMac: true,
           }),
       },
-      toolBadge(windowTool(window), winStatus),
+      toolBadge(windowTool(window), dotStatus),
       h(
         "span",
         { className: "window-meta" },
@@ -272,6 +274,7 @@ function windowRow(session: SessionEntry, window: WindowView, index: number) {
             news.text,
           ),
       ),
+      working && workingDots(),
     ),
     menuButton("window-more", t("タブのメニュー", "Tab menu"), () => [
       {
@@ -364,11 +367,19 @@ export function renderSidebar() {
     return;
   }
   sidebarDirty = false;
-  const attention = hasAttentionStatus(store.status.values());
-  $("#attention-dot").classList.toggle(
-    "visible",
-    !settings.statusList && attention,
+  const dot = worstDotStatus(
+    store.sessions.flatMap((s) =>
+      (s.view?.windows ?? []).flatMap((w) =>
+        orderedBlocks(w).map((b) => statusOf(b.block_id)),
+      ),
+    ),
   );
+  const attentionEl = $("#attention-dot");
+  if (!settings.statusList && dot) {
+    attentionEl.className = `attention-dot dot dot-${dot.status} visible`;
+  } else {
+    attentionEl.classList.remove("visible");
+  }
   $("#sidebar-view").ariaPressed = String(settings.statusList);
   if (settings.statusList) renderStatusList(searchQuery);
   else renderSessionTree();

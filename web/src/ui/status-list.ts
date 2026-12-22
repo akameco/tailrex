@@ -10,7 +10,7 @@ import { $, cx, h } from "../dom";
 import { t } from "../i18n";
 import { select } from "../navigation";
 import { orderedBlocks } from "../store";
-import { blockTool, isSeenDone, windowName } from "./status";
+import { blockTool, isSeenDone, windowName, workingDots } from "./status";
 import { toolBadge } from "./tool-icons";
 
 const GROUP_TITLE: Record<ListedStatus, string> = {
@@ -64,8 +64,9 @@ function paneRow(pane: ListedPane, now: number) {
           focusOnMac: true,
         }),
     },
-    toolBadge(blockTool(pane.blockId), pane.status),
+    toolBadge(blockTool(pane.blockId), pane.seen ? null : pane.status),
     h("span", { className: "listed-title" }, pane.title),
+    pane.status.status === "working" && workingDots(),
     h(
       "span",
       { className: "listed-time" },

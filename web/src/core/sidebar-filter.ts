@@ -13,13 +13,6 @@ export type FilteredSession = {
   matchedSession: boolean;
 };
 
-export function hasAttentionStatus(statuses: Iterable<ProgramStatus>): boolean {
-  for (const status of statuses) {
-    if (status.status === "blocked" || status.status === "error") return true;
-  }
-  return false;
-}
-
 function matchesNormalized(
   normalized: string,
   fields: readonly (string | undefined)[],
