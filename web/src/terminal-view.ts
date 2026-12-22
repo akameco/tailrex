@@ -273,6 +273,27 @@ export class TerminalView {
     };
   }
 
+  cursorClientRect() {
+    const frame = this.#lastFrame;
+    if (
+      !frame ||
+      !frame.cursor.visible ||
+      this.#reflow ||
+      !this.atBottom ||
+      frame.cursor.x >= frame.cols ||
+      frame.cursor.y >= frame.rows
+    ) {
+      return null;
+    }
+    const cell = this.cellClientRect(frame.cursor.x, frame.cursor.y);
+    return {
+      ...cell,
+      fontSize: this.#renderer.effectiveFontSize,
+      bg: rgbCss(frame.bg),
+      fg: rgbCss(frame.fg),
+    };
+  }
+
   pinchStart(fingers: Point) {
     this.#zoom.pinchStart(fingers);
   }

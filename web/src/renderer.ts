@@ -235,6 +235,10 @@ export class Renderer {
     return this.cellH * this.#scale;
   }
 
+  get effectiveFontSize() {
+    return this.fontSize * this.#scale;
+  }
+
   cellRect(col: number, row: number) {
     const s = this.#scale;
     return {
