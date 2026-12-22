@@ -740,7 +740,13 @@ export function renderKeybar() {
   syncKeyboardState();
 }
 
+// iPadOS は pointerdown を preventDefault しても、touchend のあとに mousedown を送ってくることがあり、既定の動作で入力欄のフォーカスが外れる。
+function keepInputFocusOnKeybarTap() {
+  $("#keybar").addEventListener("mousedown", (e) => e.preventDefault());
+}
+
 export function setUpKeybar() {
+  keepInputFocusOnKeybarTap();
   const field = imeField();
   let composing = false;
   let seenOpen: KeyboardSighting = null;
