@@ -3072,6 +3072,10 @@
       transition: none;
     }
 
+    &.is-text-mode {
+      background: var(--fileview-bg, #0b0d12);
+    }
+
     &.is-image-mode {
       background: #090a0e;
 
@@ -3256,7 +3260,8 @@
     overflow-wrap: anywhere;
     font-family: var(--mono);
     line-height: 1.45;
-    color: #d6dbe5;
+    background: var(--fileview-bg, transparent);
+    color: var(--fileview-fg, #d6dbe5);
     user-select: text;
     -webkit-touch-callout: default;
 
@@ -3308,8 +3313,12 @@
   .fileview-line-highlight {
     display: inline-block;
     min-width: 100%;
-    background: color-mix(in srgb, var(--accent) 20%, transparent);
-    box-shadow: inset 3px 0 0 var(--accent);
+    background: color-mix(
+      in srgb,
+      var(--fileview-accent, var(--accent)) 20%,
+      transparent
+    );
+    box-shadow: inset 3px 0 0 var(--fileview-accent, var(--accent));
     border-radius: 2px;
   }
 

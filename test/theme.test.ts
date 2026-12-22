@@ -3,6 +3,8 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import {
   DEFAULT_THEME,
+  contrastRatio,
+  deriveSyntaxPalette,
   formatHexColor,
   isSameTheme,
   normalizeTheme,
@@ -90,6 +92,121 @@ describe("core/theme", () => {
     ).toBe(false);
     expect(isSameTheme(DEFAULT_THEME, null)).toBe(false);
     expect(isSameTheme(null, null)).toBe(true);
+  });
+
+  test("deriveSyntaxPalette ensures contrast on dark and light themes", () => {
+    const darkPalette = deriveSyntaxPalette({
+      foreground: "#c0caf5",
+      background: "#1a1b26",
+      palette: [
+        "0=#15161e",
+        "1=#f7768e",
+        "2=#9ece6a",
+        "3=#e0af68",
+        "4=#7aa2f7",
+        "5=#bb9af7",
+        "6=#7dcfff",
+        "7=#a9b1d6",
+        "8=#414868",
+        "14=#7dcfff",
+      ],
+      scheme: "dark",
+    });
+    const darkBg = parseHexColor(darkPalette.background)!;
+    expect(darkPalette.background).toBe("#1a1b26");
+    expect(darkPalette.foreground).toBe("#c0caf5");
+    expect(
+      contrastRatio(parseHexColor(darkPalette.comment)!, darkBg),
+    ).toBeGreaterThanOrEqual(3.5);
+    expect(
+      contrastRatio(parseHexColor(darkPalette.accent)!, darkBg),
+    ).toBeGreaterThanOrEqual(3.5);
+    for (const key of [
+      "keyword",
+      "string",
+      "number",
+      "type",
+      "function",
+      "property",
+      "tag",
+      "operator",
+      "meta",
+      "added",
+      "removed",
+    ] as const) {
+      expect(
+        contrastRatio(parseHexColor(darkPalette[key])!, darkBg),
+      ).toBeGreaterThanOrEqual(4.0);
+    }
+
+    const lightPalette = deriveSyntaxPalette({
+      foreground: "#333940",
+      background: "#fafafa",
+      palette: [
+        "0=#333940",
+        "1=#c94f46",
+        "2=#4a9256",
+        "3=#b28422",
+        "4=#3d7cc9",
+        "5=#8a5fb0",
+        "6=#2e8fa0",
+        "7=#d7dade",
+        "8=#757d86",
+        "14=#2e8fa0",
+      ],
+      scheme: "light",
+    });
+    const lightBg = parseHexColor(lightPalette.background)!;
+    expect(lightPalette.background).toBe("#fafafa");
+    expect(lightPalette.foreground).toBe("#333940");
+    expect(
+      contrastRatio(parseHexColor(lightPalette.comment)!, lightBg),
+    ).toBeGreaterThanOrEqual(3.5);
+    expect(
+      contrastRatio(parseHexColor(lightPalette.accent)!, lightBg),
+    ).toBeGreaterThanOrEqual(3.5);
+    for (const key of [
+      "keyword",
+      "string",
+      "number",
+      "type",
+      "function",
+      "property",
+      "tag",
+      "operator",
+      "meta",
+      "added",
+      "removed",
+    ] as const) {
+      expect(
+        contrastRatio(parseHexColor(lightPalette[key])!, lightBg),
+      ).toBeGreaterThanOrEqual(4.0);
+    }
+  });
+
+  test("deriveSyntaxPalette falls back for missing palette and differentiates property from type", () => {
+    const partial = deriveSyntaxPalette({
+      background: "#101010",
+      foreground: "#eeeeee",
+    });
+    for (const value of Object.values(partial)) {
+      expect(parseHexColor(value)).not.toBeNull();
+    }
+
+    const distinctBrightCyan = deriveSyntaxPalette({
+      background: "#1a1b26",
+      foreground: "#c0caf5",
+      palette: ["6=#2ac3de", "14=#7dcfff"],
+    });
+    expect(distinctBrightCyan.property).toBe("#7dcfff");
+    expect(distinctBrightCyan.property).not.toBe(distinctBrightCyan.type);
+
+    const sameBrightCyan = deriveSyntaxPalette({
+      background: "#1a1b26",
+      foreground: "#c0caf5",
+      palette: ["6=#7dcfff", "14=#7dcfff"],
+    });
+    expect(sameBrightCyan.property).not.toBe(sameBrightCyan.type);
   });
 });
 

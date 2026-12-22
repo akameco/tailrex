@@ -37,10 +37,19 @@ function notifyListeners(theme: TerminalTheme) {
 
 export function rememberLiveTheme(theme: TerminalTheme) {
   const normalized = normalizeTheme(theme);
-  if (!normalized || isSameTheme(learnedTheme, normalized)) return;
-  learnedTheme = normalized;
-  if (typeof globalThis.localStorage !== "undefined") {
-    writeJson("theme", normalized);
+  if (!normalized) return;
+  const prevPreferred = getPreferredTheme();
+  if (!isSameTheme(learnedTheme, normalized)) {
+    learnedTheme = normalized;
+    if (typeof globalThis.localStorage !== "undefined") {
+      writeJson("theme", normalized);
+    }
+  }
+  if (serverTheme !== null && !isSameTheme(serverTheme, normalized)) {
+    serverTheme = normalized;
+  }
+  if (!isSameTheme(prevPreferred, normalized)) {
+    notifyListeners(normalized);
   }
 }
 
