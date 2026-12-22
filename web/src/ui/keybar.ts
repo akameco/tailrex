@@ -73,7 +73,8 @@ type ActionKeyDef = {
   area: string;
   label: string;
   ariaLabel?: string;
-  popupLabel?: string | (() => string);
+  popupLabel?: string;
+  hidesTapPopup?: boolean;
   icon?: keyof typeof ICONS;
   flick?: FlickSpec;
   tap: () => void;
@@ -295,15 +296,14 @@ function attachStandardKeyEvents(button: HTMLButtonElement, key: KeyDef) {
     pointerId = null;
   };
 
-  const popupTextFor = (flicked: boolean): string => {
-    if (key.kind === "mod") return key.label;
-    if (flicked && key.flick) return key.flick.popup ?? key.flick.hint;
-    return (
-      (typeof key.popupLabel === "function"
-        ? key.popupLabel()
-        : key.popupLabel) ?? key.label
-    );
+  const showTapPopup = () => {
+    if (key.kind === "mod") showPopup(button, key.label);
+    else if (key.hidesTapPopup) hidePopup();
+    else showPopup(button, key.popupLabel ?? key.label);
   };
+
+  const showFlickPopup = (flick: FlickSpec) =>
+    showPopup(button, flick.popup ?? flick.hint, true);
 
   button.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
@@ -318,7 +318,7 @@ function attachStandardKeyEvents(button: HTMLButtonElement, key: KeyDef) {
     longPressFired = false;
     tryCapturePointer(button, e.pointerId);
     button.classList.add("is-pressed");
-    showPopup(button, popupTextFor(false), false);
+    showTapPopup();
 
     if (key.kind !== "mod" && key.longPress) {
       const runLongPress = key.longPress;
@@ -366,11 +366,11 @@ function attachStandardKeyEvents(button: HTMLButtonElement, key: KeyDef) {
       if (next === "flick-up") {
         clearTimers();
         button.classList.add("is-flick");
-        showPopup(button, popupTextFor(true), true);
+        if (key.kind !== "mod" && key.flick) showFlickPopup(key.flick);
         tryVibrate(8);
       } else {
         button.classList.remove("is-flick");
-        showPopup(button, popupTextFor(false), false);
+        showTapPopup();
       }
     }
   });
@@ -578,8 +578,7 @@ function buildPages(texts: [string, string, string, string]): {
       kind: "action",
       area: "kb-keyboard",
       label: t("キーボード", "Keyboard"),
-      popupLabel: () =>
-        keyboardOpen ? t("閉じる", "Hide") : t("入力", "Keys"),
+      hidesTapPopup: true,
       icon: "keyboard",
       flick: { hint: "⋯", popup: t("拡張", "More"), run: () => goToPage(1) },
       tap: toggleSoftKeyboard,
