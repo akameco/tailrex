@@ -9,6 +9,12 @@ import {
   type ClassifiedFile,
 } from "../core/file-preview";
 import {
+  detectSyntaxLanguage,
+  splitTokensAroundLine,
+  tokenizeCode,
+  type SyntaxToken,
+} from "../core/syntax-highlight";
+import {
   distanceAndMidpoint,
   settledZoom,
   ZOOM_RANGE,
@@ -779,6 +785,22 @@ function countLines(text: string): number {
   return Math.max(1, count);
 }
 
+function appendSyntaxTokens(
+  parent: ParentNode,
+  tokens: readonly SyntaxToken[],
+) {
+  for (const token of tokens) {
+    if (token.kind === "plain") {
+      parent.append(token.text);
+    } else {
+      const span = document.createElement("span");
+      span.className = `syn-${token.kind}`;
+      span.textContent = token.text;
+      parent.append(span);
+    }
+  }
+}
+
 function mountTextViewer(
   file: DownloadedFile,
   classified: Extract<ClassifiedFile, { kind: "text" }>,
@@ -816,17 +838,38 @@ function mountTextViewer(
   pre.style.fontSize = `${settings.fontSize}px`;
   activePre = pre;
 
-  const split = line ? splitTextAroundLine(classified.text, line) : null;
+  const language = detectSyntaxLanguage(file.name, classified.text);
+  const tokens = language ? tokenizeCode(classified.text, language) : null;
   let highlight: HTMLSpanElement | null = null;
-  if (split) {
-    highlight = h(
-      "span",
-      { className: "fileview-line-highlight" },
-      split.target || " ",
-    );
-    pre.append(split.before, highlight, split.after);
+  if (tokens) {
+    const fragment = document.createDocumentFragment();
+    const tokenSplit = line ? splitTokensAroundLine(tokens, line) : null;
+    if (tokenSplit) {
+      appendSyntaxTokens(fragment, tokenSplit.before);
+      highlight = h("span", { className: "fileview-line-highlight" });
+      if (tokenSplit.target.length > 0) {
+        appendSyntaxTokens(highlight, tokenSplit.target);
+      } else {
+        highlight.textContent = " ";
+      }
+      fragment.append(highlight);
+      appendSyntaxTokens(fragment, tokenSplit.after);
+    } else {
+      appendSyntaxTokens(fragment, tokens);
+    }
+    pre.append(fragment);
   } else {
-    pre.textContent = classified.text;
+    const split = line ? splitTextAroundLine(classified.text, line) : null;
+    if (split) {
+      highlight = h(
+        "span",
+        { className: "fileview-line-highlight" },
+        split.target || " ",
+      );
+      pre.append(split.before, highlight, split.after);
+    } else {
+      pre.textContent = classified.text;
+    }
   }
   children.push(pre);
   bodyEl().replaceChildren(...children);
