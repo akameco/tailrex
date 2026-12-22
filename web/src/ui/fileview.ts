@@ -14,6 +14,7 @@ import {
   tokenizeCode,
   type SyntaxToken,
 } from "../core/syntax-highlight";
+import { deriveSyntaxPalette, type TerminalTheme } from "../core/theme";
 import {
   distanceAndMidpoint,
   settledZoom,
@@ -27,6 +28,7 @@ import { RexRequestError } from "../rex";
 import { DownloadError } from "../rex-bytes";
 import { settings } from "../settings";
 import { imeField } from "../terminal-input";
+import { getPreferredTheme, onThemeChange } from "../theme";
 import { copyOrShow, toast } from "./overlay";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -168,7 +170,12 @@ function revokeBlobUrl() {
 
 function resetChrome() {
   const dialog = fileView();
-  dialog.classList.remove("is-image-mode", "is-chrome-hidden", "is-dismissing");
+  dialog.classList.remove(
+    "is-image-mode",
+    "is-text-mode",
+    "is-chrome-hidden",
+    "is-dismissing",
+  );
   dialog.style.transform = "";
   dialog.style.opacity = "";
   dismissSession = null;
@@ -176,6 +183,26 @@ function resetChrome() {
   imageController = null;
   activePre = null;
   loadingView = null;
+}
+
+function applyFileViewTheme(theme: TerminalTheme) {
+  const palette = deriveSyntaxPalette(theme);
+  const style = fileView().style;
+  style.setProperty("--fileview-bg", palette.background);
+  style.setProperty("--fileview-fg", palette.foreground);
+  style.setProperty("--fileview-accent", palette.accent);
+  style.setProperty("--syn-comment", palette.comment);
+  style.setProperty("--syn-keyword", palette.keyword);
+  style.setProperty("--syn-string", palette.string);
+  style.setProperty("--syn-number", palette.number);
+  style.setProperty("--syn-type", palette.type);
+  style.setProperty("--syn-function", palette.function);
+  style.setProperty("--syn-property", palette.property);
+  style.setProperty("--syn-tag", palette.tag);
+  style.setProperty("--syn-operator", palette.operator);
+  style.setProperty("--syn-meta", palette.meta);
+  style.setProperty("--syn-added", palette.added);
+  style.setProperty("--syn-removed", palette.removed);
 }
 
 function cleanupState() {
@@ -806,6 +833,7 @@ function mountTextViewer(
   classified: Extract<ClassifiedFile, { kind: "text" }>,
   line: number | null,
 ) {
+  fileView().classList.add("is-text-mode");
   const lines = countLines(classified.text);
   const lineText = t(`${lines} 行`, `${lines} lines`);
   const locText = line ? ` · L${line}` : "";
@@ -1064,6 +1092,8 @@ function setUpHeaderDismiss() {
 }
 
 export function setUpFileView() {
+  applyFileViewTheme(getPreferredTheme());
+  onThemeChange(applyFileViewTheme);
   $("#fileview-meta").addEventListener("click", () => void copyDisplayedPath());
   copyPathBtn().addEventListener("click", () => void copyDisplayedPath());
   copyBtn().addEventListener("click", () => void copyCurrentText());
