@@ -2,6 +2,7 @@ import { store } from "../app";
 import { headline } from "../core/headline";
 import { applySeenMark, marksOf, seenMapOf } from "../core/seen-done";
 import { blockName as nameOf, windowName as windowNameOf } from "../core/names";
+import { worstDotStatus } from "../core/status-dot";
 import {
   detectTool,
   processFallbackLabel,
@@ -68,6 +69,12 @@ export function syncSeenAcrossTabs(onChange: () => void) {
 export const windowStatus = (window: WindowView) =>
   worstStatus(orderedBlocks(window).map((b) => statusOf(b.block_id)));
 
+export const windowDotStatus = (window: WindowView) =>
+  worstDotStatus(orderedBlocks(window).map((b) => statusOf(b.block_id)));
+
+export const windowIsWorking = (window: WindowView) =>
+  orderedBlocks(window).some((b) => statusOf(b.block_id)?.status === "working");
+
 const TOOL_STATUS_RANK: Partial<Record<string, number>> = {
   blocked: 4,
   error: 3,
@@ -133,12 +140,14 @@ export function windowName(window: WindowView, index: number) {
   );
 }
 
-export function statusDot(status: ProgramStatus | null | undefined) {
-  if (!status) return h("span", { className: "dot" });
-  return h("span", {
-    className: `dot dot-${status.status}`,
-    title: [status.app, status.status, status.msg].filter(Boolean).join(" · "),
-  });
+export function workingDots() {
+  return h(
+    "span",
+    { className: "working-dots", "aria-hidden": "true" },
+    h("span"),
+    h("span"),
+    h("span"),
+  );
 }
 
 const BLOCKED_ON: Record<string, string> = {

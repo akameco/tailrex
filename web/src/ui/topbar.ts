@@ -15,6 +15,7 @@ import {
   pickTabStackTools,
 } from "../core/dock";
 import { computeContainerScrollLeft } from "../core/pill-scroll";
+import { dotStatusOf, worstDotStatus } from "../core/status-dot";
 import { TOOL_META, type ToolId } from "../core/tool-icon";
 import { $, h } from "../dom";
 import { t } from "../i18n";
@@ -30,7 +31,6 @@ import {
 } from "../preview";
 import {
   orderedBlocks,
-  worstStatus,
   type ProgramStatus,
   type SessionEntry,
   type WindowView,
@@ -44,10 +44,12 @@ import {
   blockName,
   blockTool,
   statusOf,
+  windowDotStatus,
   windowHeadline,
+  windowIsWorking,
   windowName,
-  windowStatus,
   windowTool,
+  workingDots,
 } from "./status";
 import { toolBadge, toolIcon } from "./tool-icons";
 
@@ -262,6 +264,7 @@ function tabRowBadge(
   tools: readonly ToolId[],
   status: ProgramStatus | null | undefined,
 ): HTMLElement {
+  const dotStatus = dotStatusOf(status);
   return h(
     "span",
     { className: "tab-row-stack", "aria-hidden": "true" },
@@ -271,9 +274,9 @@ function tabRowBadge(
         { className: "tab-stack-item" },
         toolIcon(tool),
         i === 0 &&
-          status &&
+          dotStatus &&
           h("span", {
-            className: `tool-status dot dot-${status.status}`,
+            className: `tool-status dot dot-${dotStatus.status}`,
             "aria-hidden": "true",
           }),
       ),
@@ -296,7 +299,8 @@ function renderTabSheet(session: SessionEntry) {
       ...windows.map((win, i) => {
         const label = windowName(win, i);
         const tool = windowTool(win);
-        const status = windowStatus(win);
+        const dotStatus = windowDotStatus(win);
+        const working = windowIsWorking(win);
         const stackTools = windowStackTools(win);
         const paneCount = orderedBlocks(win).length;
         const news = windowHeadline(win);
@@ -308,7 +312,7 @@ function renderTabSheet(session: SessionEntry) {
             className: "tab-sheet-item",
             title: `${label} · ${TOOL_META[tool].label}`,
             "aria-label": label,
-            "data-badge-key": badgeKey(stackTools.join(","), status),
+            "data-badge-key": badgeKey(stackTools.join(","), dotStatus),
             onpointerdown: (e: Event) => e.preventDefault(),
             onclick: () => {
               select(session.session_id, win.window_id, undefined, {
@@ -317,7 +321,7 @@ function renderTabSheet(session: SessionEntry) {
               closeDockPopovers();
             },
           },
-          tabRowBadge(stackTools, status),
+          tabRowBadge(stackTools, dotStatus),
           h(
             "span",
             { className: "tab-sheet-meta" },
@@ -335,6 +339,7 @@ function renderTabSheet(session: SessionEntry) {
                 news.text,
               ),
           ),
+          working && workingDots(),
           checkSvg(),
         );
       }),
@@ -345,15 +350,16 @@ function renderTabSheet(session: SessionEntry) {
       if (!btn) continue;
       const label = windowName(win, i);
       const tool = windowTool(win);
-      const status = windowStatus(win);
+      const dotStatus = windowDotStatus(win);
+      const working = windowIsWorking(win);
       const stackTools = windowStackTools(win);
-      const bKey = badgeKey(stackTools.join(","), status);
+      const bKey = badgeKey(stackTools.join(","), dotStatus);
       const title = `${label} · ${TOOL_META[tool].label}`;
       if (btn.title !== title) btn.title = title;
       if (btn.ariaLabel !== label) btn.ariaLabel = label;
       if (btn.dataset.badgeKey !== bKey) {
         btn.dataset.badgeKey = bKey;
-        btn.firstElementChild?.replaceWith(tabRowBadge(stackTools, status));
+        btn.firstElementChild?.replaceWith(tabRowBadge(stackTools, dotStatus));
       }
       const meta = btn.querySelector<HTMLElement>(".tab-sheet-meta");
       if (meta) {
@@ -392,6 +398,16 @@ function renderTabSheet(session: SessionEntry) {
         } else {
           existingSub?.remove();
         }
+      }
+      const checkEl = btn.querySelector(".tab-sheet-check");
+      const existingWorking = btn.querySelector(".working-dots");
+      if (working) {
+        if (!existingWorking) {
+          if (checkEl) checkEl.before(workingDots());
+          else btn.append(workingDots());
+        }
+      } else {
+        existingWorking?.remove();
       }
     }
   }
@@ -464,10 +480,10 @@ function renderBottomDock(
       : t("タブを切り替え", "Switch tabs");
   if (tabTrigger.ariaLabel !== tabLabel) tabTrigger.ariaLabel = tabLabel;
   if (tabTrigger.title !== tabLabel) tabTrigger.title = tabLabel;
-  const otherStatus = worstStatus(
+  const otherStatus = worstDotStatus(
     windows
       .filter((w) => w.window_id !== app.current?.windowId)
-      .map(windowStatus),
+      .flatMap((w) => orderedBlocks(w).map((b) => statusOf(b.block_id))),
   );
   const triggerDot = $("#tab-trigger-dot");
   triggerDot.hidden = !otherStatus;
@@ -492,7 +508,7 @@ function renderBottomDock(
     buttonsHost.replaceChildren(
       ...blocks.map((block, i) => {
         const tool = blockTool(block.block_id);
-        const status = statusOf(block.block_id);
+        const status = dotStatusOf(statusOf(block.block_id));
         const label = `${i + 1}: ${blockName(block.block_id, block.label)}`;
         return h(
           "button",
@@ -518,7 +534,7 @@ function renderBottomDock(
       const btn = buttonsHost.children[i] as HTMLButtonElement | undefined;
       if (!btn) continue;
       const tool = blockTool(block.block_id);
-      const status = statusOf(block.block_id);
+      const status = dotStatusOf(statusOf(block.block_id));
       const bKey = badgeKey(tool, status);
       const label = `${i + 1}: ${blockName(block.block_id, block.label)}`;
       const title = `${label} · ${TOOL_META[tool].label}`;
@@ -547,10 +563,8 @@ let lastSyncedPreviewPortsKey = "";
 
 function renderPreviewButton() {
   const btn = $<HTMLButtonElement>("#dock-preview");
-  const triggerDot = $("#dock-action-dot");
   const { visible } = getSessionPorts();
   btn.hidden = visible.length === 0;
-  triggerDot.hidden = visible.length === 0;
   if (visible.length === 0) {
     lastSyncedPreviewPortsKey = "";
     return;

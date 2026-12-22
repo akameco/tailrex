@@ -12,23 +12,12 @@ import { computeContainerScrollLeft } from "../web/src/core/pill-scroll";
 import {
   filterListedPanes,
   filterSessions,
-  hasAttentionStatus,
   matchesQuery,
 } from "../web/src/core/sidebar-filter";
 import type { ListedPane } from "../web/src/core/status-list";
 import type { ProgramStatus, SessionEntry } from "../web/src/store";
 
 describe("sidebar filter", () => {
-  test("hasAttentionStatus detects blocked and error panes", () => {
-    expect(
-      hasAttentionStatus([{ status: "working" }, { status: "done" }]),
-    ).toBe(false);
-    expect(
-      hasAttentionStatus([{ status: "working" }, { status: "blocked" }]),
-    ).toBe(true);
-    expect(hasAttentionStatus([{ status: "error" }])).toBe(true);
-  });
-
   test("matchesQuery performs case-insensitive substring matching", () => {
     expect(matchesQuery("  ", ["alpha"])).toBe(true);
     expect(matchesQuery("CLAUDE", ["Running Claude Code"])).toBe(true);
