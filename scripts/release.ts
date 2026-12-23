@@ -1,11 +1,11 @@
 import { existsSync } from "node:fs";
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { buildAppBundle, resolvePackageVersion } from "./build-app";
 import { buildVtIfNeeded } from "./build-vt";
 import { buildWeb } from "./build";
-import { renderFormula } from "./formula";
+import { renderBrewWrapper, renderFormula } from "./formula";
 
 export type ReleaseCliOptions = {
   version?: string;
@@ -25,6 +25,9 @@ export type PublishStep = {
   description: string;
   cmd: string[];
 };
+
+export const bottleFilename = (version: string) =>
+  `tailrex-${version}.all.bottle.tar.gz`;
 
 function flagValue(args: readonly string[], name: string): string | undefined {
   const idx = args.indexOf(name);
@@ -97,6 +100,84 @@ export async function writeTarGz(
   await Bun.Archive.write(tarballPath, entries, { compress: "gzip" });
 }
 
+export async function writeBottleTarGz(options: {
+  bundleDir: string;
+  version: string;
+  bottlePath: string;
+  builtAt?: string;
+}): Promise<void> {
+  const bottleStageRoot = join(
+    tmpdir(),
+    `tailrex-bottle-${crypto.randomUUID()}`,
+  );
+  const kegDir = join(bottleStageRoot, "tailrex", options.version);
+  const libexecDir = join(kegDir, "libexec");
+  const binDir = join(kegDir, "bin");
+  const wrapperPath = join(binDir, "tailrex");
+  const timestamp = Math.floor(
+    (options.builtAt ? Date.parse(options.builtAt) : Date.now()) / 1000,
+  );
+
+  try {
+    await mkdir(libexecDir, { recursive: true });
+    await mkdir(binDir, { recursive: true });
+    await cp(options.bundleDir, libexecDir, { recursive: true });
+    await writeFile(wrapperPath, renderBrewWrapper(), "utf8");
+    await chmod(wrapperPath, 0o755);
+
+    const receipt = {
+      homebrew_version: "5.0.0",
+      used_options: [],
+      unused_options: [],
+      built_as_bottle: true,
+      poured_from_bottle: false,
+      loaded_from_api: false,
+      installed_on_request: true,
+      changed_files: [],
+      time: timestamp,
+      source_modified_time: timestamp,
+      compiler: "clang",
+      aliases: [],
+      runtime_dependencies: [],
+      source: {
+        spec: "stable",
+        versions: {
+          stable: options.version,
+          head: null,
+          version_scheme: 0,
+          compatibility_version: null,
+        },
+        path: null,
+        tap_git_head: null,
+        tap: "akameco/tap",
+      },
+      arch: "all",
+      built_on: null,
+    };
+    await writeFile(
+      join(kegDir, "INSTALL_RECEIPT.json"),
+      `${JSON.stringify(receipt, null, 2)}\n`,
+      "utf8",
+    );
+
+    const proc = Bun.spawnSync(
+      ["tar", "-czf", options.bottlePath, "-C", bottleStageRoot, "tailrex"],
+      {
+        env: { ...process.env, COPYFILE_DISABLE: "1" },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    if (proc.exitCode !== 0) {
+      throw new Error(
+        `tar failed (${proc.exitCode}): ${proc.stderr.toString().trim()}`,
+      );
+    }
+  } finally {
+    await rm(bottleStageRoot, { recursive: true, force: true });
+  }
+}
+
 export async function createReleaseArtifacts(
   options: {
     root?: string;
@@ -112,6 +193,8 @@ export async function createReleaseArtifacts(
   const repoSlug = options.repoSlug ?? "akameco/tailrex";
   const tarballName = `tailrex-v${version}.tar.gz`;
   const tarballPath = join(outDir, tarballName);
+  const bottleName = bottleFilename(version);
+  const bottlePath = join(outDir, bottleName);
   const checksumsPath = join(outDir, "SHA256SUMS.txt");
   const formulaPath = join(outDir, "tailrex.rb");
   const localFormulaPath = options.localFormula
@@ -128,15 +211,33 @@ export async function createReleaseArtifacts(
     await mkdir(outDir, { recursive: true });
 
     await writeTarGz(stageDir, tarballPath);
+    await writeBottleTarGz({
+      bundleDir: stageDir,
+      version,
+      bottlePath,
+      builtAt: info.builtAt,
+    });
 
     const sha256 = await sha256Hex(tarballPath);
-    await writeFile(checksumsPath, `${sha256}  ${tarballName}\n`, "utf8");
+    const bottleSha256 = await sha256Hex(bottlePath);
+    await writeFile(
+      checksumsPath,
+      `${sha256}  ${tarballName}\n${bottleSha256}  ${bottleName}\n`,
+      "utf8",
+    );
 
     const homepage = `https://github.com/${repoSlug}`;
-    const url = `https://github.com/${repoSlug}/releases/download/v${version}/${tarballName}`;
+    const releaseBaseUrl = `https://github.com/${repoSlug}/releases/download/v${version}`;
+    const url = `${releaseBaseUrl}/${tarballName}`;
     await writeFile(
       formulaPath,
-      renderFormula({ version, url, sha256, homepage }),
+      renderFormula({
+        version,
+        url,
+        sha256,
+        homepage,
+        bottle: { rootUrl: releaseBaseUrl, sha256: bottleSha256 },
+      }),
       "utf8",
     );
 
@@ -148,6 +249,7 @@ export async function createReleaseArtifacts(
           url: `file://${tarballPath}`,
           sha256,
           homepage,
+          bottle: { rootUrl: `file://${outDir}`, sha256: bottleSha256 },
         }),
         "utf8",
       );
@@ -157,10 +259,12 @@ export async function createReleaseArtifacts(
       info,
       outDir,
       tarballPath,
+      bottlePath,
       checksumsPath,
       formulaPath,
       localFormulaPath,
       sha256,
+      bottleSha256,
     };
   } finally {
     await rm(stageDir, { recursive: true, force: true });
@@ -171,12 +275,18 @@ export function planPublishSteps(options: {
   tag: string;
   version: string;
   tarballPath: string;
+  bottlePath?: string;
   checksumsPath: string;
   formulaPath: string;
   repoSlug: string;
   tapRepo: string;
   skipTap?: boolean;
 }): PublishStep[] {
+  const assets = [
+    options.tarballPath,
+    ...(options.bottlePath ? [options.bottlePath] : []),
+    options.checksumsPath,
+  ];
   const steps: PublishStep[] = [
     {
       id: "git-tag",
@@ -196,8 +306,7 @@ export function planPublishSteps(options: {
         "release",
         "create",
         options.tag,
-        options.tarballPath,
-        options.checksumsPath,
+        ...assets,
         "-R",
         options.repoSlug,
         "--title",
@@ -264,6 +373,7 @@ export async function publishRelease(
     tag,
     version: artifacts.info.version,
     tarballPath: artifacts.tarballPath,
+    bottlePath: artifacts.bottlePath,
     checksumsPath: artifacts.checksumsPath,
     formulaPath: artifacts.formulaPath,
     repoSlug,
@@ -276,6 +386,7 @@ export async function publishRelease(
       `\n[dry-run] release ${artifacts.info.version} (${artifacts.info.commit})`,
     );
     console.log(`  tarball: ${artifacts.tarballPath}`);
+    console.log(`  bottle:  ${artifacts.bottlePath}`);
     console.log(`  formula: ${artifacts.formulaPath}`);
     if (artifacts.localFormulaPath)
       console.log(`  local:   ${artifacts.localFormulaPath}`);
@@ -302,19 +413,14 @@ export async function publishRelease(
     ["gh", "release", "view", tag, "-R", repoSlug],
     root,
   );
+  const assets = [
+    artifacts.tarballPath,
+    artifacts.bottlePath,
+    artifacts.checksumsPath,
+  ];
   if (existingRelease.ok) {
     runChecked(
-      [
-        "gh",
-        "release",
-        "upload",
-        tag,
-        artifacts.tarballPath,
-        artifacts.checksumsPath,
-        "-R",
-        repoSlug,
-        "--clobber",
-      ],
+      ["gh", "release", "upload", tag, ...assets, "-R", repoSlug, "--clobber"],
       root,
     );
   } else {
@@ -324,8 +430,7 @@ export async function publishRelease(
         "release",
         "create",
         tag,
-        artifacts.tarballPath,
-        artifacts.checksumsPath,
+        ...assets,
         "-R",
         repoSlug,
         "--title",
@@ -384,6 +489,8 @@ if (import.meta.main) {
     console.log(`release ${result.info.version} (${result.info.commit}):`);
     console.log(`  tarball: ${result.tarballPath}`);
     console.log(`  sha256:  ${result.sha256}`);
+    console.log(`  bottle:  ${result.bottlePath}`);
+    console.log(`  bsha256: ${result.bottleSha256}`);
     if (result.localFormulaPath)
       console.log(`  local:   ${result.localFormulaPath}`);
   }

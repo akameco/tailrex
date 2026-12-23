@@ -26,7 +26,7 @@ import {
   formatTailscaleServeFailure,
   migrateLegacyState,
 } from "../scripts/cli";
-import { renderFormula } from "../scripts/formula";
+import { renderBrewWrapper, renderFormula } from "../scripts/formula";
 import {
   agentPlist,
   parsePlistEnv,
@@ -34,8 +34,10 @@ import {
   resolveStableBunPath,
 } from "../scripts/launchd";
 import {
+  bottleFilename,
   parseReleaseArgs,
   planPublishSteps,
+  writeBottleTarGz,
   writeTarGz,
 } from "../scripts/release";
 import { createLoginRefresher } from "../server/access";
@@ -554,28 +556,43 @@ describe("scripts/cli & scripts/formula", () => {
     ).toEqual({ ok: false, error: "connection refused" });
   });
 
-  test("renderFormula outputs a valid Homebrew formula with wrapper and test", () => {
+  test("renderFormula outputs a valid Homebrew formula with wrapper, bottle, and test", () => {
     const rb = renderFormula({
-      version: "0.2.0",
-      url: "https://github.com/akameco/tailrex/releases/download/v0.2.0/tailrex-v0.2.0.tar.gz",
+      version: "0.3.1",
+      url: "https://github.com/akameco/tailrex/releases/download/v0.3.1/tailrex-v0.3.1.tar.gz",
       sha256: "deadbeef",
+      bottle: {
+        rootUrl: "https://github.com/akameco/tailrex/releases/download/v0.3.1",
+        sha256: "cafebabe",
+      },
     });
     expect(rb).toContain("class Tailrex < Formula");
     expect(rb).toContain('depends_on "bun"');
-    expect(rb).toContain('export TAILREX_INSTALL_DIR="#{opt_libexec}"');
+    expect(rb).toContain("bottle do");
     expect(rb).toContain(
-      'export TAILREX_BUN_BIN="#{Formula["bun"].opt_bin}/bun"',
+      'root_url "https://github.com/akameco/tailrex/releases/download/v0.3.1"',
     );
+    expect(rb).toContain(
+      'sha256 cellar: :any_skip_relocation, all: "cafebabe"',
+    );
+    expect(rb).toContain("(bin/\"tailrex\").write <<~'SH'");
+    expect(rb).toContain('export TAILREX_INSTALL_DIR="$INSTALL_DIR"');
+    expect(rb).toContain('export TAILREX_BUN_BIN="$BUN_BIN"');
     expect(rb).toContain(
       'assert_match version.to_s, shell_output("#{bin}/tailrex --version")',
     );
 
+    const wrapper = renderBrewWrapper();
+    expect(wrapper).toContain("opt/tailrex/libexec");
+    expect(wrapper).toContain('exec "$BUN_BIN" "$INSTALL_DIR/cli.js" "$@"');
+
     const localRb = renderFormula({
-      version: "0.2.0",
-      url: "file:///tmp/tailrex-v0.2.0.tar.gz",
+      version: "0.3.1",
+      url: "file:///tmp/tailrex-v0.3.1.tar.gz",
       sha256: "deadbeef",
     });
-    expect(localRb).toContain('url "file:///tmp/tailrex-v0.2.0.tar.gz"');
+    expect(localRb).toContain('url "file:///tmp/tailrex-v0.3.1.tar.gz"');
+    expect(localRb).not.toContain("bottle do");
   });
 });
 
@@ -627,9 +644,10 @@ describe("scripts/release", () => {
 
   test("planPublishSteps includes git tag, gh release, and optional tap update", () => {
     const withTap = planPublishSteps({
-      tag: "v0.1.0",
-      version: "0.1.0",
-      tarballPath: "/tmp/tailrex-v0.1.0.tar.gz",
+      tag: "v0.3.1",
+      version: "0.3.1",
+      tarballPath: "/tmp/tailrex-v0.3.1.tar.gz",
+      bottlePath: "/tmp/tailrex-0.3.1.all.bottle.tar.gz",
       checksumsPath: "/tmp/SHA256SUMS.txt",
       formulaPath: "/tmp/tailrex.rb",
       repoSlug: "akameco/tailrex",
@@ -643,13 +661,14 @@ describe("scripts/release", () => {
       "tap-clone",
       "tap-push",
     ]);
+    expect(withTap[2]!.cmd).toContain("/tmp/tailrex-0.3.1.all.bottle.tar.gz");
     expect(withTap[2]!.cmd).toContain("akameco/tailrex");
     expect(withTap[3]!.cmd).toContain("akameco/homebrew-tap");
 
     const withoutTap = planPublishSteps({
-      tag: "v0.1.0",
-      version: "0.1.0",
-      tarballPath: "/tmp/tailrex-v0.1.0.tar.gz",
+      tag: "v0.3.1",
+      version: "0.3.1",
+      tarballPath: "/tmp/tailrex-v0.3.1.tar.gz",
       checksumsPath: "/tmp/SHA256SUMS.txt",
       formulaPath: "/tmp/tailrex.rb",
       repoSlug: "akameco/tailrex",
@@ -661,6 +680,60 @@ describe("scripts/release", () => {
       "git-push-tag",
       "gh-release",
     ]);
+  });
+
+  test("writeBottleTarGz builds a relocatable :all bottle with executable wrapper and receipt", async () => {
+    const bundleDir = makeTempDir("tailrex-bundle-");
+    mkdirSync(join(bundleDir, "dist"), { recursive: true });
+    writeFileSync(join(bundleDir, "cli.js"), "console.log('cli');\n");
+    writeFileSync(join(bundleDir, "server.js"), "console.log('srv');\n");
+    writeFileSync(join(bundleDir, "dist", "index.html"), "<!doctype html>\n");
+    const bottlePath = join(
+      makeTempDir("tailrex-bottle-out-"),
+      bottleFilename("0.3.1"),
+    );
+
+    await writeBottleTarGz({
+      bundleDir,
+      version: "0.3.1",
+      bottlePath,
+      builtAt: "2026-12-23T06:00:00Z",
+    });
+
+    const listed = Bun.spawnSync(["tar", "-tvzf", bottlePath], {
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(listed.exitCode).toBe(0);
+    const lines = listed.stdout.toString().trim().split("\n");
+    const wrapperLine = lines.find((line) =>
+      line.endsWith("tailrex/0.3.1/bin/tailrex"),
+    );
+    expect(wrapperLine).toBeDefined();
+    expect(wrapperLine!.startsWith("-rwxr-xr-x")).toBe(true);
+    expect(
+      lines.some((line) => line.endsWith("tailrex/0.3.1/libexec/cli.js")),
+    ).toBe(true);
+    expect(
+      lines.some((line) =>
+        line.endsWith("tailrex/0.3.1/libexec/dist/index.html"),
+      ),
+    ).toBe(true);
+
+    const receiptRaw = Bun.spawnSync(
+      ["tar", "-xOzf", bottlePath, "tailrex/0.3.1/INSTALL_RECEIPT.json"],
+      { stdout: "pipe", stderr: "pipe" },
+    );
+    expect(receiptRaw.exitCode).toBe(0);
+    const receipt = JSON.parse(receiptRaw.stdout.toString()) as {
+      arch: string;
+      built_as_bottle: boolean;
+      source: { versions: { stable: string }; tap: string };
+    };
+    expect(receipt.arch).toBe("all");
+    expect(receipt.built_as_bottle).toBe(true);
+    expect(receipt.source.versions.stable).toBe("0.3.1");
+    expect(receipt.source.tap).toBe("akameco/tap");
   });
 
   test("writeTarGz packages nested files into a standard gzip tarball via Bun.Archive", async () => {

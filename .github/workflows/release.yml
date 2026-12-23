@@ -55,10 +55,11 @@ jobs:
           TAG="${{ steps.meta.outputs.tag }}"
           VERSION="${{ steps.meta.outputs.version }}"
           TARBALL="release/tailrex-v${VERSION}.tar.gz"
+          BOTTLE="release/tailrex-${VERSION}.all.bottle.tar.gz"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$TARBALL" release/SHA256SUMS.txt --clobber
+            gh release upload "$TAG" "$TARBALL" "$BOTTLE" release/SHA256SUMS.txt --clobber
           else
-            gh release create "$TAG" "$TARBALL" release/SHA256SUMS.txt --title "$TAG" --generate-notes
+            gh release create "$TAG" "$TARBALL" "$BOTTLE" release/SHA256SUMS.txt --title "$TAG" --generate-notes
           fi
 
       - name: Update Homebrew tap
