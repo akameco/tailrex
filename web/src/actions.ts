@@ -22,16 +22,9 @@ const confirmClose = (title: string, message: string) =>
   );
 
 export async function newSession() {
-  const label = await dialog({
-    title: t("新しいセッション", "New session"),
-    value: "",
-    ok: t("作成", "Create"),
-  });
-  if (label === null) return;
   await attempt(t("セッションの作成", "Creating the session"), async () => {
     const { session_id } = await rex.call<SessionCreated>("session.create", {
       initial_windows: [{ layout: SHELL_LAYOUT }],
-      ...(label.trim() && { label: label.trim() }),
     });
     expandSession(session_id);
     await store.load();
