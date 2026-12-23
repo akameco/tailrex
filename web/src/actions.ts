@@ -1,7 +1,14 @@
-import { SHELL_FLAVOR, app, blockMethod, rex, store } from "./app";
+import {
+  SHELL_FLAVOR,
+  app,
+  blockMethod,
+  rex,
+  store,
+  type PaneTarget,
+} from "./app";
 import type { BlocksCreated, SessionCreated, WindowCreated } from "./rex";
 import type { BlockProcess } from "./core/model";
-import { paneWorkingDirectory } from "./core/working-directory";
+import { lastTabPane, paneWorkingDirectory } from "./core/working-directory";
 import { t } from "./i18n";
 import { expandSession, paneManager, select } from "./navigation";
 import type { SessionEntry, WindowView } from "./store";
@@ -73,11 +80,37 @@ export async function moveSession(session: SessionEntry, step: -1 | 1) {
   );
 }
 
-export async function newWindow(session: SessionEntry) {
+function shellLayoutIn(cwd: string | undefined) {
+  return cwd
+    ? { block: { flavor: SHELL_FLAVOR, options: { cwd } } }
+    : SHELL_LAYOUT;
+}
+
+async function workingDirectoryOf(target: PaneTarget | undefined) {
+  if (!target) return undefined;
+  const process = (await blockMethod(target, "process").catch(
+    () => null,
+  )) as BlockProcess | null;
+  return paneWorkingDirectory(process);
+}
+
+export function newWindow(session: SessionEntry) {
+  return openWindow(session, undefined);
+}
+
+export async function newWindowInLastTabDirectory(session: SessionEntry) {
+  const pane = lastTabPane(session.view);
+  const cwd = await workingDirectoryOf(
+    pane && { sessionId: session.session_id, ...pane },
+  );
+  await openWindow(session, cwd);
+}
+
+async function openWindow(session: SessionEntry, cwd: string | undefined) {
   await attempt(t("タブの作成", "Creating the tab"), async () => {
     const { window_id } = await rex.call<WindowCreated>("session.new_window", {
       session_id: session.session_id,
-      layout: SHELL_LAYOUT,
+      layout: shellLayoutIn(cwd),
     });
     await store.refreshSession(session.session_id);
     expandSession(session.session_id);
@@ -124,18 +157,13 @@ export async function splitPane(direction: "horizontal" | "vertical") {
   const target = app.current;
   if (!target) return;
   await attempt(t("ペインの分割", "Splitting the pane"), async () => {
-    const process = (await blockMethod(target, "process").catch(
-      () => null,
-    )) as BlockProcess | null;
-    const cwd = paneWorkingDirectory(process);
+    const cwd = await workingDirectoryOf(target);
     const created = await rex.call<BlocksCreated>("session.new_split", {
       session_id: target.sessionId,
       anchor_id: target.blockId,
       direction,
       side: "after",
-      layout: cwd
-        ? { block: { flavor: SHELL_FLAVOR, options: { cwd } } }
-        : SHELL_LAYOUT,
+      layout: shellLayoutIn(cwd),
       focus: true,
     });
     await store.refreshSession(target.sessionId);

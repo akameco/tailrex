@@ -2,7 +2,7 @@ import {
   closeSession,
   closeWindow,
   moveSession,
-  newWindow,
+  newWindowInLastTabDirectory,
   renameSession,
   renameWindow,
 } from "../actions";
@@ -192,7 +192,7 @@ function sessionHeader(session: SessionEntry, index: number, open: boolean) {
           className: "session-action-btn",
           "aria-label": t("新しいタブ", "New tab"),
           title: t("新しいタブ", "New tab"),
-          onclick: () => void newWindow(session),
+          onclick: () => void newWindowInLastTabDirectory(session),
         },
         "＋",
       ),
@@ -200,7 +200,10 @@ function sessionHeader(session: SessionEntry, index: number, open: boolean) {
         "session-action-btn",
         t("セッションのメニュー", "Session menu"),
         () => [
-          { label: t("新しいタブ", "New tab"), run: () => newWindow(session) },
+          {
+            label: t("新しいタブ", "New tab"),
+            run: () => newWindowInLastTabDirectory(session),
+          },
           {
             label: t("名前を変更", "Rename"),
             run: () => renameSession(session),
@@ -320,7 +323,7 @@ function sessionItem(
                   "button",
                   {
                     className: "window-add",
-                    onclick: () => newWindow(session),
+                    onclick: () => newWindowInLastTabDirectory(session),
                   },
                   t("＋ 新しいタブ", "＋ New tab"),
                 ),
