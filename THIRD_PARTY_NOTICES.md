@@ -34,3 +34,20 @@ The build copies these fonts from the `@fontsource` packages into `dist/fonts/`.
 - Fira Code — Copyright 2014-2020 The Fira Code Project Authors (https://github.com/tonsky/FiraCode)
 - IBM Plex Mono — Copyright 2017 IBM Corp.
 - Geist Mono — Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font)
+
+`web/fonts/symbols-nerd-font-3.5.1.woff2` is `SymbolsNerdFont-Regular.ttf` from [Nerd Fonts](https://github.com/ryanoasis/nerd-fonts) v3.5.1, converted to WOFF2. Nerd Fonts is under the MIT License (Copyright (c) 2014 Ryan L McIntyre), shipped as `dist/fonts/symbols-nerd-font-LICENSE.txt`. The font combines these icon sets:
+
+- Codicons — CC BY 4.0 (https://github.com/microsoft/vscode-codicons)
+- Devicons — MIT (https://github.com/devicons/devicon)
+- Extra glyphs from Hack — MIT (https://github.com/source-foundry/Hack)
+- Font Awesome — CC BY 4.0 (https://github.com/FortAwesome/Font-Awesome)
+- Font Awesome Extension — MIT (https://github.com/AndreLZGava/font-awesome-extension)
+- Font Logos — Unlicense (https://github.com/lukas-w/font-logos)
+- Material Design Icons — Apache 2.0 (https://github.com/Templarian/MaterialDesign-Font)
+- Octicons — MIT (https://github.com/primer/octicons)
+- Seti UI — MIT (https://github.com/jesseweed/seti-ui)
+- Pomicons — SIL OFL 1.1 (https://github.com/gabrielelana/pomicons)
+- Powerline Extra Symbols — MIT (https://github.com/ryanoasis/powerline-extra-symbols)
+- Powerline Symbols — MIT (https://github.com/powerline/powerline)
+- IEC Power Symbols — MIT (https://github.com/jloughry/Unicode)
+- Weather Icons — SIL OFL 1.1 (https://github.com/erikflowers/weather-icons)

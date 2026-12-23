@@ -38,7 +38,9 @@
     --side-w: 290px;
     --hover: rgb(255 255 255 / 0.06);
     --shadow: 0 10px 30px rgb(0 0 0 / 0.45);
-    --mono: ui-monospace, "SF Mono", Menlo, "Noto Sans Mono CJK JP", monospace;
+    --mono:
+      ui-monospace, "SF Mono", Menlo, "Symbols Nerd Font",
+      "Noto Sans Mono CJK JP", monospace;
     --fade: 0.15s ease;
     --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
     --ease-out: cubic-bezier(0.25, 1, 0.5, 1);

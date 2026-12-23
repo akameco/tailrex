@@ -1,4 +1,5 @@
 import { FONT_DIR, bundledFont, fontFaceFiles } from "./core/fonts";
+import { ICON_FONT, ICON_UNICODE_RANGE } from "./core/icon-font";
 
 const WAIT_FOR_FONT_MS = 1500;
 const RETRY_AFTER_MS = 30_000;
@@ -32,6 +33,19 @@ export function loadFont(id: string) {
     loading.set(id, pending);
   }
   return pending;
+}
+
+export function downloadIconFontOnFirstUse(onLoaded: () => void) {
+  const face = new FontFace(
+    ICON_FONT.family,
+    `url("./${FONT_DIR}/${ICON_FONT.file}")`,
+    { weight: "400 700", unicodeRange: ICON_UNICODE_RANGE },
+  );
+  document.fonts.add(face);
+  face.loaded.then(onLoaded, () => {
+    document.fonts.delete(face);
+    setTimeout(() => downloadIconFontOnFirstUse(onLoaded), RETRY_AFTER_MS);
+  });
 }
 
 export async function fontReadySoon(id: string): Promise<void> {

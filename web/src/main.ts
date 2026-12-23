@@ -4,8 +4,10 @@ import {
   applyFont,
   paneManager,
   reconcile,
+  redrawWithLoadedFonts,
   startFromNotificationLink,
 } from "./navigation";
+import { downloadIconFontOnFirstUse } from "./fonts";
 import { setUpServiceWorker } from "./notifications";
 import { settings } from "./settings";
 import { shareScreenWithMac } from "./presence";
@@ -124,6 +126,7 @@ function stayConnected() {
 localizeDocument();
 startFromNotificationLink();
 void applyFont(settings.font);
+downloadIconFontOnFirstUse(redrawWithLoadedFonts);
 setRender(renderAll);
 onThemeChange((theme) => paneManager.refreshTheme(theme));
 void loadTheme();
