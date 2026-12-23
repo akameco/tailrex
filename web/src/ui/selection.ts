@@ -1,4 +1,5 @@
 import { app } from "../app";
+import { isHtmlFile, type FileViewMode } from "../core/html-preview";
 import { extractLink, type ExtractedLink } from "../core/url";
 import { $ } from "../dom";
 import { t } from "../i18n";
@@ -88,9 +89,16 @@ export function openUrl(url: string) {
   window.open(url, "_blank", "noopener,noreferrer");
 }
 
-export function openLink(link: ExtractedLink) {
+export function openLink(link: ExtractedLink, mode?: FileViewMode) {
   if (link.kind === "url") openUrl(link.url);
-  else void openFilePreview(link.path, { line: link.line });
+  else void openFilePreview(link.path, { line: link.line, mode });
+}
+
+function openSelectedLink(mode?: FileViewMode) {
+  const link = selectedLink;
+  if (!link) return;
+  clearSelection();
+  openLink(link, mode);
 }
 
 export function finishSelection(hit: LinkHit | null = null) {
@@ -150,23 +158,45 @@ function showSelectionBar() {
   if (!view || !selection) return;
   const openButton = $("#sel-open");
   selectedLink = selectedHit?.link ?? extractLink(view.selectedText());
-  openButton.hidden = selectedLink === null;
+  const isHtml = selectedLink?.kind === "file" && isHtmlFile(selectedLink.path);
+  openButton.hidden = selectedLink === null || isHtml;
+  $("#sel-preview").hidden = !isHtml;
+  $("#sel-source").hidden = !isHtml;
   openButton.dataset.url = selectedLink?.kind === "url" ? selectedLink.url : "";
+  // A phone's width cannot hold every action next to both ways to open HTML.
+  bar.dataset.layout = isHtml ? "overflow" : "inline";
+  placeSelectionBar();
+}
 
+function switchBarLayout(layout: "overflow" | "menu") {
+  const bar = selectionBar();
+  const { top, right } = bar.getBoundingClientRect();
+  bar.dataset.layout = layout;
+  placeSelectionBar(layout === "menu" ? { top, right } : undefined);
+}
+
+function placeSelectionBar(openedFrom?: { top: number; right: number }) {
+  const { view } = app;
+  const selection = view?.selection;
+  if (!view || !selection) return;
+  const bar = selectionBar();
   const viewportW = visualViewport?.width ?? innerWidth;
   const viewportH = visualViewport?.height ?? innerHeight;
   const first = view.cellClientRect(selection.startCol, selection.startRow);
   const last = view.cellClientRect(selection.endCol, selection.endRow);
   const above = first.top - bar.offsetHeight - BAR_GAP_PX;
-  const below = last.top + last.height + BAR_BELOW_OFFSET_PX;
+  const below = openedFrom?.top ?? last.top + last.height + BAR_BELOW_OFFSET_PX;
   const top =
     above > BAR_MIN_TOP_PX
       ? above
       : Math.min(below, viewportH - bar.offsetHeight - SCREEN_MARGIN_PX);
-  const anchorLeft =
+  const selectionLeft =
     selection.startRow === selection.endRow
       ? first.left + (last.left + last.width - first.left - bar.offsetWidth) / 2
       : first.left;
+  const anchorLeft = openedFrom
+    ? openedFrom.right - bar.offsetWidth
+    : selectionLeft;
   bar.style.top = `${Math.max(BAR_MIN_TOP_PX, top)}px`;
   bar.style.left = `${Math.min(Math.max(SCREEN_MARGIN_PX, anchorLeft), Math.max(SCREEN_MARGIN_PX, viewportW - bar.offsetWidth - SCREEN_MARGIN_PX))}px`;
 }
@@ -259,15 +289,16 @@ const isIOS = () =>
 export function setUpSelection() {
   document.documentElement.dataset.platform = isIOS() ? "ios" : "android";
   for (const end of ENDS) dragHandle(end);
-  $("#sel-open").addEventListener("click", () => {
-    const link = selectedLink;
-    if (!link) return;
-    clearSelection();
-    openLink(link);
-  });
+  $("#sel-open").addEventListener("click", () => openSelectedLink());
+  $("#sel-preview").addEventListener("click", () =>
+    openSelectedLink("preview"),
+  );
+  $("#sel-source").addEventListener("click", () => openSelectedLink("source"));
   $("#sel-copy").addEventListener("click", () => void copySelection());
   $("#sel-all").addEventListener("click", selectWholeScreen);
   $("#sel-close").addEventListener("click", clearSelection);
+  $("#sel-more").addEventListener("click", () => switchBarLayout("menu"));
+  $("#sel-back").addEventListener("click", () => switchBarLayout("overflow"));
   for (const button of selectionBar().querySelectorAll("button"))
     button.addEventListener("pointerdown", (e) => e.preventDefault());
 

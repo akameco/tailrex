@@ -429,8 +429,31 @@
         </section>
         <div id="sel-start" class="sel-handle" hidden></div>
         <div id="sel-end" class="sel-handle" hidden></div>
-        <div id="sel-bar" role="toolbar" hidden>
+        <div id="sel-bar" role="toolbar" data-layout="inline" hidden>
+          <button
+            id="sel-back"
+            type="button"
+            aria-label="戻る"
+            data-en-label="Back"
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <path
+                d="M20 12H5m0 0 6-6m-6 6 6 6"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
           <button id="sel-open" hidden data-en="Open">開く</button>
+          <button id="sel-preview" hidden data-en="Open preview">
+            プレビューで開く
+          </button>
+          <button id="sel-source" hidden data-en="Open source">
+            ソースを開く
+          </button>
           <button id="sel-copy" data-en="Copy">コピー</button>
           <button id="sel-all" data-en="Select all">すべて選択</button>
           <button
@@ -438,7 +461,22 @@
             aria-label="選択をやめる"
             data-en-label="Clear selection"
           >
-            ✕
+            <span class="sel-close-icon" aria-hidden="true">✕</span>
+            <span class="sel-close-text" data-en="Clear selection"
+              >選択をやめる</span
+            >
+          </button>
+          <button
+            id="sel-more"
+            type="button"
+            aria-label="その他"
+            data-en-label="More"
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <circle cx="12" cy="5" r="1.9" fill="currentColor" />
+              <circle cx="12" cy="12" r="1.9" fill="currentColor" />
+              <circle cx="12" cy="19" r="1.9" fill="currentColor" />
+            </svg>
           </button>
         </div>
         <div
@@ -870,6 +908,54 @@
               stroke-width="1.9"
               stroke-linecap="round"
               stroke-linejoin="round"
+            />
+          </svg>
+        </button>
+        <button
+          id="fileview-show-source"
+          type="button"
+          class="fileview-dock-btn"
+          hidden
+          aria-label="ソースを表示"
+          title="ソースを表示"
+          data-en-label="Show source"
+        >
+          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+            <path
+              d="m8 7-5 5 5 5M16 7l5 5-5 5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+          <span class="fileview-dock-label" data-en="Source">ソース</span>
+        </button>
+        <button
+          id="fileview-show-preview"
+          type="button"
+          class="fileview-dock-btn"
+          hidden
+          aria-label="プレビューを表示"
+          title="プレビューを表示"
+          data-en-label="Show preview"
+        >
+          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+            <path
+              d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linejoin="round"
+            />
+            <circle
+              cx="12"
+              cy="12"
+              r="2.8"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
             />
           </svg>
         </button>
