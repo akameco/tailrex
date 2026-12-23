@@ -11,6 +11,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { rexSocketPath, rexSocketUrl } from "../server/rexsocket";
 import {
+  createPendingFsOpen,
+  resolvePendingFsOpen,
+} from "../web/src/core/fs-open-focus";
+import {
   FS_BROWSER_FLAVOR,
   FILE_VIEWER_FLAVOR,
   hasExtendedBlocks,
@@ -269,6 +273,107 @@ describe("Rex 1.1 blocks integration", () => {
         method: "input",
         args: { parts: [{ paste: "echo ok" }, { key: "enter" }] },
       });
+    },
+  );
+
+  test.skipIf(!enabled)(
+    "follows focus to the newly opened viewer block when pressing Enter in fs.browser",
+    async () => {
+      if (!supportsRex11) return;
+
+      const singleFileDir = mkdtempSync(join(tempDir, "enter-focus-"));
+      writeFileSync(join(singleFileDir, "only.txt"), "focus-follow-ok\n");
+
+      const split = await rex.call<BlocksCreated>("session.new_split", {
+        session_id: sessionId,
+        anchor_id: shellBlockId,
+        direction: "horizontal",
+        side: "after",
+        layout: {
+          block: {
+            flavor: FS_BROWSER_FLAVOR,
+            options: { working_dir: singleFileDir },
+          },
+        },
+        focus: true,
+      });
+      const fsBlockId = split.block_ids?.[0] ?? split.block_id;
+      await store.refreshSession(sessionId);
+      const foundBefore = store.findBlock(fsBlockId);
+      expect(foundBefore).not.toBeNull();
+
+      const now = Date.now();
+      const pending = createPendingFsOpen({
+        sessionId,
+        windowId: foundBefore!.window.window_id,
+        openerBlockId: fsBlockId,
+        window: foundBefore!.window,
+        now,
+      });
+
+      await Bun.sleep(250);
+      const selBefore = (await rex.call("block.method", {
+        session_id: sessionId,
+        block_id: fsBlockId,
+        method: "selected",
+        args: {},
+      })) as { items?: { path: string }[] };
+      if (!selBefore.items?.[0]?.path) {
+        await rex.call("client.key", {
+          session_id: sessionId,
+          block_id: fsBlockId,
+          key: {
+            key: "arrow_down",
+            mods: "",
+            consumed_mods: "",
+            text: "",
+            unshifted_codepoint: 0,
+            composing: false,
+            action: "press",
+          },
+        });
+        await Bun.sleep(200);
+      }
+      await rex.call("client.key", {
+        session_id: sessionId,
+        block_id: fsBlockId,
+        key: {
+          key: "enter",
+          mods: "",
+          consumed_mods: "",
+          text: "",
+          unshifted_codepoint: 13,
+          composing: false,
+          action: "press",
+        },
+      });
+
+      let targetBlockId: string | null = null;
+      for (let i = 0; i < 20; i++) {
+        await Bun.sleep(100);
+        await store.refreshSession(sessionId);
+        const foundAfter = store.findBlock(fsBlockId);
+        if (!foundAfter) continue;
+        const resolved = resolvePendingFsOpen(pending, {
+          current: {
+            sessionId,
+            windowId: foundAfter.window.window_id,
+            blockId: fsBlockId,
+          },
+          window: foundAfter.window,
+          now: Date.now(),
+        });
+        if (resolved.targetBlockId) {
+          targetBlockId = resolved.targetBlockId;
+          break;
+        }
+      }
+
+      expect(targetBlockId).toBeTruthy();
+      expect(targetBlockId).not.toBe(fsBlockId);
+      expect(store.findBlock(targetBlockId!)?.block.flavor).toBe(
+        FILE_VIEWER_FLAVOR,
+      );
     },
   );
 });

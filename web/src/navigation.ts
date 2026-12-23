@@ -8,6 +8,7 @@ import {
   type PaneTarget,
 } from "./app";
 import { pickBlockId } from "./core/dock";
+import { resolvePendingFsOpen } from "./core/fs-open-focus";
 import {
   MAX_CACHED_PANES,
   MOBILE_MAX_CACHED_PANES,
@@ -243,6 +244,7 @@ export function select(
   const window = pickWindow(view, windowId);
   if (!window) {
     app.current = null;
+    app.pendingFsOpen = null;
     hidePaneMinimap();
     void showTerminal(null, { animate: false, direction: "none" });
     return render();
@@ -253,6 +255,7 @@ export function select(
   const wasSidebarOpen = isMobileSidebarOpen();
   const changed =
     prev?.blockId !== block.block_id || prev?.sessionId !== sessionId;
+  if (changed) app.pendingFsOpen = null;
   app.current = {
     sessionId,
     windowId: window.window_id,
@@ -335,6 +338,7 @@ export function reconcile() {
   }
   const { current } = app;
   if (!current) {
+    app.pendingFsOpen = null;
     const saved = readJson("current", isPaneTarget);
     const session =
       (saved && store.session(saved.sessionId)) || store.sessions[0];
@@ -347,6 +351,7 @@ export function reconcile() {
   const session = store.session(current.sessionId);
   if (!session) {
     app.current = null;
+    app.pendingFsOpen = null;
     const next = store.sessions.find((s) => s.view);
     if (next) select(next.session_id, undefined, undefined, { animate: false });
     else void showTerminal(null, { animate: false, direction: "none" });
@@ -356,8 +361,24 @@ export function reconcile() {
   const window = session.view.windows.find(
     (w) => w.window_id === current.windowId,
   );
-  if (!window)
+  if (!window) {
+    app.pendingFsOpen = null;
     return select(session.session_id, undefined, undefined, { animate: false });
-  if (!windowBlocks(window).some((b) => b.block_id === current.blockId))
-    select(session.session_id, window.window_id, undefined, { animate: false });
+  }
+  if (!windowBlocks(window).some((b) => b.block_id === current.blockId)) {
+    app.pendingFsOpen = null;
+    return select(session.session_id, window.window_id, undefined, {
+      animate: false,
+    });
+  }
+  const { nextPending, targetBlockId } = resolvePendingFsOpen(
+    app.pendingFsOpen,
+    { current, window, now: Date.now() },
+  );
+  app.pendingFsOpen = nextPending;
+  if (targetBlockId) {
+    select(session.session_id, window.window_id, targetBlockId, {
+      focusOnMac: true,
+    });
+  }
 }
