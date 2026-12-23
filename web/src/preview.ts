@@ -1,4 +1,5 @@
 import { app, errorText, store } from "./app";
+import { loopbackLinkPort, type LoopbackLink } from "./core/loopback-link";
 import {
   collectSessionPorts,
   formatPortPrimaryLabel,
@@ -142,6 +143,12 @@ export function getSessionPorts(): SessionPortsResult {
   };
 }
 
+export const isCurrentPaneRemote = (): boolean =>
+  isRemoteBlock(
+    store.findBlock(app.current?.blockId ?? "")?.block,
+    store.serverHostId,
+  );
+
 function findActivePreview(
   item: Pick<ResolvedPort, "port" | "portlessHost">,
 ): ActivePreviewItem | undefined {
@@ -234,37 +241,82 @@ function showPreviewFallbackDialog(label: string, url: string) {
   root.showModal();
 }
 
-export async function openPreviewPort(item: ResolvedPort): Promise<void> {
-  let popup: Window | null;
+// Browsers allow a new tab only during the tap, before any await.
+function openBlankTab(): Window | null {
   try {
-    popup = window.open("about:blank", "_blank");
+    const popup = window.open("about:blank", "_blank");
     if (popup) popup.opener = null;
+    return popup;
   } catch {
-    popup = null;
+    return null;
   }
+}
+
+type PreviewRequest = {
+  port: number;
+  blockId?: string;
+  label: string;
+  path?: string;
+  fallbackUrl?: string;
+};
+
+export function openPreviewPort(item: ResolvedPort): Promise<void> {
+  return openPreviewInTab(openBlankTab(), {
+    port: item.port,
+    blockId: item.blockId,
+    label: formatPortPrimaryLabel(item),
+  });
+}
+
+export async function openLoopbackPreview(
+  link: LoopbackLink,
+  originalUrl: string,
+): Promise<void> {
+  const popup = openBlankTab();
+  if (link.hostname.endsWith(".localhost")) await syncPreviewConfig();
+  const port = loopbackLinkPort(link, portlessByPort.values());
+  await openPreviewInTab(popup, {
+    port,
+    blockId: app.current?.blockId,
+    label: `:${port}`,
+    path: link.path,
+    fallbackUrl: originalUrl,
+  });
+}
+
+async function openPreviewInTab(
+  popup: Window | null,
+  request: PreviewRequest,
+): Promise<void> {
+  const abandonTab = () => {
+    if (!popup || popup.closed) return;
+    if (request.fallbackUrl) popup.location.replace(request.fallbackUrl);
+    else popup.close();
+  };
 
   try {
     const response = await fetch("./api/preview/select", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        port: item.port,
-        blockId: item.blockId,
+        port: request.port,
+        blockId: request.blockId,
         sessionId: app.current?.sessionId,
+        path: request.path,
       }),
     });
     const data = (await response
       .json()
       .catch(() => null)) as PreviewSelectResponse | null;
     if (!response.ok || !data?.ok || typeof data.url !== "string") {
-      if (popup && !popup.closed) popup.close();
+      abandonTab();
       const reason =
         response.status === 503
           ? t("プレビューサーバーが使えません", "Preview server is unavailable")
           : response.status === 404
             ? t(
-                `ポート :${item.port} は待ち受けていません`,
-                `Port :${item.port} is not listening`,
+                `ポート :${request.port} は Rex で待ち受けていません`,
+                `Port :${request.port} is not listening in Rex`,
               )
             : (data?.message ?? String(response.status));
       toast(
@@ -284,9 +336,9 @@ export async function openPreviewPort(item: ResolvedPort): Promise<void> {
     }
     const opened = window.open(data.url, "_blank", "noopener,noreferrer");
     if (opened) return;
-    showPreviewFallbackDialog(formatPortPrimaryLabel(item), data.url);
+    showPreviewFallbackDialog(request.label, data.url);
   } catch (error) {
-    if (popup && !popup.closed) popup.close();
+    abandonTab();
     toast(
       t(
         `プレビューを開けません: ${errorText(error)}`,
