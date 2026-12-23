@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Commands, source map, and release steps: [CONTRIBUTING.md](CONTRIBUTING.md).
+Commands, source map, and release steps: [DEVELOPMENT.md](DEVELOPMENT.md).
 
 - Change code only in a non-primary git worktree; the primary `main` checkout builds the running server. In a new worktree, run `bun install --frozen-lockfile` and `bun run build` before running the app or browser validation.
 - Put logic that needs no DOM in `web/src/core/` and test it under `test/`.

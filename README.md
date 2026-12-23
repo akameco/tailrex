@@ -5,7 +5,7 @@
 <h1 align="center">tailrex</h1>
 
 <p align="center">
-  Use your Mac's <a href="https://superlogical.com">Rex</a> sessions from your Android phone's browser.
+  Use your Mac's <a href="https://superlogical.com">Rex</a> sessions from your phone or tablet's browser.
 </p>
 
 <p align="center">
@@ -14,15 +14,16 @@
 </p>
 
 <p align="center">
-  <img src="docs/terminal.png" width="260" alt="A Rex session on a phone, with the key bar">
-  <img src="docs/snippets.png" width="260" alt="Snippets sent with one tap">
+  <img src="docs/terminal.png" width="240" alt="A Claude Code session in Rex on a phone, with the bottom dock and key bar">
+  <img src="docs/snippets.png" width="240" alt="Shortcuts sheet for sending frequent commands with one tap">
+  <img src="docs/sidebar.png" width="240" alt="Session list highlighting a pane waiting for permission">
 </p>
 
-Open and control sessions, tabs, and panes running in Rex on your Mac from your phone's browser. Terminal rendering uses Ghostty's libghostty-vt, so Claude Code and vim look the same as on your Mac. No phone app is needed — add it to your home screen to use it like a native app.
+Open and control sessions, tabs, and panes running in Rex on your Mac from your phone or tablet (Android, iPhone, or iPad). Terminal rendering uses Ghostty's libghostty-vt, so Claude Code and vim look the same as on your Mac. No native app is needed — add it to your home screen to use it like an app.
 
 Your Mac and phone connect over Tailscale. The server is only published inside your tailnet and is never exposed to the internet.
 
-This is an unofficial companion for Rex. The UI follows your browser's language (English or Japanese).
+This is an unofficial companion for Rex. The UI follows your browser's language (English or Japanese) and can also be switched manually in settings.
 
 ## Setup
 
@@ -41,15 +42,21 @@ brew install akameco/tap/tailrex
 tailrex setup
 ```
 
-`tailrex setup` keeps the server running with a LaunchAgent, publishes it on your tailnet with `tailscale serve`, and prints the URL. Because Homebrew installs a prebuilt bundle, setup takes only a few seconds.
+`tailrex setup` keeps the server running with a LaunchAgent, publishes it on your tailnet with `tailscale serve`, and prints the URL along with a QR code (pass `--no-qr` to hide the QR code, or `--no-serve` to skip publishing via Tailscale). Because Homebrew installs a prebuilt bundle, setup takes only a few seconds.
 
-Open the printed URL in Chrome on your phone and choose **Add to Home screen** from the menu. This step happens on your phone, so you do it yourself, not the agent.
+On your phone, scan the QR code or open the printed URL:
+
+- **Android (Chrome)**: Menu → **Add to Home screen**
+- **iPhone / iPad (Safari)**: Share → **Add to Home Screen**
+
+On your first visit from a phone or tablet, the app also shows an in-app install guide. This step happens on your device, so you do it yourself, not the agent.
 
 ### Updating and management
 
 ```sh
 brew upgrade tailrex   # or tailrex update
-tailrex doctor         # check installation and health
+tailrex qr             # show the tailnet URL and QR code again
+tailrex doctor         # check installation, health, and tailscale serve
 tailrex restart        # restart the server
 tailrex logs -f        # follow server logs
 tailrex uninstall      # stop the LaunchAgent and tailscale serve (keeps ~/.tailrex/)
@@ -59,36 +66,34 @@ When `brew upgrade tailrex` (or Homebrew auto-update) installs a new version, th
 
 ## Features
 
-- Use Claude Code and vim with the same rendering as on your Mac
-- Tap Esc, Ctrl, arrow keys, and snippets from the key bar at the bottom
-- Pinch to zoom, or re-wrap output to fit your phone's width
-- Switch, create, reorder, and close sessions, tabs, and panes
-- Select and copy text directly on the terminal, and open clickable URLs
-- Tap file paths in terminal output to view images/text and save files from your Mac
+- Render Claude Code and vim the same as on your Mac with libghostty-vt, synced with your Mac's Rex theme and bundled monospace fonts (JetBrains Mono, Fira Code, IBM Plex Mono, Geist Mono)
+- Bottom key bar (Esc, Ctrl, arrows, swipe for more keys), one-tap shortcuts (snippets), live inline IME composition preview, and tap-to-focus keyboard input
+- Pinch to zoom, re-wrap output to fit your screen width, and optional fit-to-screen sizing that yields while your Mac is in use
+- Switch, create, split, reorder, and close sessions, tabs, and panes, with search, status-grouped list, and one-tap jump to waiting panes
+- Select and copy text directly on the terminal, open URLs, and tap file paths to view syntax-highlighted text or images (synced with Rex's theme colors) with share and save actions
 - Send photos and files to your Mac
-- Send frequent commands with one tap
-- Get Web Push notifications when a pane starts waiting for input
-- Open local dev servers running inside your session on your phone via a dedicated Tailscale HTTPS preview port
+- Receive Web Push notifications when a pane starts waiting for input, reply directly from the notification, and suppress alerts while your Mac is active
+- Preview multiple local dev servers running inside your sessions simultaneously over dedicated Tailscale HTTPS ports (with `portless` integration)
 
 ## How it works
 
 ```
-Phone (PWA / Browser)
+Phone / Tablet (PWA / Browser)
    │  https://<mac>.<tailnet>.ts.net:7443     tailscale serve (tailnet only, TLS)
    ▼
 tailrex server (127.0.0.1:7298, bun)
    ├─ the app (dist/)
    ├─ /api/control, /api/data  →  WebSocket relay to Rex's Unix socket
-   ├─ /api/push/*               →  Web Push for waiting panes
-   ├─ /api/preview/select       →  allowlisted dev-server preview target selection
+   ├─ /api/push/*               →  Web Push notifications and prompt answers
+   ├─ /api/preview/*            →  dev-server preview config, selection, and close
    └─ /api/upload               →  /tmp/tailrex
 
-   │  https://<mac>.<tailnet>.ts.net:7444     tailscale serve (separate origin)
+   │  https://<mac>.<tailnet>.ts.net:<port>   tailscale serve (separate origin, TLS)
    ▼
-tailrex preview proxy (127.0.0.1:7299, bun)  →  listening dev server in Rex
+tailrex preview proxy (127.0.0.1:7299, bun)  →  listening dev servers in Rex
 ```
 
-The browser restores each pane from Rex's Ghostty snapshot, then feeds the live byte stream into libghostty-vt to draw on a canvas.
+The browser restores each pane from Rex's Ghostty snapshot, then feeds the live byte stream into libghostty-vt to draw on a canvas. For dev-server previews, the proxy publishes each selected local server on its own separate-origin `tailscale serve` HTTPS port (using the target port, fallback `7444`, or `7450–7999` for `portless` routes).
 
 ## Security
 
@@ -110,7 +115,8 @@ Passing `TAILREX_*` environment variables when running `tailrex setup` saves the
 | `TAILREX_PORT`               | `7298`                | Local listening port                                                                                                     |
 | `TAILREX_HTTPS_PORT`         | `7443`                | Port for `tailscale serve` (used during setup)                                                                           |
 | `TAILREX_PREVIEW_PORT`       | `7299`                | Local listening port for the dev-server preview proxy                                                                    |
-| `TAILREX_PREVIEW_HTTPS_PORT` | `7444`                | `tailscale serve` HTTPS port for the dev-server preview proxy (used during setup and URL generation)                     |
+| `TAILREX_PREVIEW_HTTPS_PORT` | `7444`                | Default/fallback `tailscale serve` HTTPS port for the dev-server preview proxy (used during setup and port selection)    |
+| `TAILREX_PREVIEW_MAX_PORTS`  | `8`                   | Maximum number of concurrent dev-server previews                                                                         |
 | `TAILREX_ALLOWED_LOGINS`     | Mac's Tailscale login | Comma-separated allowed Tailscale logins                                                                                 |
 | `TAILREX_PUSH_MAC_IDLE_SECS` | `60`                  | Suppress push notifications if the Mac was active within this many seconds                                               |
 | `TAILREX_UPLOAD_DIR`         | `/tmp/tailrex`        | Directory where uploaded files are saved                                                                                 |
@@ -122,9 +128,13 @@ Passing `TAILREX_*` environment variables when running `tailrex setup` saves the
 - When **Show the chosen tab on the Mac too** is enabled in settings, selecting a tab or pane on your phone also switches the active tab in Rex on your Mac.
 - Ghostty's snapshot format does not yet guarantee cross-version compatibility. If rendering breaks after updating Rex, upgrade to a tailrex release built against the matching `ghostty` version in `vt/build.zig.zon`.
 
-## Development
+## Development and Forking
 
-Instructions for setting up from source, building, running tests, and exploring the codebase are in [CONTRIBUTING.md](CONTRIBUTING.md).
+Bug reports are welcome via [GitHub Issues](https://github.com/akameco/tailrex/issues). Pull requests are not accepted (the Pull Requests tab is disabled) — if you want to customize or extend tailrex for your own workflow, feel free to fork it under the MIT License.
+
+Instructions for building from source, running tests, and exploring the codebase are in [DEVELOPMENT.md](DEVELOPMENT.md).
+
+If tailrex is useful to you, a star on GitHub is always appreciated!
 
 ## Credits
 
