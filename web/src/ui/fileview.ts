@@ -15,6 +15,14 @@ import {
   type ClassifiedFile,
 } from "../core/file-preview";
 import {
+  HTML_PREVIEW_FRAME_PATH,
+  HTML_PREVIEW_READY,
+  HTML_PREVIEW_SANDBOX,
+  defaultFileViewMode,
+  isHtmlFile,
+  type FileViewMode,
+} from "../core/html-preview";
+import {
   detectSyntaxLanguage,
   splitTokensAroundLine,
   tokenizeCode,
@@ -89,6 +97,8 @@ const zoomBtn = () => $<HTMLButtonElement>("#fileview-zoom");
 const bodyEl = () => $("#fileview-body");
 const dockEl = () => $("#fileview-dock");
 const copyPathBtn = () => $<HTMLButtonElement>("#fileview-copy-path");
+const showSourceBtn = () => $<HTMLButtonElement>("#fileview-show-source");
+const showPreviewBtn = () => $<HTMLButtonElement>("#fileview-show-preview");
 const copyBtn = () => $<HTMLButtonElement>("#fileview-copy");
 const shareBtn = () => $<HTMLButtonElement>("#fileview-share");
 const saveBtn = () => $<HTMLButtonElement>("#fileview-save");
@@ -102,6 +112,8 @@ let currentClassified: ClassifiedFile | null = null;
 let currentRawPath = "";
 let currentLine: number | null = null;
 let currentSource: "terminal" | "fs" = "terminal";
+let currentMode: FileViewMode = "source";
+let stopWaitingForPreviewFrame: (() => void) | null = null;
 let textWrapped = true;
 let activePre: HTMLPreElement | null = null;
 let loadingView: { progress: HTMLProgressElement; detail: HTMLElement } | null =
@@ -194,6 +206,10 @@ function resetChrome() {
   dismissSession = null;
   imageController?.dispose();
   imageController = null;
+  stopWaitingForPreviewFrame?.();
+  stopWaitingForPreviewFrame = null;
+  showSourceBtn().hidden = true;
+  showPreviewBtn().hidden = true;
   activePre = null;
   loadingView = null;
 }
@@ -481,6 +497,7 @@ function renderError(rawPath: string, error: unknown) {
           void openFilePreview(rawPath, {
             line: currentLine,
             source: currentSource,
+            mode: currentMode,
           }),
       },
       t("再試行", "Retry"),
@@ -960,7 +977,10 @@ function mountTextViewer(
   wrapBtn().hidden = false;
   wrapBtn().setAttribute("aria-pressed", "true");
   zoomBtn().hidden = true;
-  copyPathBtn().hidden = false;
+  const isHtml = isHtmlFile(file.name);
+  showPreviewBtn().hidden = !isHtml;
+  // The dock has no room for a sixth button; tapping the file name copies the path.
+  copyPathBtn().hidden = isHtml;
   copyBtn().hidden = false;
   saveBtn().hidden = false;
   shareBtn().hidden = createShareableFile(file, classified) === null;
@@ -1022,6 +1042,45 @@ function mountTextViewer(
   if (highlight) {
     requestAnimationFrame(() => highlight.scrollIntoView({ block: "center" }));
   }
+}
+
+function mountHtmlPreview(
+  file: DownloadedFile,
+  classified: Extract<ClassifiedFile, { kind: "text" }>,
+) {
+  subEl().textContent = formatByteSize(file.bytes.byteLength);
+  wrapBtn().hidden = true;
+  zoomBtn().hidden = true;
+  copyPathBtn().hidden = false;
+  showSourceBtn().hidden = false;
+  copyBtn().hidden = true;
+  saveBtn().hidden = false;
+  shareBtn().hidden = createShareableFile(file, classified) === null;
+  syncOpenRexButton();
+  dockEl().hidden = false;
+
+  const frame = h("iframe", {
+    className: "fileview-html",
+    title: file.name,
+    // The response's sandbox ends when the page navigates its frame, for
+    // example to the app itself; the attribute outlives the navigation.
+    sandbox: HTML_PREVIEW_SANDBOX,
+    src: `.${HTML_PREVIEW_FRAME_PATH}`,
+  });
+  const sendHtmlOnceReady = (event: MessageEvent) => {
+    if (
+      event.source !== frame.contentWindow ||
+      event.data !== HTML_PREVIEW_READY
+    )
+      return;
+    removeEventListener("message", sendHtmlOnceReady);
+    // The sandboxed frame's origin is opaque, so no target origin can name it.
+    frame.contentWindow?.postMessage(new TextDecoder().decode(file.bytes), "*");
+  };
+  addEventListener("message", sendHtmlOnceReady);
+  stopWaitingForPreviewFrame = () =>
+    removeEventListener("message", sendHtmlOnceReady);
+  bodyEl().replaceChildren(frame);
 }
 
 function mountBinaryViewer(
@@ -1112,6 +1171,12 @@ function renderFile(
   nameEl().textContent = file.name;
   if (classified.kind === "image") {
     mountImageViewer(file, classified.mime);
+  } else if (
+    classified.kind === "text" &&
+    currentMode === "preview" &&
+    isHtmlFile(file.name)
+  ) {
+    mountHtmlPreview(file, classified);
   } else if (classified.kind === "text") {
     mountTextViewer(file, classified, line);
   } else {
@@ -1119,9 +1184,19 @@ function renderFile(
   }
 }
 
+function switchMode(mode: FileViewMode) {
+  if (!currentFile || !currentClassified) return;
+  currentMode = mode;
+  renderFile(currentFile, currentClassified, currentLine);
+}
+
 export async function openFilePreview(
   path: string,
-  options: { line?: number | null; source?: "terminal" | "fs" } = {},
+  options: {
+    line?: number | null;
+    source?: "terminal" | "fs";
+    mode?: FileViewMode;
+  } = {},
 ) {
   const target = app.current;
   if (!target) {
@@ -1135,6 +1210,7 @@ export async function openFilePreview(
   activeAbort = controller;
   currentRawPath = path;
   currentLine = options.line ?? null;
+  currentMode = options.mode ?? defaultFileViewMode(path, currentLine);
   const block = store.findBlock(target.blockId)?.block;
   currentSource =
     options.source ??
@@ -1236,6 +1312,8 @@ export function setUpFileView() {
   onThemeChange(applyFileViewTheme);
   $("#fileview-meta").addEventListener("click", () => void copyDisplayedPath());
   copyPathBtn().addEventListener("click", () => void copyDisplayedPath());
+  showSourceBtn().addEventListener("click", () => switchMode("source"));
+  showPreviewBtn().addEventListener("click", () => switchMode("preview"));
   copyBtn().addEventListener("click", () => void copyCurrentText());
   shareBtn().addEventListener("click", () => void shareCurrentFile());
   saveBtn().addEventListener("click", saveCurrentFile);

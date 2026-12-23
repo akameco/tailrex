@@ -8,6 +8,8 @@ import {
 } from "./access";
 import { applyStateEnv, resolveStateDir } from "./config";
 import { readBuildInfo } from "./fs-utils";
+import { HTML_PREVIEW_FRAME_PATH } from "../web/src/core/html-preview";
+import { htmlPreviewFrame } from "./html-preview";
 import { NO_STORE, badRequest, jsonResponse, readJson } from "./http";
 import { macIdleSeconds, startNotifier } from "./notify";
 import {
@@ -205,6 +207,9 @@ export async function startServer() {
       "/api/whoami": authorized((_req, who) => jsonResponse({ who })),
       "/api/frame-origins": authorized(() =>
         jsonResponse({ origins: frameOrigins }),
+      ),
+      [HTML_PREVIEW_FRAME_PATH]: authorized(() =>
+        htmlPreviewFrame(frameOrigins),
       ),
       "/api/theme": authorized(async () =>
         jsonResponse({ theme: await readMacRexTheme() }, { headers: NO_STORE }),
