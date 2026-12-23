@@ -4,6 +4,7 @@ import {
   findActivePortTarget,
   type ActivePortTarget,
 } from "../web/src/core/ports";
+import { isRemoteBlock } from "../web/src/core/rex-capabilities";
 import { readNewestText } from "../web/src/core/tail";
 import { RexControl, type BlockMethodResult } from "../web/src/rex";
 import { Store, pickStatus, type ProgramStatus } from "../web/src/store";
@@ -672,6 +673,8 @@ export async function startNotifier(options: {
       findActivePortTarget(store.ports, port, {
         preferredBlockId,
         excludedPorts,
+        isRemote: (blockId) =>
+          isRemoteBlock(store.findBlock(blockId)?.block, store.serverHostId),
       }),
     refreshPorts: (sessionId) => store.refreshPortsForSession(sessionId),
     close() {

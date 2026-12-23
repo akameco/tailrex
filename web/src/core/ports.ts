@@ -390,6 +390,7 @@ export function findActivePortTarget(
   options: {
     preferredBlockId?: string;
     excludedPorts?: ReadonlySet<number>;
+    isRemote?: (blockId: string) => boolean;
   } = {},
 ): ActivePortTarget | null {
   if (!isValidTcpPort(port) || options.excludedPorts?.has(port)) return null;
@@ -400,6 +401,7 @@ export function findActivePortTarget(
   } | null = null;
 
   for (const [blockId, snapshot] of portsByBlock) {
+    if (options.isRemote?.(blockId)) continue;
     for (const entry of snapshot.ports) {
       if (entry.protocol !== "tcp" || entry.port !== port) continue;
       const connectHost = connectHostOf(entry.address);

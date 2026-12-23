@@ -10,6 +10,7 @@ import {
   resolvePreviewUrl,
   rewriteDownstreamResponseHeaders,
   rewriteUpstreamRequestHeaders,
+  sameOriginPath,
   type PreviewService,
   type PreviewTailscaleAdapter,
 } from "../server/preview";
@@ -381,6 +382,86 @@ describe("preview server integration", () => {
     activePorts.delete(app2.port!);
     const expiredRes = await fetch(`${baseUrl}/`);
     expect(expiredRes.status).toBe(502);
+  });
+});
+
+describe("preview destination path", () => {
+  test("sameOriginPath keeps in-app paths and refuses other origins", () => {
+    expect(sameOriginPath("/a?b=1#c")).toBe("/a?b=1#c");
+    for (const unsafe of [
+      undefined,
+      "",
+      "https://evil.example/",
+      "//evil.example/",
+      "/\\evil.example/",
+      "/.//evil.example/",
+    ])
+      expect(sameOriginPath(unsafe)).toBe("/");
+  });
+
+  test("selectPort opens the requested path, through the enter URL on a switch", async () => {
+    const target = { port: 18800, connectHost: "127.0.0.1", blockId: "b1" };
+    const preview = createPreviewService({
+      hostname: "127.0.0.1",
+      previewPort: 0,
+      previewHttpsPort: 7444,
+      excludedPorts: new Set(),
+      allowedLogins: new Set(),
+      findListeningPort: () => target,
+      refreshPorts: async () => {},
+    });
+    cleanups.push(() => preview.stop());
+    const base = `http://127.0.0.1:${preview.port}`;
+    const req = new Request("http://127.0.0.1:7298/api/preview/select");
+    const select = async () => {
+      const result = await preview.selectPort(
+        { port: 18800, path: "/docs?q=1#top" },
+        req,
+      );
+      if (!result.ok) throw new Error(result.message);
+      return result.url;
+    };
+
+    const entered = await fetch(await select(), { redirect: "manual" });
+    expect(entered.status).toBe(302);
+    expect(entered.headers.get("location")).toBe("/docs?q=1#top");
+    expect(await select()).toBe(`${base}/docs?q=1#top`);
+  });
+
+  test("selectPort opens the requested path on a published HTTPS port", async () => {
+    const preview = createPreviewService({
+      hostname: "127.0.0.1",
+      previewPort: 0,
+      previewHttpsPort: 7444,
+      excludedPorts: new Set(),
+      allowedLogins: new Set(["alice@example.com"]),
+      pruneIntervalMs: 0,
+      readPortless: emptyPortlessSnapshot,
+      tailscale: {
+        inspect: async () => null,
+        publish: async () => true,
+        unpublish: async () => true,
+      },
+      findListeningPort: (port) => ({
+        port,
+        connectHost: "127.0.0.1",
+        blockId: "b1",
+      }),
+      refreshPorts: async () => {},
+    });
+    cleanups.push(() => preview.stop());
+    const req = new Request("https://mac.tailnet.ts.net:7443/", {
+      headers: {
+        host: "mac.tailnet.ts.net:7443",
+        "x-forwarded-proto": "https",
+      },
+    });
+    for (const path of ["/first", "/second?x=1"]) {
+      const result = await preview.selectPort({ port: 18800, path }, req);
+      expect(result.ok && result.url).toBe(
+        `https://mac.tailnet.ts.net:18800${path}`,
+      );
+    }
   });
 });
 

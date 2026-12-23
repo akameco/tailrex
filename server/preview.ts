@@ -72,7 +72,12 @@ export type PreviewService = {
   readonly multiPort: boolean;
   readonly current: PreviewTarget | null;
   selectPort(
-    input: { port: unknown; blockId?: unknown; sessionId?: unknown },
+    input: {
+      port: unknown;
+      blockId?: unknown;
+      sessionId?: unknown;
+      path?: unknown;
+    },
     req: Request,
   ): Promise<SelectPortResult>;
   listActive(req?: Request): ActivePreviewInfo[];
@@ -187,6 +192,22 @@ export function resolvePreviewUrl(
     return `https://${host}:${options.previewHttpsPort}${path}`;
   }
   return `http://${host}:${options.previewPort}${path}`;
+}
+
+const PATH_BASE_ORIGIN = "http://preview.invalid";
+
+export function sameOriginPath(raw: unknown): string {
+  if (typeof raw !== "string" || !raw.startsWith("/")) return "/";
+  const parsed = URL.parse(raw, PATH_BASE_ORIGIN);
+  if (parsed?.origin !== PATH_BASE_ORIGIN || parsed.pathname.startsWith("//"))
+    return "/";
+  return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+}
+
+function previewEnterPath(generation: number, destination: string): string {
+  const query = new URLSearchParams({ gen: String(generation) });
+  if (destination !== "/") query.set("to", destination);
+  return `${PREVIEW_ENTER_PATH}?${query}`;
 }
 
 function previewOriginOf(req: Request): string {
@@ -618,7 +639,7 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
           );
         }
         const headers = new Headers({
-          location: "/",
+          location: sameOriginPath(url.searchParams.get("to")),
           ...NO_STORE,
         });
         if (
@@ -774,6 +795,7 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
   async function selectMultiPort(
     target: ActivePortTarget,
     req: Request,
+    destination: string,
   ): Promise<SelectPortResult> {
     if (!tailscale) {
       return { ok: false, status: 503, message: "tailscale unavailable" };
@@ -826,7 +848,7 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
           url: resolvePreviewUrl(req, {
             previewPort: effectivePort,
             previewHttpsPort: existing.httpsPort,
-            path: "/",
+            path: destination,
           }),
           generation: existing.generation,
         };
@@ -942,8 +964,8 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
       };
 
       const path = needsClearSiteData
-        ? `${PREVIEW_ENTER_PATH}?gen=${generation}`
-        : "/";
+        ? previewEnterPath(generation, destination)
+        : destination;
       return {
         ok: true,
         port: target.port,
@@ -1067,6 +1089,7 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
     },
     async selectPort(input, req) {
       const port = input.port;
+      const destination = sameOriginPath(input.path);
       const portless = readPortless();
       if (
         !isValidTcpPort(port) ||
@@ -1098,7 +1121,7 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
       }
 
       if (tailscale && isHttpsRequest(req)) {
-        return selectMultiPort(target, req);
+        return selectMultiPort(target, req, destination);
       }
 
       const switched =
@@ -1116,7 +1139,9 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
         generation,
       };
 
-      const path = switched ? `${PREVIEW_ENTER_PATH}?gen=${generation}` : "/";
+      const path = switched
+        ? previewEnterPath(generation, destination)
+        : destination;
       const url = resolvePreviewUrl(req, {
         previewPort: effectivePort,
         previewHttpsPort: deps.previewHttpsPort,

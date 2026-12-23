@@ -1,8 +1,10 @@
 import { app } from "../app";
 import { isHtmlFile, type FileViewMode } from "../core/html-preview";
+import { isLoopbackHost, parseLoopbackLink } from "../core/loopback-link";
 import { extractLink, type ExtractedLink } from "../core/url";
 import { $ } from "../dom";
 import { t } from "../i18n";
+import { isCurrentPaneRemote, openLoopbackPreview } from "../preview";
 import {
   orderSelection,
   wholeScreenSelection,
@@ -85,7 +87,13 @@ function placeHandles() {
   }
 }
 
-export function openUrl(url: string) {
+function openUrl(url: string) {
+  const loopback = parseLoopbackLink(url);
+  const browserReachesLoopback = isLoopbackHost(location.hostname);
+  if (loopback && !browserReachesLoopback && !isCurrentPaneRemote()) {
+    void openLoopbackPreview(loopback, url);
+    return;
+  }
   window.open(url, "_blank", "noopener,noreferrer");
 }
 

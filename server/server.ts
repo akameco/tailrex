@@ -275,13 +275,15 @@ export async function startServer() {
           port: targetPort,
           blockId,
           sessionId,
+          path,
         } = body as {
           port?: unknown;
           blockId?: unknown;
           sessionId?: unknown;
+          path?: unknown;
         };
         const result = await preview.selectPort(
-          { port: targetPort, blockId, sessionId },
+          { port: targetPort, blockId, sessionId, path },
           req,
         );
         return jsonResponse(result, {

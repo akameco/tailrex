@@ -279,6 +279,23 @@ describe("ports core", () => {
     expect(findActivePortTarget(portsByBlock, 9999)).toBeNull();
   });
 
+  test("findActivePortTarget ignores a remote block's port, even when preferred", () => {
+    const listening: BlockPortsSnapshot = {
+      status: "ok",
+      ports: [{ port: 3000, address: "127.0.0.1", protocol: "tcp" }],
+      processes: [],
+    };
+    const options = {
+      preferredBlockId: "remote",
+      isRemote: (blockId: string) => blockId === "remote",
+    };
+    const remoteOnly = new Map([["remote", listening]]);
+    const both = new Map([...remoteOnly, ["local", listening] as const]);
+
+    expect(findActivePortTarget(remoteOnly, 3000, options)).toBeNull();
+    expect(findActivePortTarget(both, 3000, options)?.blockId).toBe("local");
+  });
+
   test("collectSessionPorts enriches portless routes, filters proxy port, and formats primary label", () => {
     const session: SessionEntry = {
       session_id: "s1",
