@@ -64,6 +64,7 @@ async function screen(): Promise<string> {
 
 const reportStatusCommand = (fields: string) =>
   `printf '\\e]7501;${fields}\\e\\\\'`;
+const encodeStatusText = (text: string) => Buffer.from(text).toString("base64");
 const echoKeystrokesCommand = "stty -icanon; command cat -v";
 
 async function until<T>(
@@ -143,12 +144,13 @@ test.skipIf(!rexIsRunning)(
     await write(`${reportStatusCommand("state=working:app=claude-code")}\n`);
     await sleep(1200);
     await write(
-      `${reportStatusCommand("state=blocked:kind=permission:app=claude-code:msg=Run ls?")}; ${echoKeystrokesCommand}\n`,
+      `${reportStatusCommand(`state=blocked:kind=permission:app=claude-code:msg=${encodeStatusText("Run ls?")}`)}; ${echoKeystrokesCommand}\n`,
     );
 
     const push = await promptPush();
     expect(push.actions?.map((a) => a.action)).toEqual(["allow", "deny"]);
     expect(push.title).toContain("許可待ち");
+    expect(push.body).toContain("Run ls?");
 
     expect(await notifier.answerPrompt(push.token, "allow")).toEqual({
       ok: true,
@@ -174,9 +176,10 @@ test.skipIf(!rexIsRunning)(
     await write(`${reportStatusCommand("state=working:app=claude-code")}\n`);
     await sleep(1200);
     await write(
-      `${reportStatusCommand("state=blocked:kind=permission:app=claude-code:msg=Edit file?")}\n`,
+      `${reportStatusCommand(`state=blocked:kind=permission:app=claude-code:msg=${encodeStatusText("Edit file?")}`)}\n`,
     );
     const push = await promptPush();
+    expect(push.body).toContain("Edit file?");
     await write(`${reportStatusCommand("state=working:app=claude-code")}\n`);
     await sleep(800);
     expect(await notifier.answerPrompt(push.token, "allow")).toEqual({
