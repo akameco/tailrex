@@ -1,7 +1,7 @@
 import type { ServerWebSocket, WebSocketHandler } from "bun";
 import { isValidTcpPort, type ActivePortTarget } from "../web/src/core/ports";
 import { createGuards } from "./access";
-import { NO_STORE, badRequest } from "./http";
+import { NO_STORE, badRequest, forbidden } from "./http";
 import { createPortlessReader, type PortlessSnapshot } from "./portless";
 import {
   DEFAULT_PREVIEW_IDLE_PRUNE_MS,
@@ -289,6 +289,22 @@ export function rewriteUpstreamRequestHeaders(
     out.set("x-forwarded-proto", "https");
   }
   return out;
+}
+
+// The relay presents every upgrade to the dev server with the dev server's own
+// Origin, which defeats a dev server that guards its WebSocket by Origin, so the
+// browser's Origin has to be checked here. Browsers always send Origin on a
+// WebSocket handshake; a missing one is a non-browser client.
+function isAllowedWebSocketOrigin(
+  origin: string | null,
+  previewOrigin: string,
+  peerRoutes: readonly PeerRewriteRoute[],
+): boolean {
+  if (origin === null) return true;
+  return (
+    origin === previewOrigin ||
+    peerRoutes.some((peer) => peer.previewOrigin === origin)
+  );
 }
 
 function originPrefixesForTarget(
@@ -695,7 +711,30 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
         ? slotKeyOfHttps(activeRoute.httpsPort)
         : LOCAL_SLOT_KEY;
 
+      const previewOrigin = previewOriginOf(req);
+      const reqHostName = hostNameFromHeader(
+        req.headers.get("host") ?? URL.parse(req.url)?.host ?? null,
+      );
+      const peerRoutes: PeerRewriteRoute[] = activeRoute
+        ? [...routesByHttpsPort.values()]
+            .filter((other) => other.httpsPort !== activeRoute.httpsPort)
+            .map((other) => ({
+              port: other.port,
+              portlessHost: other.portlessHost,
+              previewOrigin: `https://${reqHostName}:${other.httpsPort}`,
+            }))
+        : [];
+
       if (req.headers.get("upgrade")?.toLowerCase() === "websocket") {
+        if (
+          !isAllowedWebSocketOrigin(
+            req.headers.get("origin"),
+            previewOrigin,
+            peerRoutes,
+          )
+        ) {
+          return forbidden("bad origin");
+        }
         const protocols = parseRequestedProtocols(
           req.headers.get("sec-websocket-protocol"),
         );
@@ -716,20 +755,6 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
         });
         return upgraded ? undefined : badRequest("expected a WebSocket");
       }
-
-      const previewOrigin = previewOriginOf(req);
-      const reqHostName = hostNameFromHeader(
-        req.headers.get("host") ?? URL.parse(req.url)?.host ?? null,
-      );
-      const peerRoutes: PeerRewriteRoute[] = activeRoute
-        ? [...routesByHttpsPort.values()]
-            .filter((other) => other.httpsPort !== activeRoute.httpsPort)
-            .map((other) => ({
-              port: other.port,
-              portlessHost: other.portlessHost,
-              previewOrigin: `https://${reqHostName}:${other.httpsPort}`,
-            }))
-        : [];
 
       const upstreamUrl = `http://${live.connectHost}:${live.port}${url.pathname}${url.search}`;
       const headers = rewriteUpstreamRequestHeaders(

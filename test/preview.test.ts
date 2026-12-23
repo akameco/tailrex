@@ -814,6 +814,138 @@ describe("multi-port and portless preview integration", () => {
     expect(preview.listActive()).toEqual([]);
   });
 
+  function openPreviewWebSocket(
+    previewPort: number,
+    headers: Record<string, string>,
+  ): Promise<"open" | "rejected"> {
+    return new Promise((resolve) => {
+      const ws = createUpstreamWebSocket(`ws://127.0.0.1:${previewPort}/hmr`, {
+        headers,
+      });
+      ws.onopen = () => {
+        ws.close(1000);
+        resolve("open");
+      };
+      ws.onerror = () => resolve("rejected");
+    });
+  }
+
+  test("WebSocket upgrades accept only the preview's own origin, peer previews, and clients without Origin", async () => {
+    const web = startEchoApp("web");
+    const api = startEchoApp("api");
+    const activePorts = new Map<number, ActivePortTarget>([
+      [web.port!, { port: web.port!, connectHost: "127.0.0.1", blockId: "b1" }],
+      [api.port!, { port: api.port!, connectHost: "127.0.0.1", blockId: "b2" }],
+    ]);
+    const portless: PortlessSnapshot = {
+      ...emptyPortlessSnapshot(),
+      routesByPort: new Map([
+        [
+          api.port!,
+          {
+            hostname: "api.myapp.localhost",
+            displayName: "api.myapp",
+            port: api.port!,
+          },
+        ],
+      ]),
+      proxyPorts: new Set([443]),
+      tls: true,
+    };
+    const preview = createPreviewService({
+      hostname: "127.0.0.1",
+      previewPort: 0,
+      previewHttpsPort: 7444,
+      tailrexHttpsPort: 7443,
+      excludedPorts: new Set([7298, 7299]),
+      allowedLogins: new Set(["alice@example.com"]),
+      stateDir: makeTempStateDir(),
+      pruneIntervalMs: 0,
+      tailscale: createFakeTailscale().adapter,
+      readPortless: () => portless,
+      findListeningPort: (port) => activePorts.get(port) ?? null,
+      refreshPorts: async () => {},
+    });
+    cleanups.push(() => preview.stop());
+
+    const tailnetHeaders = (httpsPort: number) => ({
+      host: `mac.tailnet.ts.net:${httpsPort}`,
+      "tailscale-user-login": "alice@example.com",
+      "x-forwarded-proto": "https",
+    });
+    const selWeb = await preview.selectPort(
+      { port: web.port!, blockId: "b1" },
+      new Request("https://mac.tailnet.ts.net:7443/", {
+        headers: tailnetHeaders(7443),
+      }),
+    );
+    const selApi = await preview.selectPort(
+      { port: api.port!, blockId: "b2" },
+      new Request("https://mac.tailnet.ts.net:7443/", {
+        headers: tailnetHeaders(7443),
+      }),
+    );
+    await preview.selectPort(
+      { port: web.port!, blockId: "b1" },
+      new Request("http://127.0.0.1:7298/", {
+        headers: { host: "127.0.0.1:7298" },
+      }),
+    );
+    if (!selWeb.ok || !selApi.ok) throw new Error("select failed");
+    const webOrigin = `https://mac.tailnet.ts.net:${selWeb.httpsPort!}`;
+    const localHost = `127.0.0.1:${preview.port}`;
+
+    const outcomes = {
+      sameOrigin: await openPreviewWebSocket(preview.port, {
+        ...tailnetHeaders(selWeb.httpsPort!),
+        origin: webOrigin,
+      }),
+      peerPreviewToPortless: await openPreviewWebSocket(preview.port, {
+        ...tailnetHeaders(selApi.httpsPort!),
+        origin: webOrigin,
+      }),
+      noOrigin: await openPreviewWebSocket(
+        preview.port,
+        tailnetHeaders(selWeb.httpsPort!),
+      ),
+      localSameOrigin: await openPreviewWebSocket(preview.port, {
+        host: localHost,
+        origin: `http://${localHost}`,
+      }),
+      crossSite: await openPreviewWebSocket(preview.port, {
+        ...tailnetHeaders(selWeb.httpsPort!),
+        origin: "https://evil.example",
+      }),
+      opaqueOrigin: await openPreviewWebSocket(preview.port, {
+        ...tailnetHeaders(selWeb.httpsPort!),
+        origin: "null",
+      }),
+      downgradedScheme: await openPreviewWebSocket(preview.port, {
+        ...tailnetHeaders(selWeb.httpsPort!),
+        origin: `http://mac.tailnet.ts.net:${selWeb.httpsPort!}`,
+      }),
+      unpublishedPort: await openPreviewWebSocket(preview.port, {
+        ...tailnetHeaders(selWeb.httpsPort!),
+        origin: "https://mac.tailnet.ts.net:7443",
+      }),
+      localCrossSite: await openPreviewWebSocket(preview.port, {
+        host: localHost,
+        origin: "https://evil.example",
+      }),
+    };
+    expect(outcomes).toEqual({
+      sameOrigin: "open",
+      peerPreviewToPortless: "open",
+      noOrigin: "open",
+      localSameOrigin: "open",
+      crossSite: "rejected",
+      opaqueOrigin: "rejected",
+      downgradedScheme: "rejected",
+      unpublishedPort: "rejected",
+      localCrossSite: "rejected",
+    });
+  });
+
   test("portless routes persist HTTPS port, rewrite Host/redirects/cookies, and rebind after restart", async () => {
     const stateDir = makeTempStateDir();
     const webApp1 = startEchoApp("web-v1");
