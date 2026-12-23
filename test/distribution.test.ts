@@ -18,8 +18,12 @@ import {
   isVtUpToDate,
 } from "../scripts/build-vt";
 import {
+  checkTailnetHttpsReachable,
   detectInstallMode,
+  diagnoseTailscaleServe,
+  formatQrOutput,
   formatSetupDoneMessage,
+  formatTailscaleServeFailure,
   migrateLegacyState,
 } from "../scripts/cli";
 import { renderFormula } from "../scripts/formula";
@@ -377,11 +381,15 @@ describe("scripts/cli & scripts/formula", () => {
     const url = "https://macbook-pro.tail12345.ts.net:7443/";
     const withQr = formatSetupDoneMessage(url, { showQr: true, color: true });
     expect(withQr).toContain("Scan the QR code or open");
+    expect(withQr).toContain("Safari (iOS) or Chrome (Android)");
+    expect(withQr).toContain("Add to Home Screen");
     expect(withQr).toContain(url);
     expect(withQr).toMatch(/[█▀▄]/);
 
     const withoutQr = formatSetupDoneMessage(url, { showQr: false });
-    expect(withoutQr).toContain(`Open \x1b[1m${url}\x1b[0m in Chrome`);
+    expect(withoutQr).toContain(
+      `Open \x1b[1m${url}\x1b[0m in Safari (iOS) or Chrome (Android)`,
+    );
     expect(withoutQr).not.toContain("Scan the QR code");
     expect(withoutQr).not.toMatch(/[█▀▄]/);
 
@@ -390,8 +398,160 @@ describe("scripts/cli & scripts/formula", () => {
       showQr: true,
       color: false,
     });
-    expect(fallback).toContain(`Open \x1b[1m${tooLong}\x1b[0m in Chrome`);
+    expect(fallback).toContain(
+      `Open \x1b[1m${tooLong}\x1b[0m in Safari (iOS) or Chrome (Android)`,
+    );
     expect(fallback).not.toContain("Scan the QR code");
+  });
+
+  test("formatTailscaleServeFailure extracts detail without version warnings and adds hints", () => {
+    const httpsMsg = formatTailscaleServeFailure({
+      tailscale: "tailscale",
+      httpsPort: "7443",
+      localUrl: "http://127.0.0.1:7298",
+      output:
+        'Warning: client version "1.106.7" != tailscaled server version "1.106.6"\nHTTPS is not enabled on your tailnet',
+    });
+    expect(httpsMsg).not.toContain("Warning: client version");
+    expect(httpsMsg).toContain("HTTPS is not enabled on your tailnet");
+    expect(httpsMsg).toContain("https://login.tailscale.com/admin/dns");
+    expect(httpsMsg).toContain(
+      "Try: tailscale serve --bg --https=7443 http://127.0.0.1:7298",
+    );
+
+    const conflictMsg = formatTailscaleServeFailure({
+      tailscale: "tailscale",
+      httpsPort: "7443",
+      localUrl: "http://127.0.0.1:7298",
+      output: "port 7443 is already in use",
+      envVar: "TAILREX_HTTPS_PORT",
+    });
+    expect(conflictMsg).toContain("TAILREX_HTTPS_PORT");
+    expect(conflictMsg).toContain("port 7443 is already in use");
+
+    const genericMsg = formatTailscaleServeFailure({
+      tailscale: "tailscale",
+      httpsPort: "7443",
+      localUrl: "http://127.0.0.1:7298",
+      output: "unexpected serve error",
+    });
+    expect(genericMsg).toContain("unexpected serve error");
+    expect(genericMsg).toContain(
+      "Try: tailscale serve --bg --https=7443 http://127.0.0.1:7298",
+    );
+  });
+
+  test("diagnoseTailscaleServe reports published, occupied, and missing states", () => {
+    const opts = {
+      httpsPort: "7443",
+      localUrl: "http://127.0.0.1:7298",
+      previewHttpsPort: "7444",
+      previewLocalUrl: "http://127.0.0.1:7299",
+    };
+
+    expect(
+      diagnoseTailscaleServe(
+        {
+          TCP: { "7443": { HTTPS: true }, "7444": { HTTPS: true } },
+          Web: {
+            "mac.ts.net:7443": {
+              Handlers: { "/": { Proxy: "http://127.0.0.1:7298" } },
+            },
+            "mac.ts.net:7444": {
+              Handlers: { "/": { Proxy: "http://127.0.0.1:7299" } },
+            },
+          },
+        },
+        opts,
+      ),
+    ).toEqual({
+      main: "published",
+      preview: "published",
+      previewPorts: [7444],
+    });
+
+    expect(
+      diagnoseTailscaleServe(
+        {
+          TCP: { "7443": { HTTPS: true } },
+          Web: {
+            "mac.ts.net:7443": {
+              Handlers: { "/": { Proxy: "http://127.0.0.1:9999" } },
+            },
+          },
+        },
+        opts,
+      ),
+    ).toEqual({
+      main: "occupied",
+      preview: "missing",
+      previewPorts: [],
+    });
+
+    expect(diagnoseTailscaleServe(null, opts)).toEqual({
+      main: "missing",
+      preview: "missing",
+      previewPorts: [],
+    });
+  });
+
+  test("formatQrOutput prints URL, QR, optional unpublished note, and falls back on long URL", () => {
+    const url = "https://macbook-pro.tail12345.ts.net:7443/";
+    const published = formatQrOutput(url, { color: false, published: true });
+    expect(published).toContain(url);
+    expect(published).toMatch(/[█▀▄]/);
+    expect(published).not.toContain("not currently publishing");
+
+    const unpublished = formatQrOutput(url, { color: false, published: false });
+    expect(unpublished).toContain("not currently publishing");
+
+    const tooLong = `https://${"a".repeat(300)}.ts.net:7443/`;
+    const fallback = formatQrOutput(tooLong, { color: false, published: true });
+    expect(fallback).toContain(tooLong);
+    expect(fallback).not.toMatch(/[█▀▄]/);
+  });
+
+  test("checkTailnetHttpsReachable accepts 200 and 403, retries failures, and never throws", async () => {
+    const url = "https://macbook-pro.tail12345.ts.net:7443/";
+    expect(
+      await checkTailnetHttpsReachable(url, {
+        fetchFn: async () => new Response("ok", { status: 200 }),
+        attempts: 1,
+        retryDelayMs: 0,
+      }),
+    ).toEqual({ ok: true, status: 200 });
+
+    expect(
+      await checkTailnetHttpsReachable(url, {
+        fetchFn: async () => new Response("forbidden", { status: 403 }),
+        attempts: 1,
+        retryDelayMs: 0,
+      }),
+    ).toEqual({ ok: true, status: 403 });
+
+    let calls = 0;
+    expect(
+      await checkTailnetHttpsReachable(url, {
+        fetchFn: async () => {
+          calls++;
+          if (calls === 1) throw new Error("tls handshake failed");
+          return new Response("ok", { status: 200 });
+        },
+        attempts: 3,
+        retryDelayMs: 0,
+      }),
+    ).toEqual({ ok: true, status: 200 });
+    expect(calls).toBe(2);
+
+    expect(
+      await checkTailnetHttpsReachable(url, {
+        fetchFn: async () => {
+          throw new Error("connection refused");
+        },
+        attempts: 2,
+        retryDelayMs: 0,
+      }),
+    ).toEqual({ ok: false, error: "connection refused" });
   });
 
   test("renderFormula outputs a valid Homebrew formula with wrapper and test", () => {
