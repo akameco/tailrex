@@ -16,7 +16,7 @@ import { watchForUpdates } from "./updates";
 import { offerInstallOnFirstVisit } from "./install-prompt";
 import { newSession } from "./actions";
 import { setUpGestures } from "./ui/gestures";
-import { renderKeybar, setUpKeybar } from "./ui/keybar";
+import { renderKeybar, renderContextKeybar, setUpKeybar } from "./ui/keybar";
 import {
   followVisualViewport,
   isMobileSidebarOpen,
@@ -47,6 +47,7 @@ function renderAll() {
   renderTopbar();
   renderStatus();
   renderSettings();
+  renderContextKeybar();
 }
 
 function scheduleRender() {

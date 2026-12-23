@@ -23,6 +23,7 @@ export class BlockFit {
       grid: Grid;
       cellPx: { width: number; height: number };
     } | null,
+    private readonly canResize?: () => boolean,
   ) {
     this.enabled = enabled;
   }
@@ -88,6 +89,7 @@ export class BlockFit {
       });
       this.#owned = true;
     }
+    if (this.canResize && !this.canResize()) return;
     if (
       this.reportedSize?.cols === grid.cols &&
       this.reportedSize.rows === grid.rows

@@ -6,6 +6,7 @@ import {
   type ResolvedPort,
   type SessionPortsResult,
 } from "./core/ports";
+import { isRemoteBlock } from "./core/rex-capabilities";
 import { $, h } from "./dom";
 import { t } from "./i18n";
 import type { SessionEntry } from "./store";
@@ -125,7 +126,7 @@ export function getSessionPorts(): SessionPortsResult {
   if (!current) return { visible: [], other: [] };
   const session = store.session(current.sessionId);
   if (!session) return { visible: [], other: [] };
-  return collectSessionPorts({
+  const result = collectSessionPorts({
     session,
     portsByBlock: store.ports,
     currentWindowId: current.windowId,
@@ -133,6 +134,12 @@ export function getSessionPorts(): SessionPortsResult {
     excludedPorts: portlessProxyPorts,
     portlessByPort,
   });
+  const isLocal = (item: ResolvedPort) =>
+    !isRemoteBlock(store.findBlock(item.blockId)?.block, store.serverHostId);
+  return {
+    visible: result.visible.filter(isLocal),
+    other: result.other.filter(isLocal),
+  };
 }
 
 function findActivePreview(

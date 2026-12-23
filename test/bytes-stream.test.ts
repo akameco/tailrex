@@ -9,7 +9,11 @@ import {
   type SessionCreated,
   type SocketFactory,
 } from "../web/src/rex";
-import { DownloadError, downloadBytes } from "../web/src/rex-bytes";
+import {
+  DownloadError,
+  downloadBytes,
+  uploadBytes,
+} from "../web/src/rex-bytes";
 
 type MockSocket = {
   protocol: string;
@@ -174,6 +178,73 @@ describe("downloadBytes (unit)", () => {
       ac.abort();
       await expect(promise).rejects.toMatchObject({ name: "AbortError" });
       expect(sock.closedWith?.code).toBe(1000);
+    }
+  });
+});
+
+describe("uploadBytes (unit)", () => {
+  const ticket = new Uint8Array(16)
+    .fill(0xcd)
+    .toBase64({ alphabet: "base64url", omitPadding: true });
+
+  test("sends hello, splits payload into 64 KiB chunks, sends empty EOF frame, and resolves on close 1000", async () => {
+    const { makeSocket, socket } = createMockSocketFactory();
+    const payload = new Uint8Array(70 * 1024);
+    payload.fill(0x42);
+    const progress: [number, number][] = [];
+    const promise = uploadBytes("ws://localhost/api/data", ticket, payload, {
+      makeSocket,
+      onProgress: (sent, total) => progress.push([sent, total]),
+    });
+
+    const sock = socket();
+    expect(sock.protocol).toBe("rex.data.bytes.v1");
+    sock.emitOpen();
+    expect(sock.sent).toHaveLength(1);
+    expect(sock.sent[0]![0]).toBe(0x01);
+
+    sock.emitBytes(makeWelcomeFrame());
+    sock.emitClose(1000);
+    await promise;
+
+    // 1 hello + 2 data chunks + 1 empty EOF frame
+    expect(sock.sent).toHaveLength(4);
+    expect(sock.sent[1]!.byteLength).toBe(64 * 1024);
+    expect(sock.sent[2]!.byteLength).toBe(6 * 1024);
+    expect(sock.sent[3]!.byteLength).toBe(0);
+    expect(progress).toEqual([
+      [64 * 1024, 70 * 1024],
+      [70 * 1024, 70 * 1024],
+    ]);
+  });
+
+  test("rejects on REJECT frame and abort signal", async () => {
+    {
+      const { makeSocket, socket } = createMockSocketFactory();
+      const promise = uploadBytes(
+        "ws://localhost/api/data",
+        ticket,
+        new Uint8Array([1, 2, 3]),
+        { makeSocket },
+      );
+      const sock = socket();
+      sock.emitOpen();
+      sock.emitBytes(new Uint8Array([0x82, 3]));
+      await expect(promise).rejects.toThrow("rejected (3)");
+    }
+    {
+      const { makeSocket, socket } = createMockSocketFactory();
+      const ac = new AbortController();
+      const promise = uploadBytes(
+        "ws://localhost/api/data",
+        ticket,
+        new Uint8Array([1, 2, 3]),
+        { makeSocket, signal: ac.signal },
+      );
+      const sock = socket();
+      sock.emitOpen();
+      ac.abort();
+      await expect(promise).rejects.toMatchObject({ name: "AbortError" });
     }
   });
 });

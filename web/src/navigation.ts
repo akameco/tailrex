@@ -15,6 +15,10 @@ import {
   type TransitionDirection,
 } from "./core/pane-transition";
 import { fontFamilyFor } from "./core/fonts";
+import {
+  hostLabelForBlock,
+  supportsPluginRestart,
+} from "./core/rex-capabilities";
 import { $ } from "./dom";
 import { fontReadySoon, loadFont } from "./fonts";
 import { t } from "./i18n";
@@ -38,6 +42,7 @@ import {
   prepareSidebarForSwipe,
   setSidebarSwipeProgress,
 } from "./ui/layout";
+import { attempt, toast } from "./ui/overlay";
 import { clearSelection, copyFromApp } from "./ui/selection";
 import {
   flashPaneMinimap,
@@ -159,6 +164,25 @@ export const paneManager = new PaneManager({
       getBottomClearance: () => {
         const dock = $("#bottom-dock");
         return dock.hidden ? 0 : dock.offsetHeight || 38;
+      },
+      getBlockInfo: () => store.findBlock(target.blockId)?.block,
+      getCatalog: () => store.catalog,
+      getHostLabel: (block) =>
+        hostLabelForBlock(block, store.hosts, store.serverHostId),
+      canRestartPlugin: (pluginName) =>
+        supportsPluginRestart(rex.negotiatedApiRevision, store.plugins) &&
+        store.plugins.some((plugin) => plugin.name === pluginName),
+      onRestartPlugin: (pluginName) => {
+        void attempt(t("プラグインの再起動", "Restarting plugin"), async () => {
+          await rex.call("server.plugin_restart", { name: pluginName });
+          toast(
+            t(
+              `プラグイン「${pluginName}」を再起動しています`,
+              `Restarting plugin “${pluginName}”`,
+            ),
+          );
+          void store.refreshServerStatus();
+        });
       },
       onExit: () => {},
     });
@@ -298,6 +322,7 @@ export function reconcile() {
       }
     }
     paneManager.prune(alive);
+    paneManager.syncBlockStates();
     let prunedLastBlock = false;
     for (const [windowId, blockId] of lastBlockByWindow) {
       if (!aliveWindows.has(windowId) || !alive.has(blockId)) {

@@ -15,6 +15,7 @@ import {
   pickTabStackTools,
 } from "../core/dock";
 import { computeContainerScrollLeft } from "../core/pill-scroll";
+import { blockHasMethod, hasExtendedBlocks } from "../core/rex-capabilities";
 import { dotStatusOf, worstDotStatus } from "../core/status-dot";
 import { TOOL_META, type ToolId } from "../core/tool-icon";
 import { $, h } from "../dom";
@@ -37,10 +38,13 @@ import {
 } from "../store";
 import { renderAttachSheet, setUpAttachSheet } from "../uploads";
 import { onViewportChange } from "./layout";
+import { hasBlockActionsForCurrent, renderBlockActions } from "./block-actions";
+import { openBlockPicker } from "./block-picker";
 import { closeMenu, isMenuOpenFrom, toggleMenu } from "./overlay";
 import { renderSnippetsSheet, setUpSnippetsSheet } from "./snippets";
 import { syncPaneMinimapIfVisible } from "./pane-minimap";
 import {
+  blockHostLabel,
   blockName,
   blockTool,
   statusOf,
@@ -73,8 +77,11 @@ function renderTitle(
   const activeTool = app.current?.blockId
     ? blockTool(app.current.blockId)
     : windowTool(window);
+  const hostLabel = app.current?.blockId
+    ? blockHostLabel(app.current.blockId)
+    : null;
   const title = windowName(window, windowIndex);
-  const key = `${sessionName}\0${window.window_id}\0${title}\0${activeTool}`;
+  const key = `${sessionName}\0${window.window_id}\0${title}\0${activeTool}\0${hostLabel ?? ""}`;
   if (key === renderedTitleKey) return;
   renderedTitleKey = key;
   $("#title").replaceChildren(
@@ -83,6 +90,7 @@ function renderTitle(
       { className: "title-heading" },
       toolIcon(activeTool),
       h("span", { className: "title-primary" }, title),
+      hostLabel && h("span", { className: "host-badge" }, `@${hostLabel}`),
     ),
     h("span", { className: "title-sep" }, " / "),
     h("span", { className: "title-secondary" }, sessionName),
@@ -128,6 +136,8 @@ export function closeDockPopovers() {
     "#action-dial",
     "#attach-popover",
     "#snippets-popover",
+    "#block-picker-popover",
+    "#block-actions-popover",
     "#settings-popover",
     "#menu",
   ]) {
@@ -514,6 +524,8 @@ function renderBottomDock(
     triggerDot.className = `tab-trigger-dot dot dot-${otherStatus.status}`;
 
   renderPreviewButton();
+  $("#dock-new-block").hidden = !hasExtendedBlocks(store.catalog);
+  $("#dock-block-actions").hidden = !hasBlockActionsForCurrent();
 
   const paneControls = $("#pane-controls");
   const blocks = window ? orderedBlocks(window) : [];
@@ -532,14 +544,16 @@ function renderBottomDock(
       ...blocks.map((block, i) => {
         const tool = blockTool(block.block_id);
         const status = dotStatusOf(statusOf(block.block_id));
+        const hostLabel = blockHostLabel(block.block_id);
         const label = `${i + 1}: ${blockName(block.block_id, block.label)}`;
+        const title = `${label} · ${TOOL_META[tool].label}${hostLabel ? ` · @${hostLabel}` : ""}`;
         return h(
           "button",
           {
             type: "button",
             className: "dock-pane-btn",
             "aria-label": label,
-            title: `${label} · ${TOOL_META[tool].label}`,
+            title,
             "data-block-id": block.block_id,
             "data-badge-key": badgeKey(tool, status),
             onpointerdown: (e: Event) => e.preventDefault(),
@@ -560,7 +574,8 @@ function renderBottomDock(
       const status = dotStatusOf(statusOf(block.block_id));
       const bKey = badgeKey(tool, status);
       const label = `${i + 1}: ${blockName(block.block_id, block.label)}`;
-      const title = `${label} · ${TOOL_META[tool].label}`;
+      const hostLabel = blockHostLabel(block.block_id);
+      const title = `${label} · ${TOOL_META[tool].label}${hostLabel ? ` · @${hostLabel}` : ""}`;
       if (btn.ariaLabel !== label) btn.ariaLabel = label;
       if (btn.title !== title) btn.title = title;
       if (btn.dataset.badgeKey !== bKey) {
@@ -729,6 +744,10 @@ export function setUpPaneMenu() {
   const attachPopover = $("#attach-popover");
   const snippetsTrigger = $<HTMLButtonElement>("#dock-snippets");
   const snippetsPopover = $("#snippets-popover");
+  const newBlockTrigger = $<HTMLButtonElement>("#dock-new-block");
+  const blockPickerPopover = $("#block-picker-popover");
+  const blockActionsTrigger = $<HTMLButtonElement>("#dock-block-actions");
+  const blockActionsPopover = $("#block-actions-popover");
 
   tabTrigger.addEventListener("pointerdown", (e) => e.preventDefault());
   actionTrigger.addEventListener("pointerdown", (e) => e.preventDefault());
@@ -745,6 +764,10 @@ export function setUpPaneMenu() {
       positionDockPopover(attachPopover, actionTrigger, "right", 296);
     if (snippetsPopover.matches(":popover-open"))
       positionDockPopover(snippetsPopover, actionTrigger, "right", 296);
+    if (blockPickerPopover.matches(":popover-open"))
+      positionDockPopover(blockPickerPopover, actionTrigger, "right", 316);
+    if (blockActionsPopover.matches(":popover-open"))
+      positionDockPopover(blockActionsPopover, actionTrigger, "right", 316);
   };
 
   tabPopover.addEventListener("beforetoggle", (e) => {
@@ -792,6 +815,18 @@ export function setUpPaneMenu() {
     if ((e as ToggleEvent).newState !== "open") renderSnippetsSheet(true);
   });
 
+  blockPickerPopover.addEventListener("beforetoggle", (e) => {
+    if ((e as ToggleEvent).newState === "open") {
+      positionDockPopover(blockPickerPopover, actionTrigger, "right", 316);
+    }
+  });
+  blockActionsPopover.addEventListener("beforetoggle", (e) => {
+    if ((e as ToggleEvent).newState === "open") {
+      void renderBlockActions();
+      positionDockPopover(blockActionsPopover, actionTrigger, "right", 316);
+    }
+  });
+
   onViewportChange(positionOpenSheets);
   $("#tab-add-btn").addEventListener("click", () => {
     const session = app.current
@@ -800,15 +835,38 @@ export function setUpPaneMenu() {
     if (session) void newWindow(session);
     closeDockPopovers();
   });
-  $("#pane-add-btn").addEventListener(
-    "click",
-    () => void splitPane("horizontal"),
-  );
+  const paneAddBtn = $("#pane-add-btn");
+  let paneAddLongPress: ReturnType<typeof setTimeout> | undefined;
+  let paneAddLongPressed = false;
+  paneAddBtn.addEventListener("pointerdown", () => {
+    paneAddLongPressed = false;
+    clearTimeout(paneAddLongPress);
+    if (!hasExtendedBlocks(store.catalog)) return;
+    paneAddLongPress = setTimeout(() => {
+      paneAddLongPressed = true;
+      tryVibrate(10);
+      openBlockPicker(actionTrigger);
+    }, 450);
+  });
+  for (const ev of ["pointerup", "pointercancel", "pointerleave"] as const) {
+    paneAddBtn.addEventListener(ev, () => clearTimeout(paneAddLongPress));
+  }
+  paneAddBtn.addEventListener("click", () => {
+    if (paneAddLongPressed) {
+      paneAddLongPressed = false;
+      return;
+    }
+    void splitPane("horizontal");
+  });
   const dockPreview = $("#dock-preview");
   setPreviewConfigListener(() => renderPreviewButton());
   dockPreview.addEventListener("pointerdown", (e) => e.preventDefault());
   attachTrigger.addEventListener("pointerdown", (e) => e.preventDefault());
   snippetsTrigger.addEventListener("pointerdown", (e) => e.preventDefault());
+  newBlockTrigger.addEventListener("pointerdown", (e) => e.preventDefault());
+  blockActionsTrigger.addEventListener("pointerdown", (e) =>
+    e.preventDefault(),
+  );
   dockPreview.addEventListener("click", () => {
     if (actionDial.matches(":popover-open")) actionDial.hidePopover();
     openPreviewMenu(actionTrigger);
@@ -820,6 +878,14 @@ export function setUpPaneMenu() {
   snippetsTrigger.addEventListener("click", () => {
     if (actionDial.matches(":popover-open")) actionDial.hidePopover();
     snippetsPopover.showPopover({ source: actionTrigger });
+  });
+  newBlockTrigger.addEventListener("click", () => {
+    if (actionDial.matches(":popover-open")) actionDial.hidePopover();
+    openBlockPicker(actionTrigger);
+  });
+  blockActionsTrigger.addEventListener("click", () => {
+    if (actionDial.matches(":popover-open")) actionDial.hidePopover();
+    blockActionsPopover.showPopover({ source: actionTrigger });
   });
   $("#attention-jump").addEventListener("click", () => {
     if (nextAttentionTarget) {
@@ -928,17 +994,37 @@ export function setUpPaneMenu() {
 
   $("#pane-menu").addEventListener("click", (e) => {
     const anchor = e.currentTarget as HTMLElement;
+    const currentBlock = app.current
+      ? store.findBlock(app.current.blockId)?.block
+      : undefined;
+    const canClear =
+      !currentBlock || blockHasMethod(currentBlock, "clear", store.catalog);
+    const extended = hasExtendedBlocks(store.catalog);
     toggleMenu(anchor, [
       {
         label: t("右に分割", "Split right"),
         run: () => splitPane("horizontal"),
       },
       { label: t("下に分割", "Split down"), run: () => splitPane("vertical") },
+      extended && {
+        label: t("ブロックを開く…", "Open block…"),
+        run: () => openBlockPicker(anchor),
+      },
+      hasBlockActionsForCurrent() && {
+        label: t("ブロック操作…", "Block actions…"),
+        run: () => {
+          void renderBlockActions();
+          blockActionsPopover.showPopover({ source: actionTrigger });
+        },
+      },
       {
         label: t("開発サーバーを開く…", "Open dev server…"),
         run: () => openAllPortsMenu(anchor),
       },
-      { label: t("画面をクリア", "Clear screen"), run: clearScreen },
+      canClear && {
+        label: t("画面をクリア", "Clear screen"),
+        run: clearScreen,
+      },
       { label: t("再読み込み", "Reload"), run: reloadApp },
       null,
       {

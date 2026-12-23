@@ -441,6 +441,14 @@
             ✕
           </button>
         </div>
+        <div
+          id="kb-context-bar"
+          class="kb-context-bar"
+          role="toolbar"
+          aria-label="ブロックのクイックキー"
+          data-en-label="Block quick keys"
+          hidden
+        ></div>
         <nav
           id="keybar"
           aria-label="補助キー"
@@ -552,6 +560,58 @@
                 stroke-linecap="round"
                 stroke-linejoin="round"
               />
+            </svg>
+          </span>
+        </button>
+        <button
+          id="dock-new-block"
+          type="button"
+          class="dial-item dial-item-new-block"
+          hidden
+          aria-label="ブロックを追加"
+          title="ブロックを追加"
+          data-en-label="New block"
+        >
+          <span class="dial-label" data-en="New block">ブロックを追加</span>
+          <span class="dial-fab" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+              <path
+                d="M12 3.5 19.5 7.8v8.4L12 20.5l-7.5-4.3V7.8L12 3.5Z"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.85"
+                stroke-linejoin="round"
+              />
+              <path
+                d="M12 9v6M9 12h6"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.85"
+                stroke-linecap="round"
+              />
+            </svg>
+          </span>
+        </button>
+        <button
+          id="dock-block-actions"
+          type="button"
+          class="dial-item dial-item-block-actions"
+          hidden
+          aria-label="ブロック操作"
+          title="ブロック操作"
+          data-en-label="Block actions"
+        >
+          <span class="dial-label" data-en="Block actions">ブロック操作</span>
+          <span class="dial-fab" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+              <path
+                d="M4 7h16M4 12h16M4 17h10"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.85"
+                stroke-linecap="round"
+              />
+              <circle cx="18" cy="17" r="2" fill="currentColor" />
             </svg>
           </span>
         </button>
@@ -671,6 +731,36 @@
           </div>
         </header>
         <div id="snippets-list" class="snippets-list"></div>
+      </div>
+    </div>
+    <div
+      id="block-picker-popover"
+      popover
+      aria-label="ブロックを追加"
+      data-en-label="New block"
+    >
+      <div class="dock-sheet block-sheet glass-surface">
+        <header class="dock-sheet-head">
+          <span class="dock-sheet-title" data-en="New block"
+            >ブロックを追加</span
+          >
+        </header>
+        <div id="block-picker-body" class="block-sheet-body"></div>
+      </div>
+    </div>
+    <div
+      id="block-actions-popover"
+      popover
+      aria-label="ブロック操作"
+      data-en-label="Block actions"
+    >
+      <div class="dock-sheet block-sheet glass-surface">
+        <header class="dock-sheet-head">
+          <span class="dock-sheet-title" data-en="Block actions"
+            >ブロック操作</span
+          >
+        </header>
+        <div id="block-actions-list" class="block-sheet-list"></div>
       </div>
     </div>
     <dialog
@@ -835,6 +925,35 @@
           <span class="fileview-dock-label" data-en="Share">共有</span>
         </button>
         <button
+          id="fileview-open-rex"
+          type="button"
+          class="fileview-dock-btn"
+          hidden
+          aria-label="Rex ペインで開く"
+          title="Rex ペインで開く"
+          data-en-label="Open in Rex pane"
+        >
+          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+            <rect
+              x="3.5"
+              y="4.5"
+              width="17"
+              height="15"
+              rx="2.5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.85"
+            />
+            <path
+              d="M12 4.5v15"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.85"
+            />
+          </svg>
+          <span class="fileview-dock-label" data-en="Rex">Rex</span>
+        </button>
+        <button
           id="fileview-save"
           type="button"
           class="fileview-dock-btn fileview-dock-primary"
@@ -960,6 +1079,12 @@
               Mac を使う間は、Mac の大きさに戻ります。
             </p>
           </section>
+          <section id="plugins-section" class="setting-section" hidden>
+            <h3 class="setting-heading" data-en="Block plugins">
+              Block プラグイン
+            </h3>
+            <div id="plugins-list" class="setting-group"></div>
+          </section>
           <section class="setting-section">
             <h3 class="setting-heading" data-en="General">一般</h3>
             <div class="setting-group">
@@ -981,6 +1106,10 @@
                   <option value="en">English</option>
                 </select>
               </label>
+              <div id="server-version-row" class="setting" hidden>
+                <span data-en="Rex Server">Rex Server</span>
+                <span id="server-version-value" class="setting-value"></span>
+              </div>
             </div>
           </section>
         </div>

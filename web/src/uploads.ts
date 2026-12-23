@@ -1,5 +1,22 @@
-import { app, errorText, rex, store, type PaneTarget } from "./app";
+import {
+  DATA_URL,
+  app,
+  blockMethod,
+  errorText,
+  rex,
+  store,
+  type PaneTarget,
+} from "./app";
+import {
+  FILE_VIEWER_FLAVOR,
+  blockDropTypes,
+  blockHasMethod,
+  isRemoteBlock,
+  supportsFsUpload,
+} from "./core/rex-capabilities";
 import { FILE_NAME_HEADER, SHARE_CACHE, isSharedText } from "./core/share";
+import { createTarArchive } from "./core/tar";
+import { uploadBytes } from "./rex-bytes";
 import {
   buildDeliverySteps,
   CAMERA_PICKER_OPTIONS,
@@ -67,9 +84,146 @@ function uploadResultMessage(total: number, inlineCount: number): string {
   return t(`${total} 個のファイルを貼り付けました`, `Pasted ${total} files`);
 }
 
+async function uploadFilesToFsBrowser(target: PaneTarget, files: File[]) {
+  const entries = await Promise.all(
+    files.map(async (file) => ({
+      name: file.name || "file",
+      bytes: new Uint8Array(await file.arrayBuffer()),
+      mtimeMs: file.lastModified || Date.now(),
+    })),
+  );
+  const archive = createTarArchive(entries);
+  const totalContentBytes = entries.reduce(
+    (sum, entry) => sum + entry.bytes.byteLength,
+    0,
+  );
+  const ref = `upload:${crypto.randomUUID()}`;
+  toast(
+    files.length > 1
+      ? t(
+          `${files.length} 個のファイルをアップロード中…`,
+          `Uploading ${files.length} files…`,
+        )
+      : t(`アップロード中: ${files[0]!.name}`, `Uploading ${files[0]!.name}`),
+  );
+  try {
+    const meta = (await blockMethod(target, "upload_begin", {
+      ref,
+      path: "",
+      roots: entries.length,
+      entries: entries.length,
+      size: totalContentBytes,
+    })) as { ticket?: string; path?: string };
+    if (!meta?.ticket) throw new UploadError("missing upload ticket");
+    await uploadBytes(DATA_URL, meta.ticket, archive);
+    toast(
+      meta.path
+        ? t(`保存しました: ${meta.path}`, `Saved to ${meta.path}`)
+        : t("アップロードしました", "Uploaded"),
+    );
+  } catch (error) {
+    toast(
+      t(
+        `送れませんでした: ${errorText(error)}`,
+        `Couldn't send (${errorText(error)})`,
+      ),
+    );
+  }
+}
+
+async function uploadFilesToViewer(target: PaneTarget, files: File[]) {
+  const file = files[0]!;
+  toast(sendingMessage(file, 0, 1));
+  try {
+    const path = await upload(file);
+    await blockMethod(target, "drop", {
+      items: [
+        {
+          kind: "file",
+          name: file.name || "file",
+          ...(file.type && { mime: file.type.split(";")[0]!.trim() }),
+          size: file.size,
+          path,
+        },
+      ],
+    });
+    toast(
+      t(
+        `ビューアーに表示しました: ${file.name}`,
+        `Opened in viewer: ${file.name}`,
+      ),
+    );
+  } catch (error) {
+    toast(
+      t(
+        `送れませんでした: ${file.name}（${errorText(error)}）`,
+        `Couldn't send ${file.name} (${errorText(error)})`,
+      ),
+    );
+  }
+}
+
+async function uploadFilesToRemoteTerminal(target: PaneTarget, files: File[]) {
+  const batch = files.length > 1 ? crypto.randomUUID() : undefined;
+  for (const [index, file] of files.entries()) {
+    toast(sendingMessage(file, index, files.length));
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const ref = `upload:${crypto.randomUUID()}`;
+      const meta = (await blockMethod(target, "upload_begin", {
+        ref,
+        name: file.name || "file",
+        size: bytes.byteLength,
+        ...(batch && { batch, index, count: files.length }),
+      })) as { ticket?: string };
+      if (!meta?.ticket) throw new UploadError("missing upload ticket");
+      await uploadBytes(DATA_URL, meta.ticket, bytes);
+    } catch (error) {
+      toast(
+        t(
+          `送れませんでした: ${file.name}（${errorText(error)}）`,
+          `Couldn't send ${file.name} (${errorText(error)})`,
+        ),
+      );
+      return;
+    }
+  }
+  toast(
+    files.length > 1
+      ? t(
+          `${files.length} 個のファイルを送り、パスを貼り付けました`,
+          `Sent ${files.length} files and pasted their paths`,
+        )
+      : t(
+          "ファイルを送り、パスを貼り付けました",
+          "Sent the file and pasted its path",
+        ),
+  );
+}
+
 export async function uploadFiles(files: File[]) {
   const target = app.current;
   if (!target || !files.length) return;
+  const block = store.findBlock(target.blockId)?.block;
+  if (supportsFsUpload(block, store.catalog)) {
+    await uploadFilesToFsBrowser(target, files);
+    return;
+  }
+  if (
+    block?.flavor === FILE_VIEWER_FLAVOR &&
+    !isRemoteBlock(block, store.serverHostId) &&
+    blockDropTypes(block, store.catalog).includes("file")
+  ) {
+    await uploadFilesToViewer(target, files);
+    return;
+  }
+  if (
+    isRemoteBlock(block, store.serverHostId) &&
+    blockHasMethod(block, "upload_begin", store.catalog)
+  ) {
+    await uploadFilesToRemoteTerminal(target, files);
+    return;
+  }
   const tool = blockTool(target.blockId);
   const aiTui = isAiTuiTool(tool);
   const items: PreparedUpload[] = [];
@@ -430,5 +584,20 @@ export async function receiveShare() {
   await Promise.all(requests.map((request) => cache.delete(request)));
   if (confirmed === null) return;
   if (files.length) await uploadFiles(files);
-  if (text) sink.paste(text);
+  if (text) {
+    const block = store.findBlock(target.blockId)?.block;
+    if (
+      block?.flavor === FILE_VIEWER_FLAVOR &&
+      blockDropTypes(block, store.catalog).includes("text/plain")
+    ) {
+      const encoded = Uint8Array.from(
+        new TextEncoder().encode(text),
+      ).toBase64();
+      await blockMethod(target, "drop", {
+        items: [{ kind: "data", mime: "text/plain", data: encoded }],
+      }).catch(() => sink.paste(text));
+    } else {
+      sink.paste(text);
+    }
+  }
 }

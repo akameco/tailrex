@@ -8,6 +8,7 @@ import {
 } from "./app";
 import type { BlocksCreated, SessionCreated, WindowCreated } from "./rex";
 import type { BlockProcess } from "./core/model";
+import { FS_BROWSER_FLAVOR, blockHasMethod } from "./core/rex-capabilities";
 import { lastTabPane, paneWorkingDirectory } from "./core/working-directory";
 import { t } from "./i18n";
 import { expandSession, paneManager, select } from "./navigation";
@@ -15,6 +16,25 @@ import type { SessionEntry, WindowView } from "./store";
 import { attempt, dialog } from "./ui/overlay";
 
 const SHELL_LAYOUT = { block: { flavor: SHELL_FLAVOR } };
+
+export type OpenBlockPlacement = "horizontal" | "vertical" | "window";
+
+export type OpenBlockInput = {
+  flavor: string;
+  placement: OpenBlockPlacement;
+  options?: Record<string, unknown>;
+  host?: string;
+  label?: string;
+  sessionId?: string;
+};
+
+export type OpenItemSpec = {
+  kind: "file" | "directory";
+  path: string;
+  name?: string;
+  mime?: string;
+  size?: number;
+};
 
 async function askName(title: string, current: string) {
   const name = (
@@ -88,10 +108,101 @@ function shellLayoutIn(cwd: string | undefined) {
 
 async function workingDirectoryOf(target: PaneTarget | undefined) {
   if (!target) return undefined;
+  const block = store.findBlock(target.blockId)?.block;
+  if (!blockHasMethod(block, "process", store.catalog)) return undefined;
   const process = (await blockMethod(target, "process").catch(
     () => null,
   )) as BlockProcess | null;
   return paneWorkingDirectory(process);
+}
+
+export async function openBlock(input: OpenBlockInput) {
+  const target = app.current;
+  const sessionId = input.sessionId ?? target?.sessionId;
+  if (!sessionId) return;
+  await attempt(t("ブロックの作成", "Opening block"), async () => {
+    const options: Record<string, unknown> = { ...(input.options ?? {}) };
+    if (
+      (input.flavor === SHELL_FLAVOR || input.flavor === FS_BROWSER_FLAVOR) &&
+      target &&
+      !options.cwd &&
+      !options.working_dir &&
+      !input.host
+    ) {
+      const cwd = await workingDirectoryOf(target);
+      if (cwd) {
+        if (input.flavor === FS_BROWSER_FLAVOR) options.working_dir = cwd;
+        else options.cwd = cwd;
+      }
+    }
+    const blockSpec: Record<string, unknown> = { flavor: input.flavor };
+    if (Object.keys(options).length > 0) blockSpec.options = options;
+    if (input.label?.trim()) blockSpec.label = input.label.trim();
+    if (input.host) blockSpec.host = input.host;
+    const layout = { block: blockSpec };
+
+    if (
+      input.placement === "window" ||
+      !target ||
+      target.sessionId !== sessionId
+    ) {
+      const { window_id } = await rex.call<WindowCreated>(
+        "session.new_window",
+        {
+          session_id: sessionId,
+          layout,
+        },
+      );
+      await store.refreshSession(sessionId);
+      expandSession(sessionId);
+      select(sessionId, window_id, undefined, { focusOnMac: true });
+      return;
+    }
+
+    const created = await rex.call<BlocksCreated>("session.new_split", {
+      session_id: sessionId,
+      anchor_id: target.blockId,
+      direction: input.placement,
+      side: "after",
+      layout,
+      focus: true,
+    });
+    await store.refreshSession(sessionId);
+    select(
+      sessionId,
+      target.windowId,
+      created.block_ids?.[0] ?? created.block_id,
+      { focusOnMac: true },
+    );
+  });
+}
+
+export async function openItemsInRex(
+  target: PaneTarget,
+  items: readonly OpenItemSpec[],
+  options: { withFlavor?: string; direction?: "horizontal" | "vertical" } = {},
+): Promise<string | null> {
+  let createdBlockId: string | null = null;
+  await attempt(t("Rex ペインで開く", "Opening in Rex pane"), async () => {
+    const result = await rex.call<{ block_id?: string; block_ids?: string[] }>(
+      "session.open_items",
+      {
+        session_id: target.sessionId,
+        opener: target.blockId,
+        items,
+        ...(options.withFlavor && { with: options.withFlavor }),
+        ...(options.direction && { direction: options.direction }),
+      },
+    );
+    createdBlockId = result.block_id ?? result.block_ids?.[0] ?? null;
+    await store.refreshSession(target.sessionId);
+    if (createdBlockId) {
+      select(target.sessionId, target.windowId, createdBlockId, {
+        focusOnMac: true,
+      });
+    }
+  });
+  return createdBlockId;
 }
 
 export function newWindow(session: SessionEntry) {

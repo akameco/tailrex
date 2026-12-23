@@ -1,10 +1,13 @@
-import { app, rex, type PaneTarget } from "./app";
+import { app, rex, store, type PaneTarget } from "./app";
 import { InputQueue, type PendingInput } from "./core/input-queue";
+import { supportsTerminalInput } from "./core/rex-capabilities";
 import { $ } from "./dom";
 import { InputController, type InputSink, type KeySpec } from "./input";
 import type { TerminalView } from "./terminal-view";
 import { isTouchScreen } from "./ui/layout";
 import { clearSelection } from "./ui/selection";
+
+const ENTER_CODEPOINT = 13;
 
 function deliver(input: PendingInput, { sessionId, blockId }: PaneTarget) {
   const pane = { session_id: sessionId, block_id: blockId };
@@ -59,6 +62,27 @@ export const pressKey = (key: string, mods = "", codepoint = 0) =>
     text: "",
     unshifted_codepoint: codepoint,
   } satisfies KeySpec);
+
+export function submitText(text: string) {
+  const target = app.current;
+  if (!target) return;
+  const block = store.findBlock(target.blockId)?.block;
+  if (supportsTerminalInput(block, store.catalog)) {
+    clearSelection();
+    if (app.view && !app.view.atBottom) app.view.scrollToBottom();
+    void rex
+      .call("block.method", {
+        session_id: target.sessionId,
+        block_id: target.blockId,
+        method: "input",
+        args: { parts: [{ paste: text }, { key: "enter" }] },
+      })
+      .catch(() => {});
+    return;
+  }
+  sink.text(text);
+  pressKey("enter", "", ENTER_CODEPOINT);
+}
 
 export const imeField = () => $<HTMLTextAreaElement>("#ime");
 

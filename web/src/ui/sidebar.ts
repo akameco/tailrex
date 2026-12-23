@@ -8,6 +8,7 @@ import {
 } from "../actions";
 import { app, rex, store } from "../app";
 import { filterSessions } from "../core/sidebar-filter";
+import { hasExtendedBlocks } from "../core/rex-capabilities";
 import { worstDotStatus } from "../core/status-dot";
 import { TOOL_META } from "../core/tool-icon";
 import { $, cx, h } from "../dom";
@@ -15,10 +16,12 @@ import { t } from "../i18n";
 import { isSessionExpanded, select, toggleExpanded } from "../navigation";
 import { orderedBlocks, type SessionEntry, type WindowView } from "../store";
 import { saveSettings, settings } from "../settings";
+import { openBlockPicker } from "./block-picker";
 import { isSidebarVisible, onSidebarOpen } from "./layout";
 import { type MenuItem, toggleMenu } from "./overlay";
 import { renderStatusList } from "./status-list";
 import {
+  blockHostLabel,
   blockTool,
   statusLine,
   statusOf,
@@ -207,6 +210,13 @@ function sessionHeader(session: SessionEntry, index: number, open: boolean) {
             label: t("新しいタブ", "New tab"),
             run: () => newWindowInLastTabDirectory(session),
           },
+          hasExtendedBlocks(store.catalog) && {
+            label: t("ブロックを開く…", "Open block…"),
+            run: () =>
+              openBlockPicker($("#open-settings"), {
+                sessionId: session.session_id,
+              }),
+          },
           {
             label: t("名前を変更", "Rename"),
             run: () => renameSession(session),
@@ -267,6 +277,15 @@ function windowRow(session: SessionEntry, window: WindowView, index: number) {
           "span",
           { className: "window-title-row" },
           h("span", { className: "window-title" }, windowName(window, index)),
+          (() => {
+            const shown =
+              blocks.find((b) => b.block_id === window.focused_block_id) ??
+              blocks[0];
+            const hostLabel = shown ? blockHostLabel(shown.block_id) : null;
+            return hostLabel
+              ? h("span", { className: "host-badge" }, `@${hostLabel}`)
+              : null;
+          })(),
           paneCount > 1 &&
             h("span", { className: "window-pane-count" }, String(paneCount)),
         ),

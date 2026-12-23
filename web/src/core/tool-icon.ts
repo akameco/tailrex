@@ -1,5 +1,12 @@
 import { extractProcessBaseName } from "./math";
 import type { BlockProcess, ProcessEntry } from "./model";
+import {
+  AUDIO_CREATOR,
+  FILE_VIEWER_FLAVOR,
+  FS_BROWSER_FLAVOR,
+  TERMINAL_CREATOR,
+  TUNNEL_CREATOR,
+} from "./rex-capabilities";
 
 export type ToolId =
   | "claude"
@@ -25,6 +32,11 @@ export type ToolId =
   | "database"
   | "k8s"
   | "ssh"
+  | "file-browser"
+  | "file-viewer"
+  | "plugin-block"
+  | "audio"
+  | "tunnel"
   | "shell"
   | "process";
 
@@ -35,6 +47,8 @@ export type ToolInput = {
   process?: BlockProcess;
   title?: string;
   hasActiveStatus?: boolean;
+  creatorName?: string;
+  flavor?: string;
 };
 
 export const TOOL_META: Record<ToolId, ToolDescriptor> = {
@@ -61,6 +75,15 @@ export const TOOL_META: Record<ToolId, ToolDescriptor> = {
   database: { id: "database", label: "Database", color: "#60a5fa" },
   k8s: { id: "k8s", label: "Kubernetes", color: "#3b82f6" },
   ssh: { id: "ssh", label: "SSH", color: "#38bdf8" },
+  "file-browser": {
+    id: "file-browser",
+    label: "File browser",
+    color: "#60a5fa",
+  },
+  "file-viewer": { id: "file-viewer", label: "File viewer", color: "#a78bfa" },
+  "plugin-block": { id: "plugin-block", label: "Block", color: "#34d399" },
+  audio: { id: "audio", label: "Audio", color: "#f472b6" },
+  tunnel: { id: "tunnel", label: "Tunnel", color: "#fbbf24" },
   shell: { id: "shell", label: "Shell", color: "#9097a8" },
   process: { id: "process", label: "Terminal", color: "#a9b1d6" },
 };
@@ -253,7 +276,19 @@ function firstNonShellTool(
   return null;
 }
 
+function detectBlockKindTool(input: ToolInput): ToolId | null {
+  if (input.flavor === FS_BROWSER_FLAVOR) return "file-browser";
+  if (input.flavor === FILE_VIEWER_FLAVOR) return "file-viewer";
+  if (input.creatorName === AUDIO_CREATOR) return "audio";
+  if (input.creatorName === TUNNEL_CREATOR) return "tunnel";
+  if (input.creatorName && input.creatorName !== TERMINAL_CREATOR)
+    return "plugin-block";
+  return null;
+}
+
 export function detectTool(input: ToolInput): ToolId {
+  const blockKindTool = detectBlockKindTool(input);
+  if (blockKindTool) return blockKindTool;
   const fgTool = matchProcess(input.process?.foreground);
   const appTool = matchToken(input.app);
   const ancestorTool = firstNonShellTool(input.process?.ancestors);

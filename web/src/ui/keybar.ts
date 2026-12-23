@@ -15,11 +15,17 @@ import {
   keyboardWasDismissed,
   type KeyboardSighting,
 } from "../core/keybar-state";
+import { app, store } from "../app";
+import {
+  FILE_VIEWER_FLAVOR,
+  FS_BROWSER_FLAVOR,
+} from "../core/rex-capabilities";
 import { $, cx, h } from "../dom";
 import { t } from "../i18n";
 import type { Mods } from "../input";
 import { isStringArray, readJson, writeJson } from "../settings";
 import { imeField, input, pressKey } from "../terminal-input";
+import { previewSelectedFsItem } from "./block-actions";
 import { isTouchScreen, keyboardVisible, onViewportChange } from "./layout";
 
 const LONG_PRESS_MS = 500;
@@ -778,6 +784,96 @@ export function setUpKeybar() {
   });
   onViewportChange(syncExpanded);
   syncExpanded();
+}
+
+let renderedContextFlavor = "";
+
+export function renderContextKeybar() {
+  const bar = $("#kb-context-bar");
+  const block = app.current
+    ? store.findBlock(app.current.blockId)?.block
+    : undefined;
+  const flavor =
+    block?.flavor === FS_BROWSER_FLAVOR || block?.flavor === FILE_VIEWER_FLAVOR
+      ? block.flavor
+      : "";
+  bar.hidden = !flavor;
+  if (!flavor) {
+    renderedContextFlavor = "";
+    return;
+  }
+  if (flavor === renderedContextFlavor) return;
+  renderedContextFlavor = flavor;
+
+  const items: { label: string; run: () => void }[] =
+    flavor === FS_BROWSER_FLAVOR
+      ? [
+          {
+            label: t("開く ↵", "Open ↵"),
+            run: () => pressKey("enter", "", 13),
+          },
+          {
+            label: t("親 h", "Up h"),
+            run: () => input.typeText("h"),
+          },
+          {
+            label: t("検索 /", "Filter /"),
+            run: () => input.typeText("/"),
+          },
+          {
+            label: t("コピー y", "Copy y"),
+            run: () => input.typeText("y"),
+          },
+          {
+            label: t("隠し .", "Hidden ."),
+            run: () => input.typeText("."),
+          },
+          {
+            label: t("名前変更 r", "Rename r"),
+            run: () => input.typeText("r"),
+          },
+          {
+            label: t("プレビュー", "Preview"),
+            run: () => void previewSelectedFsItem(),
+          },
+        ]
+      : [
+          {
+            label: t("表示切替 Tab", "Mode Tab"),
+            run: () => pressKey("tab", "", 9),
+          },
+          {
+            label: t("Hex x", "Hex x"),
+            run: () => input.typeText("x"),
+          },
+          {
+            label: t("詳細 i", "Details i"),
+            run: () => input.typeText("i"),
+          },
+          {
+            label: t("ヘッダ t", "Header t"),
+            run: () => input.typeText("t"),
+          },
+          {
+            label: t("再読込 R", "Reload R"),
+            run: () => input.typeText("R"),
+          },
+        ];
+
+  bar.replaceChildren(
+    ...items.map((item) =>
+      h(
+        "button",
+        {
+          type: "button",
+          className: "kb-ctx-btn",
+          onpointerdown: (e: Event) => e.preventDefault(),
+          onclick: item.run,
+        },
+        item.label,
+      ),
+    ),
+  );
 }
 
 input.onModsChange = syncModState;

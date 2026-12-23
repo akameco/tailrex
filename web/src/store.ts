@@ -1,14 +1,25 @@
 import {
   windowBlocks,
+  type BlockAvailability,
   type BlockInfo,
   type BlockProcess,
   type IdleStatus,
   type ProcessEntry,
   type ProgramStatus,
+  type RexHostInfo,
+  type ServerPluginInfo,
+  type ServerVersionInfo,
   type SessionEntry,
   type SessionView,
   type WindowView,
 } from "./core/model";
+import {
+  EMPTY_BLOCK_CATALOG,
+  blockHasMethod,
+  createBlockCatalog,
+  type BlockCatalog,
+  type BlockCreatorListResponse,
+} from "./core/rex-capabilities";
 import {
   parseBlockPortsSnapshot,
   type BlockPortsSnapshot,
@@ -85,6 +96,17 @@ type BlockEventPayload = {
     foreground?: ProcessEntry | null;
     ancestors?: ProcessEntry[] | null;
   };
+};
+type BlockAvailabilityEventPayload = {
+  block_id?: string;
+  availability?: BlockAvailability | null;
+};
+type ServerStatusResponse = {
+  host_id?: string;
+  plugins?: ServerPluginInfo[] | null;
+};
+type HostsListResponse = {
+  hosts?: RexHostInfo[] | null;
 };
 type ProcessResult = {
   foreground?: ProcessEntry | null;
@@ -185,10 +207,18 @@ export class Store {
   processes = new Map<string, BlockProcess>();
   apps = new Map<string, string>();
   ports = new Map<string, BlockPortsSnapshot>();
+  catalog: BlockCatalog = EMPTY_BLOCK_CATALOG;
+  serverHostId: string | null = null;
+  serverVersion: ServerVersionInfo | null = null;
+  plugins: ServerPluginInfo[] = [];
+  hosts: RexHostInfo[] = [];
   #listeners = new Set<() => void>();
   #listReload = new Debouncer<"list">(COALESCE_MS.list);
   #sessionRefresh = new Debouncer<string>(COALESCE_MS.session);
   #statusLoad = new Debouncer<string>(COALESCE_MS.status);
+  #catalogReload = new Debouncer<"catalog">(COALESCE_MS.list);
+  #serverStatusReload = new Debouncer<"serverStatus">(COALESCE_MS.list);
+  #hostsReload = new Debouncer<"hosts">(COALESCE_MS.list);
   #unsubscribeEvent: () => void;
 
   constructor(private readonly rex: RexControl) {
@@ -204,6 +234,9 @@ export class Store {
     this.#listReload.clear();
     this.#sessionRefresh.clear();
     this.#statusLoad.clear();
+    this.#catalogReload.clear();
+    this.#serverStatusReload.clear();
+    this.#hostsReload.clear();
     this.#listeners.clear();
   }
 
@@ -231,15 +264,63 @@ export class Store {
   }
 
   async load() {
-    const { sessions = [] } = await this.rex.call<{
-      sessions?: SessionSummary[];
-    }>("session.attach_all", {
-      event_scope: "all",
-    });
+    const [{ sessions = [] }] = await Promise.all([
+      this.rex.call<{ sessions?: SessionSummary[] }>("session.attach_all", {
+        event_scope: "all",
+      }),
+      this.refreshCatalog(),
+      this.refreshServerInfo(),
+    ]);
     this.#replaceList(sessions);
     await Promise.all(
       this.sessions.map((s) => this.refreshSession(s.session_id)),
     );
+  }
+
+  async refreshCatalog(): Promise<void> {
+    const result = await this.rex
+      .call<BlockCreatorListResponse>("block_creator.list")
+      .catch(() => null);
+    if (!result || !Array.isArray(result.creators)) return;
+    this.catalog = createBlockCatalog(result);
+    this.#emit();
+  }
+
+  async refreshServerStatus(): Promise<void> {
+    const status = await this.rex
+      .call<ServerStatusResponse>("server.status")
+      .catch(() => null);
+    if (!status || typeof status !== "object") return;
+    this.serverHostId =
+      typeof status.host_id === "string" ? status.host_id : null;
+    this.plugins = Array.isArray(status.plugins) ? status.plugins : [];
+    this.#emit();
+  }
+
+  async refreshServerVersion(): Promise<void> {
+    const version = await this.rex
+      .call<ServerVersionInfo>("server.version")
+      .catch(() => null);
+    if (!version || typeof version.rex_version !== "string") return;
+    this.serverVersion = version;
+    this.#emit();
+  }
+
+  async refreshHosts(): Promise<void> {
+    const result = await this.rex
+      .call<HostsListResponse>("hosts.list")
+      .catch(() => null);
+    if (!result || !Array.isArray(result.hosts)) return;
+    this.hosts = result.hosts;
+    this.#emit();
+  }
+
+  async refreshServerInfo(): Promise<void> {
+    await Promise.all([
+      this.refreshServerStatus(),
+      this.refreshServerVersion(),
+      this.refreshHosts(),
+    ]);
   }
 
   #replaceList(list: SessionSummary[]) {
@@ -319,6 +400,8 @@ export class Store {
   }
 
   async #loadStatus(sessionId: string, blockId: string) {
+    const block = this.findBlock(blockId)?.block;
+    if (block?.availability?.state === "unavailable") return;
     const blockMethod = <T>(method: string) =>
       this.rex.call<T>("block.method", {
         session_id: sessionId,
@@ -326,21 +409,41 @@ export class Store {
         method,
         args: {},
       });
+    const hasStatus =
+      !block || blockHasMethod(block, "program_status", this.catalog);
+    const hasProcess = !block || blockHasMethod(block, "process", this.catalog);
+    const hasPorts = !block || blockHasMethod(block, "ports", this.catalog);
+    const hasTitle = !block || blockHasMethod(block, "title", this.catalog);
+
     const [statusResult, processResult, portsResult] = await Promise.all([
-      blockMethod<{ records?: StatusRecord[] }>("program_status"),
-      blockMethod<ProcessResult | null>("process").catch(() => null),
-      blockMethod<unknown>("ports").catch(() => null),
+      hasStatus
+        ? blockMethod<{ records?: StatusRecord[] }>("program_status").catch(
+            () => null,
+          )
+        : Promise.resolve(null),
+      hasProcess
+        ? blockMethod<ProcessResult | null>("process").catch(() => null)
+        : Promise.resolve(null),
+      hasPorts
+        ? blockMethod<unknown>("ports").catch(() => null)
+        : Promise.resolve(null),
     ]);
-    const records: StatusRecord[] = statusResult?.records ?? [];
-    const status = pickStatus(records);
-    if (status) this.status.set(blockId, status);
-    else this.status.delete(blockId);
-    const idle = pickIdle(records);
-    if (idle) this.idle.set(blockId, idle);
-    else this.idle.delete(blockId);
-    const appName = pickApp(records);
-    if (appName) this.apps.set(blockId, appName);
-    else this.apps.delete(blockId);
+    if (hasStatus) {
+      const records: StatusRecord[] = statusResult?.records ?? [];
+      const status = pickStatus(records);
+      if (status) this.status.set(blockId, status);
+      else this.status.delete(blockId);
+      const idle = pickIdle(records);
+      if (idle) this.idle.set(blockId, idle);
+      else this.idle.delete(blockId);
+      const appName = pickApp(records);
+      if (appName) this.apps.set(blockId, appName);
+      else this.apps.delete(blockId);
+    } else {
+      this.status.delete(blockId);
+      this.idle.delete(blockId);
+      this.apps.delete(blockId);
+    }
     if (processResult && typeof processResult === "object") {
       this.processes.set(blockId, {
         foreground: processResult.foreground ?? null,
@@ -350,9 +453,12 @@ export class Store {
     }
     const portsSnapshot = parseBlockPortsSnapshot(portsResult);
     if (portsSnapshot) this.ports.set(blockId, portsSnapshot);
-    if (!this.titles.has(blockId)) {
-      const { title } = await blockMethod<{ title?: unknown }>("title");
-      if (typeof title === "string") this.titles.set(blockId, title);
+    if (hasTitle && !this.titles.has(blockId)) {
+      const titleResult = await blockMethod<{ title?: unknown }>("title").catch(
+        () => null,
+      );
+      if (typeof titleResult?.title === "string")
+        this.titles.set(blockId, titleResult.title);
     }
     this.#emit();
   }
@@ -365,6 +471,8 @@ export class Store {
     for (const session of targetSessions) {
       for (const window of session.view?.windows ?? []) {
         for (const block of windowBlocks(window)) {
+          if (block.availability?.state === "unavailable") continue;
+          if (!blockHasMethod(block, "ports", this.catalog)) continue;
           targets.push({
             sessionId: session.session_id,
             blockId: block.block_id,
@@ -403,6 +511,22 @@ export class Store {
       type === "session_moved"
     ) {
       this.#listReload.run("list", () => void this.#reloadList());
+    } else if (type === "block_creators_changed") {
+      const generation = (payload as { generation?: unknown } | undefined)
+        ?.generation;
+      if (
+        typeof generation !== "number" ||
+        generation > this.catalog.generation
+      ) {
+        this.#catalogReload.run("catalog", () => void this.refreshCatalog());
+      }
+    } else if (type === "plugins_changed") {
+      this.#serverStatusReload.run(
+        "serverStatus",
+        () => void this.refreshServerStatus(),
+      );
+    } else if (type === "hosts_changed") {
+      this.#hostsReload.run("hosts", () => void this.refreshHosts());
     } else if (type === "session_event") {
       const { session_id, event } = payload as SessionEvent;
       this.#onSessionEvent(session_id, event);
@@ -413,6 +537,24 @@ export class Store {
     const payload = event.payload as Record<string, unknown> | undefined;
     if (event.type === "block_event")
       return this.#onBlockEvent(sessionId, event.payload as BlockEventPayload);
+    if (event.type === "creator_changed") {
+      this.#catalogReload.run("catalog", () => void this.refreshCatalog());
+      return;
+    }
+    if (event.type === "block_availability_changed") {
+      const availabilityPayload = payload as
+        BlockAvailabilityEventPayload | undefined;
+      const blockId = availabilityPayload?.block_id;
+      if (typeof blockId === "string") {
+        const found = this.findBlock(blockId);
+        if (found) {
+          found.block.availability = availabilityPayload?.availability ?? null;
+          this.#emit();
+        }
+      }
+      this.#sessionRefresh.run(sessionId, () => this.refreshSession(sessionId));
+      return;
+    }
     if (event.type === "session_label_changed")
       this.#relabel(sessionId, payload?.label);
     if (event.type === "block_closed") {

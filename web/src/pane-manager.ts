@@ -42,6 +42,7 @@ export type PaneView = {
   restartStream?(): void;
   onVisibility(hidden: boolean): void;
   refreshTheme?(theme: TerminalTheme): void;
+  syncBlockState?(): void;
   dispose(): void;
 };
 
@@ -528,6 +529,10 @@ export class PaneManager {
 
   refreshTheme(theme: TerminalTheme): void {
     for (const entry of this.#cache.values()) entry.view.refreshTheme?.(theme);
+  }
+
+  syncBlockStates(): void {
+    for (const entry of this.#cache.values()) entry.view.syncBlockState?.();
   }
 
   [Symbol.dispose](): void {

@@ -1,4 +1,6 @@
+import { rex, store } from "../app";
 import { BUNDLED_FONTS, DEVICE_FONT, fontFamilyFor } from "../core/fonts";
+import { supportsPluginRestart } from "../core/rex-capabilities";
 import { $, h } from "../dom";
 import {
   languageSetting,
@@ -9,7 +11,7 @@ import {
 import { applyFont, paneManager } from "../navigation";
 import { FONT_SIZE_RANGE, saveSettings, settings } from "../settings";
 import { isNarrowScreen, onViewportChange } from "./layout";
-import { toast } from "./overlay";
+import { attempt, toast } from "./overlay";
 import { setUpSheetDismiss } from "./sheet-dismiss";
 import { positionDockPopover } from "./topbar";
 
@@ -29,6 +31,72 @@ function renderFontSettings() {
   preview.fontFamily = fontFamilyFor(settings.font);
 }
 
+let renderedPluginsKey = "";
+
+function renderPluginsSection() {
+  const section = $("#plugins-section");
+  const show = supportsPluginRestart(rex.negotiatedApiRevision, store.plugins);
+  section.hidden = !show;
+  if (!show) {
+    renderedPluginsKey = "";
+    return;
+  }
+  const key = JSON.stringify(
+    store.plugins.map((plugin) => [
+      plugin.name,
+      plugin.version ?? "",
+      plugin.availability?.state ?? "",
+      plugin.availability?.reason ?? "",
+    ]),
+  );
+  if (key === renderedPluginsKey) return;
+  renderedPluginsKey = key;
+  const list = $("#plugins-list");
+  list.replaceChildren(
+    ...store.plugins.map((plugin) => {
+      const stateLabel = plugin.availability
+        ? (plugin.availability.message ?? plugin.availability.reason)
+        : t("稼働中", "Running");
+      const meta = [plugin.version, stateLabel].filter(Boolean).join(" · ");
+      return h(
+        "div",
+        { className: "setting plugin-row" },
+        h(
+          "span",
+          { className: "plugin-row-info" },
+          h("span", { className: "plugin-row-name" }, plugin.name),
+          h("span", { className: "plugin-row-meta" }, meta),
+        ),
+        h(
+          "button",
+          {
+            type: "button",
+            className: "btn plugin-restart-btn",
+            onclick: () => {
+              void attempt(
+                t("プラグインの再起動", "Restarting plugin"),
+                async () => {
+                  await rex.call("server.plugin_restart", {
+                    name: plugin.name,
+                  });
+                  toast(
+                    t(
+                      `プラグイン「${plugin.name}」を再起動しています`,
+                      `Restarting plugin “${plugin.name}”`,
+                    ),
+                  );
+                  void store.refreshServerStatus();
+                },
+              );
+            },
+          },
+          t("再起動", "Restart"),
+        ),
+      );
+    }),
+  );
+}
+
 export function renderSettings() {
   renderFontSettings();
   checkbox("#fit").checked = settings.fit;
@@ -39,6 +107,12 @@ export function renderSettings() {
   $("#reflow-btn").hidden = !settings.reflow;
   checkbox("#follow-focus").checked = settings.followFocus;
   $<HTMLSelectElement>("#lang-select").value = languageSetting();
+  const serverVersion = store.serverVersion;
+  $("#server-version-row").hidden = !serverVersion;
+  if (serverVersion) {
+    $("#server-version-value").textContent = serverVersion.rex_version;
+  }
+  renderPluginsSection();
 }
 
 function update(change: () => void) {

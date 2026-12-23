@@ -2,13 +2,33 @@ import { BlockFit, boxIsUsable, type Grid } from "./block-fit";
 import { CanvasZoom } from "./canvas-zoom";
 import { resolveCompositionAnchor } from "./core/composition";
 import { computeDockTailRows } from "./core/dock";
+import type { BlockInfo } from "./core/model";
 import type { TerminalModes } from "./core/mouse-report";
+import {
+  EMPTY_BLOCK_CATALOG,
+  blockDisplayTitle,
+  blockFlavorOf,
+  blockHasMethod,
+  blockPluginName,
+  blockSupportsTerminalUi,
+  shouldReflowBlock,
+  type BlockCatalog,
+} from "./core/rex-capabilities";
 import { isSameTheme, normalizeTheme, type TerminalTheme } from "./core/theme";
+import { detectTool } from "./core/tool-icon";
 import type { Point } from "./core/zoom";
+import { h } from "./dom";
+import { t } from "./i18n";
 import { ReflowView } from "./reflow-view";
-import type { DataTicket, RexControl, RexMessage } from "./rex";
+import {
+  RexRequestError,
+  type DataTicket,
+  type RexControl,
+  type RexMessage,
+} from "./rex";
 import { Renderer } from "./renderer";
 import { TermStream } from "./termstream";
+import { toolIcon } from "./ui/tool-icons";
 import {
   DecMode,
   VtTerminal,
@@ -38,6 +58,11 @@ export type TerminalViewOptions = {
   whenThemeReady?(): Promise<void>;
   onServerTheme?(theme: TerminalTheme): void;
   getBottomClearance?(): number;
+  getBlockInfo?(): BlockInfo | undefined;
+  getCatalog?(): BlockCatalog;
+  getHostLabel?(block: BlockInfo): string | null;
+  canRestartPlugin?(pluginName: string): boolean;
+  onRestartPlugin?(pluginName: string): void;
 };
 
 const RETRY_AFTER_STREAM_END_MS = 800;
@@ -100,6 +125,9 @@ export class TerminalView {
   #receivedExternalTheme = false;
   #appliedFallback = false;
   #lastSentTheme: TerminalTheme | null = null;
+  #reflowSetting = false;
+  #fallbackMode: "none" | "non-tui" | "availability" = "none";
+  #fallbackSignature = "";
 
   constructor(private readonly options: TerminalViewOptions) {
     this.#rex = options.rex;
@@ -116,7 +144,12 @@ export class TerminalView {
     this.#zoom = new CanvasZoom(this.#canvas, this.#box, (level) =>
       this.#onZoomLevel(level),
     );
-    this.#fit = new BlockFit(this, options.fit, () => this.#measureFit());
+    this.#fit = new BlockFit(
+      this,
+      options.fit,
+      () => this.#measureFit(),
+      () => this.#hasBlockMethod("resize"),
+    );
     this.#fit.background = !this.#active;
     this.#resizeObserver = new ResizeObserver((entries) => {
       const entry = entries[0];
@@ -345,10 +378,171 @@ export class TerminalView {
     this.#schedule();
   }
 
+  #currentBlock(): BlockInfo | undefined {
+    return this.options.getBlockInfo?.();
+  }
+
+  #currentCatalog(): BlockCatalog {
+    return this.options.getCatalog?.() ?? EMPTY_BLOCK_CATALOG;
+  }
+
+  #hasBlockMethod(method: string): boolean {
+    const block = this.#currentBlock();
+    if (!block) return true;
+    return blockHasMethod(block, method, this.#currentCatalog());
+  }
+
+  #renderFallback(
+    kind: "non-tui" | "availability",
+    block: BlockInfo | undefined,
+  ) {
+    const catalog = this.#currentCatalog();
+    const availability = block?.availability ?? null;
+    const title =
+      blockDisplayTitle(block, catalog) ??
+      block?.label ??
+      block?.flavor ??
+      block?.creator_name ??
+      t("ブロック", "Block");
+    const flavorInfo = blockFlavorOf(block, catalog);
+    const pluginName = blockPluginName(block, catalog);
+    const hostLabel = block
+      ? (this.options.getHostLabel?.(block) ?? null)
+      : null;
+    const canRestart = Boolean(
+      pluginName && this.options.canRestartPlugin?.(pluginName),
+    );
+    const signature = JSON.stringify([
+      kind,
+      title,
+      flavorInfo?.description ?? "",
+      availability?.state ?? "",
+      availability?.reason ?? "",
+      availability?.message ?? "",
+      availability?.retry_at ?? "",
+      hostLabel ?? "",
+      canRestart,
+    ]);
+    this.#fallbackMode = kind;
+    this.#emitStatus("ready");
+    if (this.#fallbackSignature !== signature) {
+      this.#fallbackSignature = signature;
+      const toolId = detectTool({
+        creatorName: block?.creator_name,
+        flavor: block?.flavor,
+      });
+      const detail =
+        kind === "availability"
+          ? (availability?.message ??
+            availability?.reason ??
+            t("現在利用できません", "Currently unavailable"))
+          : (flavorInfo?.description ??
+            t(
+              "このブロックはターミナル画面を持たないため、ここには表示できません。",
+              "This block does not expose a terminal view.",
+            ));
+      const metaParts: string[] = [];
+      if (block?.flavor) metaParts.push(block.flavor);
+      if (hostLabel) metaParts.push(`@${hostLabel}`);
+      if (kind === "availability" && availability?.retry_at) {
+        metaParts.push(
+          t(
+            `再試行予定: ${availability.retry_at}`,
+            `Retry at: ${availability.retry_at}`,
+          ),
+        );
+      }
+      const badgeText =
+        kind === "availability"
+          ? availability?.state === "starting"
+            ? t("起動中", "Starting")
+            : t("利用不可", "Unavailable")
+          : t("非ターミナルブロック", "Non-terminal block");
+      const card = h(
+        "div",
+        { className: "block-fallback" },
+        h(
+          "div",
+          { className: "block-fallback-card" },
+          h("div", { className: "block-fallback-icon" }, toolIcon(toolId)),
+          h("span", { className: "block-fallback-badge" }, badgeText),
+          h("h2", { className: "block-fallback-title" }, title),
+          h("p", { className: "block-fallback-detail" }, detail),
+          metaParts.length > 0 &&
+            h("p", { className: "block-fallback-meta" }, metaParts.join(" · ")),
+          kind === "availability" &&
+            canRestart &&
+            pluginName &&
+            h(
+              "div",
+              { className: "block-fallback-actions" },
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "btn btn-primary",
+                  onclick: () => this.options.onRestartPlugin?.(pluginName),
+                },
+                t("プラグインを再起動", "Restart plugin"),
+              ),
+            ),
+        ),
+      );
+      this.#box.replaceChildren(card);
+    }
+    if (!this.#mounted) {
+      this.#mounted = true;
+      this.#resolveFirstFrame(true);
+      this.options.onFirstFrame?.();
+    }
+  }
+
+  #tryFallbackForBlock(): boolean {
+    const block = this.#currentBlock();
+    if (!block) return false;
+    if (block.availability) {
+      this.#closeStream();
+      this.#renderFallback("availability", block);
+      return true;
+    }
+    if (!blockSupportsTerminalUi(block, this.#currentCatalog())) {
+      this.#closeStream();
+      this.#renderFallback("non-tui", block);
+      return true;
+    }
+    return false;
+  }
+
+  syncBlockState() {
+    if (this.#disposed) return;
+    this.#applyEffectiveReflow();
+    const block = this.#currentBlock();
+    if (!block) return;
+    if (block.availability) {
+      if (this.#fallbackMode !== "availability") this.#closeStream();
+      this.#renderFallback("availability", block);
+      return;
+    }
+    if (!blockSupportsTerminalUi(block, this.#currentCatalog())) {
+      if (this.#fallbackMode !== "non-tui") this.#closeStream();
+      this.#renderFallback("non-tui", block);
+      return;
+    }
+    if (this.#fallbackMode !== "none") {
+      this.#fallbackMode = "none";
+      this.#fallbackSignature = "";
+      this.#mounted = false;
+      void this.open();
+    }
+  }
+
   async open() {
     if (this.#opening || this.#disposed) return;
     clearTimeout(this.#retryTimer);
     this.#retryTimer = undefined;
+    if (this.#tryFallbackForBlock()) return;
+    this.#fallbackMode = "none";
+    this.#fallbackSignature = "";
     this.#opening = true;
     try {
       this.#closeStream();
@@ -380,6 +574,16 @@ export class TerminalView {
       clearTimeout(this.#connectingStatusTimer);
       this.#connectingStatusTimer = undefined;
       if (!this.#disposed) {
+        if (this.#tryFallbackForBlock()) return;
+        const code = error instanceof RexRequestError ? error.code : undefined;
+        if (code === "block_unavailable" || code === "not_found") {
+          const block = this.#currentBlock();
+          this.#renderFallback(
+            code === "block_unavailable" ? "availability" : "non-tui",
+            block,
+          );
+          return;
+        }
         this.#emitStatus(`error: ${(error as Error | null)?.message ?? error}`);
         this.#retryTimer = setTimeout(
           () => void this.open(),
@@ -479,6 +683,7 @@ export class TerminalView {
   }
 
   #sendThemeToServer(theme: TerminalTheme) {
+    if (!this.#hasBlockMethod("set_theme")) return;
     const payload = normalizeTheme(theme);
     if (!payload) return;
     this.#lastSentTheme = payload;
@@ -639,7 +844,8 @@ export class TerminalView {
     }
   }
 
-  setReflow(on: boolean) {
+  #applyEffectiveReflow() {
+    const on = shouldReflowBlock(this.#reflowSetting, this.#currentBlock());
     if (this.reflowing === on) return;
     this.#reflow?.dispose();
     this.#reflow = on ? new ReflowView(this.options.module) : null;
@@ -649,6 +855,11 @@ export class TerminalView {
     if (on) void this.#fit.release();
     else this.#fit.schedule();
     this.#schedule();
+  }
+
+  setReflow(on: boolean) {
+    this.#reflowSetting = on;
+    this.#applyEffectiveReflow();
   }
 
   setFontSize(px: number) {

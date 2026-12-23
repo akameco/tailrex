@@ -165,7 +165,11 @@ test.skipIf(!enabled)(
     expect(ready).toBe(true);
     await sleep(150);
 
-    expect(vt.hasDefaultColors()).toBe(false);
+    if (rex.negotiatedApiRevision <= 31) {
+      expect(vt.hasDefaultColors()).toBe(false);
+    } else {
+      expect(vt.render()?.bg).not.toBe(0x1a1b26);
+    }
 
     await rex.call("block.method", {
       session_id: sessionId,
@@ -180,7 +184,14 @@ test.skipIf(!enabled)(
       },
     });
 
-    for (let i = 0; i < 30 && !vt.hasDefaultColors(); i++) await sleep(50);
+    for (
+      let i = 0;
+      i < 30 &&
+      (!messages.some((m) => (m as { type?: string }).type === "theme") ||
+        vt.render()?.bg !== 0x1a1b26);
+      i++
+    )
+      await sleep(50);
     expect(vt.hasDefaultColors()).toBe(true);
     const frame = vt.render()!;
     expect(frame.bg).toBe(0x1a1b26);

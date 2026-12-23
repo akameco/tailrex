@@ -1,5 +1,10 @@
 import { store } from "../app";
 import { headline } from "../core/headline";
+import {
+  blockDisplayTitle,
+  hostLabelForBlock,
+  isStandardTerminalBlock,
+} from "../core/rex-capabilities";
 import { applySeenMark, marksOf, seenMapOf } from "../core/seen-done";
 import { blockName as nameOf, windowName as windowNameOf } from "../core/names";
 import { worstDotStatus } from "../core/status-dot";
@@ -22,8 +27,19 @@ import {
 
 const titleOf = (blockId: string) => store.titles.get(blockId);
 
-export const blockName = (blockId: string, fallback?: string) =>
-  nameOf(titleOf, blockId, fallback);
+export function blockName(blockId: string, fallback?: string) {
+  const block = store.findBlock(blockId)?.block;
+  const catalogTitle =
+    block && !isStandardTerminalBlock(block)
+      ? blockDisplayTitle(block, store.catalog)
+      : undefined;
+  return nameOf(titleOf, blockId, fallback ?? catalogTitle);
+}
+
+export function blockHostLabel(blockId: string): string | null {
+  const block = store.findBlock(blockId)?.block;
+  return hostLabelForBlock(block, store.hosts, store.serverHostId);
+}
 
 const isObject = (value: unknown): value is object =>
   typeof value === "object" && value !== null;
@@ -82,13 +98,17 @@ const TOOL_STATUS_RANK: Partial<Record<string, number>> = {
   done: 1,
 };
 
-export const blockTool = (blockId: string): ToolId =>
-  detectTool({
+export const blockTool = (blockId: string): ToolId => {
+  const block = store.findBlock(blockId)?.block;
+  return detectTool({
     app: store.apps.get(blockId),
     process: store.processes.get(blockId),
     title: store.titles.get(blockId),
     hasActiveStatus: store.status.has(blockId),
+    creatorName: block?.creator_name,
+    flavor: block?.flavor,
   });
+};
 
 export function windowTool(window: WindowView): ToolId {
   const blocks = orderedBlocks(window);
@@ -127,11 +147,16 @@ export function windowName(window: WindowView, index: number) {
   const blocks = orderedBlocks(window);
   const shown =
     blocks.find((b) => b.block_id === window.focused_block_id) ?? blocks[0];
+  const nonTerminalFallback =
+    shown && !isStandardTerminalBlock(shown)
+      ? blockDisplayTitle(shown, store.catalog)
+      : undefined;
   const smartFallback = shown
-    ? processFallbackLabel(
+    ? (nonTerminalFallback ??
+      processFallbackLabel(
         store.processes.get(shown.block_id),
         blockTool(shown.block_id),
-      )
+      ))
     : undefined;
   return windowNameOf(
     window,
