@@ -1,5 +1,11 @@
 import { tryCapturePointer, tryReleasePointer } from "../dom.ts";
-import { app, errorText } from "../app";
+import { app, errorText, rex, store } from "../app";
+import {
+  FS_BROWSER_FLAVOR,
+  blockHasMethod,
+  hasExtendedBlocks,
+  supportsOpenItems,
+} from "../core/rex-capabilities";
 import {
   INLINE_TEXT_PREVIEW_BYTES,
   classifyFile,
@@ -21,7 +27,12 @@ import {
   ZOOM_RANGE,
   type Point,
 } from "../core/zoom";
-import { downloadFile, type DownloadedFile } from "../downloads";
+import {
+  downloadFile,
+  downloadFsFile,
+  type DownloadedFile,
+} from "../downloads";
+import { openBlock, openItemsInRex } from "../actions";
 import { $, h } from "../dom";
 import { t } from "../i18n";
 import { RexRequestError } from "../rex";
@@ -81,6 +92,7 @@ const copyPathBtn = () => $<HTMLButtonElement>("#fileview-copy-path");
 const copyBtn = () => $<HTMLButtonElement>("#fileview-copy");
 const shareBtn = () => $<HTMLButtonElement>("#fileview-share");
 const saveBtn = () => $<HTMLButtonElement>("#fileview-save");
+const openRexBtn = () => $<HTMLButtonElement>("#fileview-open-rex");
 
 let loadGeneration = 0;
 let activeAbort: AbortController | null = null;
@@ -89,6 +101,7 @@ let currentFile: DownloadedFile | null = null;
 let currentClassified: ClassifiedFile | null = null;
 let currentRawPath = "";
 let currentLine: number | null = null;
+let currentSource: "terminal" | "fs" = "terminal";
 let textWrapped = true;
 let activePre: HTMLPreElement | null = null;
 let loadingView: { progress: HTMLProgressElement; detail: HTMLElement } | null =
@@ -419,12 +432,136 @@ function renderLoading(received = 0, total = 0) {
   );
 }
 
+function canOpenInRex(): boolean {
+  const path = currentFile?.path ?? currentRawPath;
+  return Boolean(
+    app.current &&
+    path &&
+    path.startsWith("/") &&
+    supportsOpenItems(rex.negotiatedApiRevision, store.catalog),
+  );
+}
+
+function syncOpenRexButton() {
+  openRexBtn().hidden = !canOpenInRex();
+}
+
+async function openCurrentInRex() {
+  const target = app.current;
+  const path = currentFile?.path ?? currentRawPath;
+  if (!target || !path) return;
+  fileView().close();
+  await openItemsInRex(target, [
+    {
+      kind: "file",
+      path,
+      name: currentFile?.name ?? pathBasename(path),
+      ...(currentFile && { size: currentFile.size }),
+    },
+  ]);
+}
+
 function renderError(rawPath: string, error: unknown) {
   resetChrome();
   dockEl().hidden = true;
   wrapBtn().hidden = true;
   zoomBtn().hidden = true;
   subEl().textContent = t("読み込み失敗", "Failed to load");
+  const isDirError =
+    error instanceof RexRequestError &&
+    error.code === "bad_request" &&
+    /directory/i.test(error.message);
+  const actions: Node[] = [
+    h(
+      "button",
+      {
+        type: "button",
+        className: "btn btn-primary",
+        onclick: () =>
+          void openFilePreview(rawPath, {
+            line: currentLine,
+            source: currentSource,
+          }),
+      },
+      t("再試行", "Retry"),
+    ),
+  ];
+  if (
+    isDirError &&
+    rawPath.startsWith("/") &&
+    store.catalog.flavors.has(FS_BROWSER_FLAVOR)
+  ) {
+    actions.push(
+      h(
+        "button",
+        {
+          type: "button",
+          className: "btn",
+          onclick: () => {
+            fileView().close();
+            void openBlock({
+              flavor: FS_BROWSER_FLAVOR,
+              placement: "horizontal",
+              options: { working_dir: rawPath },
+            });
+          },
+        },
+        t("ファイルブラウザで開く", "Open in file browser"),
+      ),
+    );
+  } else if (
+    rawPath.startsWith("/") &&
+    app.current &&
+    supportsOpenItems(rex.negotiatedApiRevision, store.catalog)
+  ) {
+    actions.push(
+      h(
+        "button",
+        {
+          type: "button",
+          className: "btn",
+          onclick: () => {
+            const target = app.current;
+            if (!target) return;
+            fileView().close();
+            void openItemsInRex(target, [
+              { kind: isDirError ? "directory" : "file", path: rawPath },
+            ]);
+          },
+        },
+        t("Rex ペインで開く", "Open in Rex pane"),
+      ),
+    );
+  } else if (hasExtendedBlocks(store.catalog) && isDirError) {
+    actions.push(
+      h(
+        "button",
+        {
+          type: "button",
+          className: "btn",
+          onclick: () => {
+            fileView().close();
+            void openBlock({
+              flavor: FS_BROWSER_FLAVOR,
+              placement: "horizontal",
+            });
+          },
+        },
+        t("ファイルブラウザで開く", "Open in file browser"),
+      ),
+    );
+  }
+  actions.push(
+    h(
+      "button",
+      {
+        type: "button",
+        className: "btn",
+        onclick: () => void copyDisplayedPath(),
+      },
+      t("パスをコピー", "Copy path"),
+    ),
+  );
   bodyEl().replaceChildren(
     h(
       "div",
@@ -441,28 +578,7 @@ function renderError(rawPath: string, error: unknown) {
         { className: "fileview-state-path" },
         currentLine ? `${rawPath}:${currentLine}` : rawPath,
       ),
-      h(
-        "div",
-        { className: "fileview-state-actions" },
-        h(
-          "button",
-          {
-            type: "button",
-            className: "btn btn-primary",
-            onclick: () => void openFilePreview(rawPath, { line: currentLine }),
-          },
-          t("再試行", "Retry"),
-        ),
-        h(
-          "button",
-          {
-            type: "button",
-            className: "btn",
-            onclick: () => void copyDisplayedPath(),
-          },
-          t("パスをコピー", "Copy path"),
-        ),
-      ),
+      h("div", { className: "fileview-state-actions" }, ...actions),
     ),
   );
 }
@@ -484,6 +600,7 @@ function mountImageViewer(file: DownloadedFile, mime: string) {
   saveBtn().hidden = false;
   shareBtn().hidden =
     createShareableFile(file, { kind: "image", mime }) === null;
+  syncOpenRexButton();
   dockEl().hidden = false;
 
   const blob = new Blob([file.bytes], { type: mime });
@@ -847,6 +964,7 @@ function mountTextViewer(
   copyBtn().hidden = false;
   saveBtn().hidden = false;
   shareBtn().hidden = createShareableFile(file, classified) === null;
+  syncOpenRexButton();
   dockEl().hidden = false;
 
   const children: Node[] = [];
@@ -940,6 +1058,19 @@ function mountBinaryViewer(
       ),
     );
   }
+  if (canOpenInRex()) {
+    actions.push(
+      h(
+        "button",
+        {
+          type: "button",
+          className: "btn",
+          onclick: () => void openCurrentInRex(),
+        },
+        t("Rex ペインで開く", "Open in Rex pane"),
+      ),
+    );
+  }
   actions.push(
     h(
       "button",
@@ -990,7 +1121,7 @@ function renderFile(
 
 export async function openFilePreview(
   path: string,
-  options: { line?: number | null } = {},
+  options: { line?: number | null; source?: "terminal" | "fs" } = {},
 ) {
   const target = app.current;
   if (!target) {
@@ -1004,11 +1135,19 @@ export async function openFilePreview(
   activeAbort = controller;
   currentRawPath = path;
   currentLine = options.line ?? null;
+  const block = store.findBlock(target.blockId)?.block;
+  currentSource =
+    options.source ??
+    (block?.flavor === FS_BROWSER_FLAVOR &&
+    blockHasMethod(block, "download_begin", store.catalog)
+      ? "fs"
+      : "terminal");
 
   nameEl().textContent = pathBasename(path);
   subEl().textContent = currentLine ? `${path}:${currentLine}` : path;
   wrapBtn().hidden = true;
   zoomBtn().hidden = true;
+  openRexBtn().hidden = true;
   dockEl().hidden = true;
   renderLoading();
 
@@ -1017,7 +1156,8 @@ export async function openFilePreview(
   imeField().blur();
 
   try {
-    const file = await downloadFile(target, path, {
+    const fetcher = currentSource === "fs" ? downloadFsFile : downloadFile;
+    const file = await fetcher(target, path, {
       signal: controller.signal,
       onProgress: (received, total) => {
         if (generation === loadGeneration && dialogEl.open)
@@ -1099,6 +1239,7 @@ export function setUpFileView() {
   copyBtn().addEventListener("click", () => void copyCurrentText());
   shareBtn().addEventListener("click", () => void shareCurrentFile());
   saveBtn().addEventListener("click", saveCurrentFile);
+  openRexBtn().addEventListener("click", () => void openCurrentInRex());
   wrapBtn().addEventListener("click", () => {
     if (!activePre) return;
     textWrapped = !textWrapped;

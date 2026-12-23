@@ -186,6 +186,39 @@ describe("detectTool", () => {
       ),
     ).toBe("zsh");
   });
+
+  test("detects non-terminal Rex 1.1 blocks by creator_name and flavor", () => {
+    expect(
+      detectTool({
+        creatorName: "com.superlogical.fs",
+        flavor: "com.superlogical.fs.browser",
+      }),
+    ).toBe("file-browser");
+    expect(
+      detectTool({
+        creatorName: "com.superlogical.viewer",
+        flavor: "com.superlogical.viewer.file",
+      }),
+    ).toBe("file-viewer");
+    expect(
+      detectTool({
+        creatorName: "com.superlogical.audio",
+        flavor: "com.superlogical.audio.microphone",
+      }),
+    ).toBe("audio");
+    expect(
+      detectTool({
+        creatorName: "com.superlogical.tunnel",
+        flavor: "com.superlogical.tunnel.dial",
+      }),
+    ).toBe("tunnel");
+    expect(
+      detectTool({
+        creatorName: "com.example.notes",
+        flavor: "com.example.notes.page",
+      }),
+    ).toBe("plugin-block");
+  });
 });
 
 describe("pickApp and Store process tracking", () => {

@@ -198,3 +198,128 @@ function closeQuietly(ws: WebSocket): boolean {
     return false;
   }
 }
+
+const UPLOAD_CHUNK_BYTES = 64 * 1024;
+
+export type UploadBytesOptions = {
+  signal?: AbortSignal;
+  onProgress?: (sent: number, total: number) => void;
+  makeSocket?: SocketFactory;
+};
+
+export function uploadBytes(
+  dataUrl: string,
+  ticket: string,
+  payload: Uint8Array<ArrayBuffer>,
+  options: UploadBytesOptions = {},
+): Promise<void> {
+  const { signal, onProgress, makeSocket = browserSocket } = options;
+  if (signal?.aborted) return Promise.reject(abortError());
+
+  return new Promise<void>((resolve, reject) => {
+    const hello = buildTicketHello(ticket);
+    const ws = makeSocket(dataUrl, BYTES_SUBPROTOCOL);
+    ws.binaryType = "arraybuffer";
+
+    let welcomed = false;
+    let settled = false;
+
+    const cleanup = () => {
+      signal?.removeEventListener("abort", onAbort);
+      ws.onopen = null;
+      ws.onmessage = null;
+      ws.onclose = null;
+      ws.onerror = null;
+    };
+
+    const finishResolve = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve();
+    };
+
+    const finishReject = (error: Error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(error);
+    };
+
+    const onAbort = () => {
+      closeQuietly(ws);
+      finishReject(abortError());
+    };
+
+    signal?.addEventListener("abort", onAbort, { once: true });
+
+    ws.onopen = () => {
+      if (settled) return;
+      ws.send(hello);
+    };
+
+    ws.onmessage = ({ data }) => {
+      if (settled) return;
+      const bytes = new Uint8Array(data as ArrayBuffer);
+      if (!welcomed) {
+        if (
+          bytes[0] === DataFrame.welcome &&
+          bytes.length >= WELCOME_MIN_BYTES
+        ) {
+          welcomed = true;
+          try {
+            let offset = 0;
+            while (offset < payload.byteLength) {
+              if (signal?.aborted) {
+                onAbort();
+                return;
+              }
+              const end = Math.min(
+                offset + UPLOAD_CHUNK_BYTES,
+                payload.byteLength,
+              );
+              ws.send(payload.subarray(offset, end));
+              offset = end;
+              onProgress?.(offset, payload.byteLength);
+            }
+            ws.send(new Uint8Array(0));
+          } catch (error) {
+            closeQuietly(ws);
+            finishReject(
+              error instanceof Error
+                ? error
+                : new DownloadError("upload_failed", String(error)),
+            );
+          }
+        } else if (bytes[0] === DataFrame.reject) {
+          closeQuietly(ws);
+          finishReject(
+            new DownloadError("rejected", `rejected (${bytes[1] ?? 0})`),
+          );
+        } else {
+          closeQuietly(ws);
+          finishReject(
+            new DownloadError("protocol", "unexpected stream response"),
+          );
+        }
+      }
+    };
+
+    ws.onerror = () => {};
+
+    ws.onclose = ({ code, reason }) => {
+      if (settled) return;
+      if (signal?.aborted) {
+        finishReject(abortError());
+        return;
+      }
+      if (welcomed && code === NORMAL_CLOSURE) {
+        finishResolve();
+        return;
+      }
+      finishReject(
+        new DownloadError("closed", reason || `stream closed (${code})`),
+      );
+    };
+  });
+}

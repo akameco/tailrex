@@ -1,4 +1,5 @@
-export const API_REVISION = 31;
+export const API_REVISION = 64;
+export const API_MIN_REVISION = 31;
 
 export type RexError = { code: string; message: string; status?: number };
 
@@ -26,6 +27,10 @@ export type AttachedSession = {
 type ControlMessage =
   | {
       type: "welcome";
+      api_revision?: number;
+      api_server_revision?: number;
+      api_min_revision?: number;
+      features?: string[] | null;
       client?: { id?: string; reconnect_token?: string; resumed?: boolean };
     }
   | { type: "response"; id: string; error?: RexError; payload?: unknown }
@@ -51,6 +56,9 @@ const CONNECTING_PATIENCE = 3;
 export class RexControl {
   state: ControlState = "closed";
   clientId: string | null = null;
+  negotiatedApiRevision = 0;
+  serverApiRevision = 0;
+  serverFeatures: ReadonlySet<string> = new Set();
   #ws: WebSocket | null = null;
   #reconnectToken: string | null = null;
   #nextRequestId = 1;
@@ -122,6 +130,7 @@ export class RexControl {
         JSON.stringify({
           type: "hello",
           api_revision: API_REVISION,
+          api_min_revision: API_MIN_REVISION,
           client: { kind: "app", ...this.client },
           ...(this.#reconnectToken && {
             reconnect_token: this.#reconnectToken,
@@ -138,6 +147,15 @@ export class RexControl {
         this.#reconnectAttempt = 0;
         this.#reconnectToken = message.client?.reconnect_token ?? null;
         this.clientId = message.client?.id ?? null;
+        this.negotiatedApiRevision =
+          typeof message.api_revision === "number" ? message.api_revision : 0;
+        this.serverApiRevision =
+          typeof message.api_server_revision === "number"
+            ? message.api_server_revision
+            : this.negotiatedApiRevision;
+        this.serverFeatures = new Set(
+          Array.isArray(message.features) ? message.features : [],
+        );
         this.#setState("open", Boolean(message.client?.resumed));
         welcome.resolve();
       } else if (message?.type === "response") {

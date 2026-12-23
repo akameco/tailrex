@@ -253,6 +253,27 @@ const TOOL_SHAPES: Record<ToolId, readonly SvgElementSpec[]> = {
       "1.6",
     ),
   ],
+  "file-browser": [
+    strokePath(
+      "M3.5 7.5a2 2 0 0 1 2-2h4.2l2 2h6.8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-10Z",
+      "1.8",
+    ),
+  ],
+  "file-viewer": [
+    strokePath(
+      "M6.5 3.5h7.5l4.5 4.5v11a1.5 1.5 0 0 1-1.5 1.5h-10.5a1.5 1.5 0 0 1-1.5-1.5v-14a1.5 1.5 0 0 1 1.5-1.5Z",
+      "1.8",
+    ),
+    strokePath("M14 3.5v4.5h4.5M9 12.5h6M9 16h4", "1.6"),
+  ],
+  "plugin-block": [
+    strokePath("M12 3.5 19.5 7.8v8.4L12 20.5l-7.5-4.3V7.8L12 3.5Z", "1.8"),
+    strokePath("M4.8 8 12 12.2 19.2 8M12 12.2v8.1", "1.6"),
+  ],
+  audio: [
+    strokePath("M4.5 10v4M8.5 7v10M12.5 5v14M16.5 8.5v7M20 10.5v3", "1.9"),
+  ],
+  tunnel: [strokePath("M4.5 12h15M15.5 8l4 4-4 4M8.5 8l-4 4 4 4", "1.8")],
   shell: [strokePath("M6 8.5 10.5 12 6 15.5M12 15.5h6", "2")],
   process: [
     el("rect", {

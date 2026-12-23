@@ -3,7 +3,7 @@ import { dropIndex, moveItem, shiftDirection } from "../core/reorder";
 import { $, cx, h } from "../dom";
 import { t } from "../i18n";
 import { isStringArray, readJson, writeJson } from "../settings";
-import { pressKey, sink } from "../terminal-input";
+import { submitText } from "../terminal-input";
 import { dialog, toast } from "./overlay";
 
 const DEFAULT_SNIPPETS = [
@@ -13,7 +13,6 @@ const DEFAULT_SNIPPETS = [
   "continue",
   "git status",
 ];
-const ENTER_CODEPOINT = 13;
 
 const LONG_PRESS_MS = 350;
 const LONG_PRESS_VIBRATION_MS = 10;
@@ -62,8 +61,7 @@ const saveSnippets = (snippets: string[]) => {
 };
 
 function sendSnippet(text: string) {
-  sink.text(text);
-  pressKey("enter", "", ENTER_CODEPOINT);
+  submitText(text);
 }
 
 function closeSnippetsPopover() {

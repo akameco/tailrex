@@ -23,12 +23,97 @@ export type LayoutNode = {
   second?: LayoutNode;
 };
 
+export type BlockAvailability = {
+  state: string;
+  reason: string;
+  message?: string;
+  retry_at?: string;
+};
+
 export type BlockInfo = {
   block_id: string;
   label?: string;
   creator_name?: string;
   flavor?: string;
+  host_id?: string;
+  host?: string | null;
   owner?: string | null;
+  ui?: string[] | null;
+  drag?: boolean;
+  drop?: string[] | null;
+  availability?: BlockAvailability | null;
+};
+
+export type BlockActionSpec = {
+  name: string;
+  title: string;
+  description?: string;
+  category?: string;
+  keywords?: string;
+  repeats?: boolean;
+  args?: unknown;
+};
+
+export type BlockMethodSpec = {
+  description?: string;
+  input_schema?: Record<string, unknown>;
+  output_schema?: Record<string, unknown>;
+  actions?: BlockActionSpec[] | null;
+};
+
+export type BlockOpenSpec = {
+  types?: string[] | null;
+  rank?: string;
+  many?: boolean;
+};
+
+export type BlockFlavorInfo = {
+  name: string;
+  flavor: string;
+  title: string;
+  description?: string;
+  options_schema?: Record<string, unknown>;
+  ui?: string[] | null;
+  drag?: boolean;
+  drop?: string[] | null;
+  open?: BlockOpenSpec[] | null;
+};
+
+export type BlockCreatorInfo = {
+  name: string;
+  title: string;
+  description?: string;
+  host_id?: string;
+  plugin?: string;
+  availability?: BlockAvailability | null;
+  flavors?: BlockFlavorInfo[] | null;
+  api?: {
+    methods?: Record<string, BlockMethodSpec>;
+    events?: Record<string, unknown>;
+  };
+};
+
+export type ServerPluginInfo = {
+  name: string;
+  availability?: BlockAvailability | null;
+  pid?: number;
+  version?: string;
+};
+
+export type ServerVersionInfo = {
+  rex_version: string;
+  platform?: string;
+  commit?: string;
+  api_revision?: number;
+  api_min_revision?: number;
+};
+
+export type RexHostInfo = {
+  id?: string;
+  label: string;
+  endpoints?: string[] | null;
+  icon?: string;
+  host_id?: string;
 };
 
 export type WindowView = {
