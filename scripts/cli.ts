@@ -23,6 +23,7 @@ import {
   readTailscaleServeStatusSync,
   tailscaleSelfDnsName,
   unpublishTailscaleServeHttpsSync,
+  type TailscaleServeStatus,
 } from "../server/tailscale";
 import { WASM_MAGIC, hasWasmMagic } from "./build-vt";
 import { renderQrTerminal } from "./qr";
@@ -157,7 +158,161 @@ export function migrateLegacyState(options: {
 function runSync(cmd: string[], quiet = false) {
   const stdio = quiet ? "pipe" : "inherit";
   const proc = Bun.spawnSync(cmd, { stdout: stdio, stderr: stdio });
-  return { ok: proc.exitCode === 0, out: proc.stdout?.toString() ?? "" };
+  return {
+    ok: proc.exitCode === 0,
+    out: proc.stdout?.toString() ?? "",
+    err: proc.stderr?.toString() ?? "",
+  };
+}
+
+function extractTailscaleErrorDetail(output: string): string {
+  const lines = output
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(
+      (line) => line.length > 0 && !/^Warning: client version /i.test(line),
+    );
+  const detail = lines.join(" ");
+  return detail.length > 400 ? `${detail.slice(0, 397)}...` : detail;
+}
+
+export function formatTailscaleServeFailure(options: {
+  tailscale: string;
+  httpsPort: string;
+  localUrl: string;
+  output: string;
+  envVar?: string;
+}): string {
+  const detail = extractTailscaleErrorDetail(options.output);
+  const envVar = options.envVar ?? "TAILREX_HTTPS_PORT";
+  const hints: string[] = [];
+  if (
+    /https|certificate|cert|magicdns|admin\/dns|enable.*serve/i.test(detail)
+  ) {
+    hints.push(
+      "Enable MagicDNS and HTTPS certificates at https://login.tailscale.com/admin/dns, then run again.",
+    );
+  }
+  if (/already|in use|conflict|occupied|exists/i.test(detail)) {
+    hints.push(
+      `Port https:${options.httpsPort} may already be in use; set ${envVar} to use another port.`,
+    );
+  }
+  const lines = ["tailscale serve failed."];
+  if (detail) lines.push(`  Reason: ${detail}`);
+  for (const hint of hints) lines.push(`  ${hint}`);
+  lines.push(
+    `  Try: ${options.tailscale} serve --bg --https=${options.httpsPort} ${options.localUrl}`,
+  );
+  return lines.join("\n");
+}
+
+export function diagnoseTailscaleServe(
+  status: TailscaleServeStatus | null,
+  options: {
+    httpsPort: string;
+    localUrl: string;
+    previewHttpsPort: string;
+    previewLocalUrl: string;
+  },
+): {
+  main: "published" | "occupied" | "missing";
+  preview: "published" | "missing";
+  previewPorts: number[];
+} {
+  const mainPort = Number(options.httpsPort);
+  const mainInspection = inspectTailscaleServePorts(status, options.localUrl);
+  const main: "published" | "occupied" | "missing" =
+    mainInspection.ownedHttpsPorts.has(mainPort)
+      ? "published"
+      : mainInspection.occupiedPorts.has(mainPort)
+        ? "occupied"
+        : "missing";
+
+  const previewInspection = inspectTailscaleServePorts(
+    status,
+    options.previewLocalUrl,
+  );
+  const previewPorts = [...previewInspection.ownedHttpsPorts].sort(
+    (a, b) => a - b,
+  );
+  return {
+    main,
+    preview: previewPorts.length > 0 ? "published" : "missing",
+    previewPorts,
+  };
+}
+
+export async function checkTailnetHttpsReachable(
+  url: string,
+  options: {
+    fetchFn?: (input: string, init?: RequestInit) => Promise<Response>;
+    attempts?: number;
+    retryDelayMs?: number;
+    timeoutMs?: number;
+  } = {},
+): Promise<{ ok: boolean; status?: number; error?: string }> {
+  const healthUrl = new URL("/api/health", url).toString();
+  const fetchFn = options.fetchFn ?? fetch;
+  const attempts = Math.max(1, options.attempts ?? 3);
+  const retryDelayMs = options.retryDelayMs ?? 1500;
+  const timeoutMs = options.timeoutMs ?? 4000;
+
+  let lastStatus: number | undefined;
+  let lastError: string | undefined;
+
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    try {
+      const res = await fetchFn(healthUrl, {
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (res.ok || res.status === 401 || res.status === 403) {
+        return { ok: true, status: res.status };
+      }
+      lastStatus = res.status;
+      lastError = undefined;
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : String(error);
+      lastStatus = undefined;
+    }
+    if (attempt + 1 < attempts && retryDelayMs > 0) {
+      await Bun.sleep(retryDelayMs);
+    }
+  }
+
+  return {
+    ok: false,
+    ...(lastStatus !== undefined ? { status: lastStatus } : {}),
+    ...(lastError !== undefined ? { error: lastError } : {}),
+  };
+}
+
+function isColorEnabled(): boolean {
+  return !(process.env.NO_COLOR && process.env.NO_COLOR.length > 0);
+}
+
+export function formatQrOutput(
+  url: string,
+  options: { color?: boolean; published?: boolean } = {},
+): string {
+  let qr: string | null;
+  try {
+    qr = renderQrTerminal(url, {
+      indent: "  ",
+      color: options.color ?? true,
+    });
+  } catch {
+    qr = null;
+  }
+  const lines = [bold(url)];
+  if (qr) lines.push("", qr);
+  if (options.published === false) {
+    lines.push(
+      "",
+      "Note: tailscale serve is not currently publishing this URL. Run `tailrex setup` first.",
+    );
+  }
+  return lines.join("\n");
 }
 
 function tailnetUrl(tailscaleCli: string, httpsPort: string): string {
@@ -234,55 +389,73 @@ export function formatSetupDoneMessage(
     }
   }
   if (qr) {
-    return `\n${bold("Done.")} On your phone:\n  1. Install Tailscale and log in to the same tailnet\n  2. Scan the QR code or open ${bold(url)} in Chrome\n  3. Menu → "Add to Home screen"\n\n${qr}\n`;
+    return `\n${bold("Done.")} On your phone:\n  1. Install Tailscale and log in to the same tailnet\n  2. Scan the QR code or open ${bold(url)} in Safari (iOS) or Chrome (Android)\n  3. Add to Home Screen (Safari: Share → "Add to Home Screen", Chrome: Menu → "Add to Home screen")\n\n${qr}\n`;
   }
-  return `\n${bold("Done.")} On your phone:\n  1. Install Tailscale and log in to the same tailnet\n  2. Open ${bold(url)} in Chrome\n  3. Menu → "Add to Home screen"\n`;
+  return `\n${bold("Done.")} On your phone:\n  1. Install Tailscale and log in to the same tailnet\n  2. Open ${bold(url)} in Safari (iOS) or Chrome (Android)\n  3. Add to Home Screen (Safari: Share → "Add to Home Screen", Chrome: Menu → "Add to Home screen")\n`;
 }
 
-function publishOnTailnet(
+async function publishOnTailnet(
   tailscale: string,
   localUrl: string,
   httpsPort: string,
   previewLocalUrl: string,
   previewHttpsPort: string,
   showQr: boolean,
-): void {
-  if (
-    !runSync(
-      [tailscale, "serve", "--bg", `--https=${httpsPort}`, localUrl],
-      true,
-    ).ok
-  ) {
+): Promise<void> {
+  const mainServe = runSync(
+    [tailscale, "serve", "--bg", `--https=${httpsPort}`, localUrl],
+    true,
+  );
+  if (!mainServe.ok) {
     fail(
-      `tailscale serve failed. Is Tailscale logged in? Try: ${tailscale} serve --bg --https=${httpsPort} ${localUrl}`,
+      formatTailscaleServeFailure({
+        tailscale,
+        httpsPort,
+        localUrl,
+        output: `${mainServe.err}\n${mainServe.out}`,
+      }),
     );
   }
   const dnsName = tailscaleSelfDnsName(tailscale);
   const url = tailnetUrl(tailscale, httpsPort);
   ok("published on your tailnet (not the internet)");
-  if (
-    runSync(
-      [
-        tailscale,
-        "serve",
-        "--bg",
-        `--https=${previewHttpsPort}`,
-        previewLocalUrl,
-      ],
-      true,
-    ).ok
-  ) {
+  const previewServe = runSync(
+    [
+      tailscale,
+      "serve",
+      "--bg",
+      `--https=${previewHttpsPort}`,
+      previewLocalUrl,
+    ],
+    true,
+  );
+  if (previewServe.ok) {
     ok(
       `published dev-server preview on ${tailnetUrl(tailscale, previewHttpsPort)}`,
     );
   } else {
+    const detail = extractTailscaleErrorDetail(
+      `${previewServe.err}\n${previewServe.out}`,
+    );
     warn(
-      `couldn't publish preview proxy on https:${previewHttpsPort} (another service may use it; set TAILREX_PREVIEW_HTTPS_PORT to customize)`,
+      `couldn't publish preview proxy on https:${previewHttpsPort} (another service may use it; set TAILREX_PREVIEW_HTTPS_PORT to customize)${detail ? ` — ${detail}` : ""}`,
     );
   }
-  const color = !(process.env.NO_COLOR && process.env.NO_COLOR.length > 0);
+  if (dnsName) {
+    const reachability = await checkTailnetHttpsReachable(url);
+    if (reachability.ok) {
+      ok(`HTTPS reachable at ${url}`);
+    } else {
+      warn(
+        "HTTPS check didn't complete yet (Tailscale may still be provisioning the TLS certificate — wait a few seconds or enable HTTPS certificates at https://login.tailscale.com/admin/dns)",
+      );
+    }
+  }
   console.log(
-    formatSetupDoneMessage(url, { showQr: showQr && Boolean(dnsName), color }),
+    formatSetupDoneMessage(url, {
+      showQr: showQr && Boolean(dnsName),
+      color: isColorEnabled(),
+    }),
   );
 }
 
@@ -342,7 +515,7 @@ async function cmdSetup(
   if (skipsTailscaleServe || !tailscale)
     console.log(`\nOpen ${localUrl}/ on this Mac.`);
   else
-    publishOnTailnet(
+    await publishOnTailnet(
       tailscale,
       localUrl,
       httpsPort,
@@ -503,9 +676,69 @@ async function cmdDoctor(ctx: InstallContext): Promise<never> {
       `Tailscale logged in (${tailnetUrl(tailscale, httpsPort)})`,
       "Tailscale is installed but not logged in",
     );
+    if (dnsName) {
+      const previewPort = process.env.TAILREX_PREVIEW_PORT ?? "7299";
+      const previewHttpsPort = process.env.TAILREX_PREVIEW_HTTPS_PORT ?? "7444";
+      const previewLocalUrl = `http://127.0.0.1:${previewPort}`;
+      const diagnosis = diagnoseTailscaleServe(
+        readTailscaleServeStatusSync(tailscale),
+        { httpsPort, localUrl, previewHttpsPort, previewLocalUrl },
+      );
+      if (diagnosis.main === "published") {
+        ok(
+          `tailscale serve publishing ${tailnetUrl(tailscale, httpsPort)} → ${localUrl}`,
+        );
+      } else if (diagnosis.main === "occupied") {
+        bad(
+          `tailscale serve https:${httpsPort} is used by another service (set TAILREX_HTTPS_PORT and run: tailrex setup)`,
+        );
+        problems++;
+      } else {
+        bad(
+          `tailscale serve is not publishing https:${httpsPort} → ${localUrl} (run: tailrex setup)`,
+        );
+        problems++;
+      }
+      if (diagnosis.preview === "published") {
+        ok(
+          `tailscale serve publishing preview on https:${diagnosis.previewPorts.join(",")} → ${previewLocalUrl}`,
+        );
+      } else {
+        warn(
+          "dev-server preview proxy is not published via tailscale serve (run: tailrex setup)",
+        );
+      }
+    }
   }
 
   process.exit(problems === 0 ? 0 : 1);
+}
+
+function cmdQr(ctx: InstallContext): never {
+  applyStateEnv(ctx.stateDir);
+  const port = process.env.TAILREX_PORT ?? "7298";
+  const httpsPort = process.env.TAILREX_HTTPS_PORT ?? "7443";
+  const localUrl = `http://127.0.0.1:${port}`;
+  const tailscale = findTailscaleCli();
+  if (!tailscale) {
+    fail(
+      "Tailscale isn't installed. Install it from https://tailscale.com/download.",
+    );
+  }
+  const dnsName = tailscaleSelfDnsName(tailscale);
+  if (!dnsName) {
+    fail(
+      "Tailscale isn't logged in. Open Tailscale on this Mac, log in, and run again.",
+    );
+  }
+  const url = `https://${dnsName}:${httpsPort}/`;
+  const serveStatus = readTailscaleServeStatusSync(tailscale);
+  const published = inspectTailscaleServePorts(
+    serveStatus,
+    localUrl,
+  ).ownedHttpsPorts.has(Number(httpsPort));
+  console.log(formatQrOutput(url, { color: isColorEnabled(), published }));
+  process.exit(0);
 }
 
 function cmdLogs(ctx: InstallContext, args: readonly string[]): never {
@@ -576,12 +809,13 @@ function printHelp(ctx: InstallContext) {
 
 Usage:
   tailrex setup [--no-serve] [--no-qr]  Register LaunchAgent and publish on Tailscale
-  tailrex update                Upgrade via Homebrew and restart the server
-  tailrex doctor                Check Rex, bundle, LaunchAgent, server, and Tailscale
-  tailrex restart               Restart the LaunchAgent server
-  tailrex logs [-f] [-n 100]    Show server logs
-  tailrex uninstall             Stop LaunchAgent and turn off tailscale serve
-  tailrex --version             Print version`);
+  tailrex qr                            Show Tailnet URL and QR code
+  tailrex update                        Upgrade via Homebrew and restart the server
+  tailrex doctor                        Check Rex, bundle, LaunchAgent, server, and Tailscale
+  tailrex restart                       Restart the LaunchAgent server
+  tailrex logs [-f] [-n 100]            Show server logs
+  tailrex uninstall                     Stop LaunchAgent and turn off tailscale serve
+  tailrex --version                     Print version`);
 }
 
 export async function runCli(
@@ -605,6 +839,7 @@ export async function runCli(
     return;
   }
   if (command === "setup") return await cmdSetup(ctx, rest);
+  if (command === "qr") return cmdQr(ctx);
   if (command === "update") return await cmdUpdate(ctx);
   if (command === "doctor") return await cmdDoctor(ctx);
   if (command === "restart") return await cmdRestart(ctx);
