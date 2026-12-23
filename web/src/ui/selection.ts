@@ -92,12 +92,19 @@ function placeHandles() {
   }
 }
 
-const confirmHiddenDestination = (url: string) =>
-  dialog({
+const currentClickToFinish = () =>
+  new Promise<void>((resolve) => setTimeout(resolve));
+
+async function confirmHiddenDestination(url: string) {
+  // Cmd+click opens links on pointerup; the rest of that click would land
+  // outside a dialog opened now and dismiss it.
+  await currentClickToFinish();
+  return dialog({
     title: t("この URL を開きますか？", "Open this URL?"),
     message: url,
     ok: t("開く", "Open"),
   });
+}
 
 async function openOnMac(link: LoopbackLink, url: string, shownText?: string) {
   const destinationIsHidden =
