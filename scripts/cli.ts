@@ -25,6 +25,7 @@ import {
   unpublishTailscaleServeHttpsSync,
 } from "../server/tailscale";
 import { WASM_MAGIC, hasWasmMagic } from "./build-vt";
+import { renderQrTerminal } from "./qr";
 import {
   LAUNCHD_LABEL,
   installLaunchAgent,
@@ -217,12 +218,34 @@ function checkRequirements(skipsTailscaleServe: boolean): string | null {
   return tailscale;
 }
 
+export function formatSetupDoneMessage(
+  url: string,
+  options: { showQr?: boolean; color?: boolean } = {},
+): string {
+  let qr: string | null = null;
+  if (options.showQr) {
+    try {
+      qr = renderQrTerminal(url, {
+        indent: "  ",
+        color: options.color ?? true,
+      });
+    } catch {
+      qr = null;
+    }
+  }
+  if (qr) {
+    return `\n${bold("Done.")} On your phone:\n  1. Install Tailscale and log in to the same tailnet\n  2. Scan the QR code or open ${bold(url)} in Chrome\n  3. Menu → "Add to Home screen"\n\n${qr}\n`;
+  }
+  return `\n${bold("Done.")} On your phone:\n  1. Install Tailscale and log in to the same tailnet\n  2. Open ${bold(url)} in Chrome\n  3. Menu → "Add to Home screen"\n`;
+}
+
 function publishOnTailnet(
   tailscale: string,
   localUrl: string,
   httpsPort: string,
   previewLocalUrl: string,
   previewHttpsPort: string,
+  showQr: boolean,
 ): void {
   if (
     !runSync(
@@ -234,6 +257,7 @@ function publishOnTailnet(
       `tailscale serve failed. Is Tailscale logged in? Try: ${tailscale} serve --bg --https=${httpsPort} ${localUrl}`,
     );
   }
+  const dnsName = tailscaleSelfDnsName(tailscale);
   const url = tailnetUrl(tailscale, httpsPort);
   ok("published on your tailnet (not the internet)");
   if (
@@ -256,12 +280,10 @@ function publishOnTailnet(
       `couldn't publish preview proxy on https:${previewHttpsPort} (another service may use it; set TAILREX_PREVIEW_HTTPS_PORT to customize)`,
     );
   }
-  console.log(`
-${bold("Done.")} On your phone:
-  1. Install Tailscale and log in to the same tailnet
-  2. Open ${bold(url)} in Chrome
-  3. Menu → "Add to Home screen"
-`);
+  const color = !(process.env.NO_COLOR && process.env.NO_COLOR.length > 0);
+  console.log(
+    formatSetupDoneMessage(url, { showQr: showQr && Boolean(dnsName), color }),
+  );
 }
 
 async function cmdSetup(
@@ -269,6 +291,7 @@ async function cmdSetup(
   args: readonly string[],
 ): Promise<never> {
   const skipsTailscaleServe = args.includes("--no-serve");
+  const skipsQr = args.includes("--no-qr");
   const legacyDirs = flagValues(args, "--legacy-dir");
   const serverEntry = join(ctx.appDir, "server.js");
 
@@ -325,6 +348,7 @@ async function cmdSetup(
       httpsPort,
       previewLocalUrl,
       previewHttpsPort,
+      !skipsQr,
     );
   process.exit(0);
 }
@@ -551,7 +575,7 @@ function printHelp(ctx: InstallContext) {
   console.log(`tailrex ${ctx.buildInfo.version} (${ctx.buildInfo.commit})
 
 Usage:
-  tailrex setup [--no-serve]    Register LaunchAgent and publish on Tailscale
+  tailrex setup [--no-serve] [--no-qr]  Register LaunchAgent and publish on Tailscale
   tailrex update                Upgrade via Homebrew and restart the server
   tailrex doctor                Check Rex, bundle, LaunchAgent, server, and Tailscale
   tailrex restart               Restart the LaunchAgent server
