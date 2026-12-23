@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   loopbackLinkPort,
   parseLoopbackLink,
+  showsDestination,
 } from "../web/src/core/loopback-link";
 
 describe("parseLoopbackLink", () => {
@@ -30,6 +31,28 @@ describe("parseLoopbackLink", () => {
     expect(parseLoopbackLink("http://127.0.0.1.example.com/")).toBeNull();
     expect(parseLoopbackLink("http://localhost.example.com/")).toBeNull();
     expect(parseLoopbackLink("ftp://localhost/")).toBeNull();
+  });
+});
+
+describe("showsDestination", () => {
+  const url = "http://localhost:3000/admin?x=1";
+
+  test("accepts the URL itself, wrapped or without its scheme", () => {
+    expect(showsDestination(url, url)).toBe(true);
+    expect(showsDestination("http://localhost:3000/ad\n  min?x=1", url)).toBe(
+      true,
+    );
+    expect(showsDestination("localhost:3000/admin?x=1", url)).toBe(true);
+    expect(
+      showsDestination("http://127.0.0.1:18800", "http://127.0.0.1:18800/"),
+    ).toBe(true);
+  });
+
+  test("rejects a label or a different URL", () => {
+    expect(showsDestination("Open preview", url)).toBe(false);
+    expect(showsDestination("http://localhost:3000/", url)).toBe(false);
+    expect(showsDestination("https://example.com/", url)).toBe(false);
+    expect(showsDestination("", url)).toBe(false);
   });
 });
 

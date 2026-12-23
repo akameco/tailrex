@@ -520,7 +520,7 @@ function onPointerUp(e: PointerEvent) {
     if (hit) {
       tapChain = null;
       clearSelection();
-      openLink(hit.link);
+      openLink(hit.link, { shownText: hit.shownText });
       return;
     }
   }

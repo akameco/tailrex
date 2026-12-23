@@ -875,6 +875,7 @@ export type LinkHit = {
   link: ExtractedLink;
   selection: Selection;
   uri?: string;
+  shownText?: string;
 };
 
 export function linkAt(f: Frame, col: number, row: number): LinkHit | null {
@@ -882,12 +883,15 @@ export function linkAt(f: Frame, col: number, row: number): LinkHit | null {
   const index = target === null ? 0 : linkIndexOf(cell(f, target, row).attrs);
   const uri = linkUri(f, index);
   const hyperlink = uri === null ? null : linkFromUri(uri);
-  if (uri !== null && hyperlink)
+  if (uri !== null && hyperlink) {
+    const selection = hyperlinkRun(f, target!, row, index);
     return {
       link: hyperlink,
-      selection: hyperlinkRun(f, target!, row, index),
+      selection,
       uri,
+      shownText: selectionText(f, selection),
     };
+  }
 
   const wrapped = wrappedLogicalLineAt(f, col, row);
   let hit = wrapped

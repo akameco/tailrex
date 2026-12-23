@@ -25,6 +25,17 @@ export function parseLoopbackLink(url: string): LoopbackLink | null {
   };
 }
 
+export function showsDestination(shownText: string, url: string): boolean {
+  const destination = URL.parse(url)?.href;
+  const shown = shownText.replace(/\s+/g, "");
+  return (
+    destination !== undefined &&
+    [shown, `http://${shown}`].some(
+      (candidate) => URL.parse(candidate)?.href === destination,
+    )
+  );
+}
+
 export function loopbackLinkPort(
   link: LoopbackLink,
   portlessRoutes: Iterable<{ hostname: string; port: number }>,

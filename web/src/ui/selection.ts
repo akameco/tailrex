@@ -1,6 +1,11 @@
 import { app } from "../app";
 import { isHtmlFile, type FileViewMode } from "../core/html-preview";
-import { isLoopbackHost, parseLoopbackLink } from "../core/loopback-link";
+import {
+  isLoopbackHost,
+  parseLoopbackLink,
+  showsDestination,
+  type LoopbackLink,
+} from "../core/loopback-link";
 import { extractLink, type ExtractedLink } from "../core/url";
 import { $ } from "../dom";
 import { t } from "../i18n";
@@ -15,7 +20,7 @@ import {
 import { sendDrag } from "./app-drag";
 import { openFilePreview } from "./fileview";
 import { onViewportChange } from "./layout";
-import { copyOrShow, toast } from "./overlay";
+import { copyOrShow, dialog, toast } from "./overlay";
 
 const BAR_GAP_PX = 10;
 const BAR_MIN_TOP_PX = 60;
@@ -87,26 +92,44 @@ function placeHandles() {
   }
 }
 
-function openUrl(url: string) {
+const confirmHiddenDestination = (url: string) =>
+  dialog({
+    title: t("この URL を開きますか？", "Open this URL?"),
+    message: url,
+    ok: t("開く", "Open"),
+  });
+
+async function openOnMac(link: LoopbackLink, url: string, shownText?: string) {
+  const destinationIsHidden =
+    shownText !== undefined && !showsDestination(shownText, url);
+  if (destinationIsHidden && !(await confirmHiddenDestination(url))) return;
+  await openLoopbackPreview(link, url);
+}
+
+function openUrl(url: string, shownText?: string) {
   const loopback = parseLoopbackLink(url);
   const browserReachesLoopback = isLoopbackHost(location.hostname);
   if (loopback && !browserReachesLoopback && !isCurrentPaneRemote()) {
-    void openLoopbackPreview(loopback, url);
+    void openOnMac(loopback, url, shownText);
     return;
   }
   window.open(url, "_blank", "noopener,noreferrer");
 }
 
-export function openLink(link: ExtractedLink, mode?: FileViewMode) {
-  if (link.kind === "url") openUrl(link.url);
+export function openLink(
+  link: ExtractedLink,
+  { mode, shownText }: { mode?: FileViewMode; shownText?: string } = {},
+) {
+  if (link.kind === "url") openUrl(link.url, shownText);
   else void openFilePreview(link.path, { line: link.line, mode });
 }
 
 function openSelectedLink(mode?: FileViewMode) {
   const link = selectedLink;
   if (!link) return;
+  const shownText = selectedHit?.shownText;
   clearSelection();
-  openLink(link, mode);
+  openLink(link, { mode, shownText });
 }
 
 export function finishSelection(hit: LinkHit | null = null) {

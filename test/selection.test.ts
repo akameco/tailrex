@@ -211,6 +211,7 @@ test.skipIf(!existsSync(wasmPath))(
       url: "https://bun.com/blog/bun-v1.5",
     });
     expect(hit?.uri).toBe("https://bun.com/blog/bun-v1.5");
+    expect(hit?.shownText).toBe("Bun 1.5");
     expect(hit ? selectionText(f, hit.selection) : "").toBe("Bun 1.5");
     expect(linkAt(f, 1, 0)).toBeNull();
     expect(linkAt(f, 12, 0)).toBeNull();
