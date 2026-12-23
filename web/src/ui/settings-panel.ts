@@ -1,4 +1,4 @@
-import { BUNDLED_FONTS, DEVICE_FONT } from "../core/fonts";
+import { BUNDLED_FONTS, DEVICE_FONT, fontFamilyFor } from "../core/fonts";
 import { $, h } from "../dom";
 import {
   languageSetting,
@@ -8,19 +8,33 @@ import {
 } from "../i18n";
 import { applyFont, paneManager } from "../navigation";
 import { FONT_SIZE_RANGE, saveSettings, settings } from "../settings";
-import { onViewportChange } from "./layout";
+import { isNarrowScreen, onViewportChange } from "./layout";
 import { toast } from "./overlay";
+import { setUpSheetDismiss } from "./sheet-dismiss";
 import { positionDockPopover } from "./topbar";
 
+const POPOVER_WIDTH_PX = 340;
+
 const checkbox = (selector: string) => $<HTMLInputElement>(selector);
+const button = (selector: string) => $<HTMLButtonElement>(selector);
 const fontSelect = () => $<HTMLSelectElement>("#font-select");
 
-export function renderSettings() {
+function renderFontSettings() {
   $("#font-size").textContent = `${settings.fontSize}px`;
+  button("#font-dec").disabled = settings.fontSize <= FONT_SIZE_RANGE.min;
+  button("#font-inc").disabled = settings.fontSize >= FONT_SIZE_RANGE.max;
   fontSelect().value = settings.font;
+  const preview = $("#font-preview").style;
+  preview.fontSize = `${settings.fontSize}px`;
+  preview.fontFamily = fontFamilyFor(settings.font);
+}
+
+export function renderSettings() {
+  renderFontSettings();
   checkbox("#fit").checked = settings.fit;
   checkbox("#yield-mac").checked = settings.yieldToMac;
-  $("#yield-mac-row").hidden = !settings.fit;
+  $("#yield-mac-row").inert = !settings.fit;
+  $("#yield-mac-hint").inert = !settings.fit;
   checkbox("#reflow").checked = settings.reflow;
   $("#reflow-btn").hidden = !settings.reflow;
   checkbox("#follow-focus").checked = settings.followFocus;
@@ -78,14 +92,25 @@ function onToggle(selector: string, apply: (checked: boolean) => void) {
 function setUpSettingsPopover() {
   const trigger = $("#open-settings");
   const popover = $("#settings-popover");
-  const position = () =>
+  const position = () => {
+    if (isNarrowScreen()) {
+      popover.removeAttribute("style");
+      return;
+    }
     positionDockPopover(
       popover,
       trigger,
       "left",
-      320,
+      POPOVER_WIDTH_PX,
       document.documentElement,
     );
+  };
+  setUpSheetDismiss({
+    popover,
+    sheet: $(".settings-sheet"),
+    scroller: $(".settings-list"),
+    isEnabled: isNarrowScreen,
+  });
   popover.addEventListener("beforetoggle", (e) => {
     if ((e as ToggleEvent).newState === "open") position();
   });
@@ -98,7 +123,15 @@ function setUpSettingsPopover() {
   });
 }
 
+function preferNativeSwitches() {
+  document.documentElement.toggleAttribute(
+    "data-native-switch",
+    "switch" in HTMLInputElement.prototype,
+  );
+}
+
 export function setUpSettings() {
+  preferNativeSwitches();
   setUpSettingsPopover();
   setUpFontSelect();
   $("#reflow-btn").addEventListener("click", stopReflow);

@@ -19,6 +19,7 @@ let sidebarSettleAnims: Animation[] = [];
 let settleTargetOpen: boolean | null = null;
 
 export const isTouchScreen = () => touchScreen.matches;
+export const isNarrowScreen = () => narrowScreen.matches;
 export const isMobileSidebarOpen = () =>
   narrowScreen.matches && $("#app").classList.contains("sidebar-open");
 export const isSidebarVisible = () =>
