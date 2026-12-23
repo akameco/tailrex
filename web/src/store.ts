@@ -2,6 +2,7 @@ import {
   windowBlocks,
   type BlockInfo,
   type BlockProcess,
+  type IdleStatus,
   type ProcessEntry,
   type ProgramStatus,
   type SessionEntry,
@@ -100,21 +101,30 @@ type StatusRecord = {
   effective_app?: string;
   progress?: number | null;
   updated_at?: string;
+  owner?: { pid: number } | null;
 };
+
+const programStatusOf = (record: StatusRecord): ProgramStatus => ({
+  status: String(record.state),
+  title: record.title,
+  msg: record.msg,
+  kind: record.kind,
+  app: record.effective_app ?? record.app,
+  progress: record.progress,
+  updatedAt: record.updated_at,
+});
 
 export function pickStatus(records: StatusRecord[]): ProgramStatus | null {
   const statuses = records
     .filter((record) => !QUIET_STATES.has(String(record.state ?? "")))
-    .map((record) => ({
-      status: String(record.state),
-      title: record.title,
-      msg: record.msg,
-      kind: record.kind,
-      app: record.effective_app ?? record.app,
-      progress: record.progress,
-      updatedAt: record.updated_at,
-    }));
+    .map(programStatusOf);
   return worstStatus(statuses);
+}
+
+export function pickIdle(records: StatusRecord[]): IdleStatus | null {
+  if (pickStatus(records)) return null;
+  const idle = records.find((record) => record.state === "idle");
+  return idle ? { ...programStatusOf(idle), ownerPid: idle.owner?.pid } : null;
 }
 
 export function pickApp(records: StatusRecord[]): string | null {
@@ -170,6 +180,7 @@ type SessionSummary = { session_id: string; label: string };
 export class Store {
   sessions: SessionEntry[] = [];
   status = new Map<string, ProgramStatus>();
+  idle = new Map<string, IdleStatus>();
   titles = new Map<string, string>();
   processes = new Map<string, BlockProcess>();
   apps = new Map<string, string>();
@@ -251,6 +262,8 @@ export class Store {
     }
     for (const blockId of this.status.keys())
       if (!alive.has(blockId)) this.status.delete(blockId);
+    for (const blockId of this.idle.keys())
+      if (!alive.has(blockId)) this.idle.delete(blockId);
     for (const blockId of this.titles.keys())
       if (!alive.has(blockId)) this.titles.delete(blockId);
     for (const blockId of this.processes.keys())
@@ -322,6 +335,9 @@ export class Store {
     const status = pickStatus(records);
     if (status) this.status.set(blockId, status);
     else this.status.delete(blockId);
+    const idle = pickIdle(records);
+    if (idle) this.idle.set(blockId, idle);
+    else this.idle.delete(blockId);
     const appName = pickApp(records);
     if (appName) this.apps.set(blockId, appName);
     else this.apps.delete(blockId);
@@ -404,6 +420,7 @@ export class Store {
       if (typeof closedId === "string") {
         this.#statusLoad.cancel(closedId);
         this.status.delete(closedId);
+        this.idle.delete(closedId);
         this.titles.delete(closedId);
         this.processes.delete(closedId);
         this.apps.delete(closedId);

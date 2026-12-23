@@ -15,18 +15,15 @@ export type ListedPane = {
 
 export type StatusGroup = { status: ListedStatus; panes: ListedPane[] };
 
-const isListed = (status: string): status is ListedStatus =>
-  (STATUS_ORDER as readonly string[]).includes(status);
+const listedStatusOf = ({ status }: ProgramStatus): ListedStatus | undefined =>
+  status === "idle" ? "done" : STATUS_ORDER.find((listed) => listed === status);
 const updatedAt = (pane: ListedPane) =>
   Date.parse(pane.status.updatedAt ?? "") || 0;
 const unseenFirst = (a: ListedPane, b: ListedPane) =>
   Number(a.seen ?? false) - Number(b.seen ?? false);
 
 export function groupByStatus(panes: ListedPane[]): StatusGroup[] {
-  const groups = Map.groupBy(
-    panes.filter((pane) => isListed(pane.status.status)),
-    (pane) => pane.status.status as ListedStatus,
-  );
+  const groups = Map.groupBy(panes, (pane) => listedStatusOf(pane.status));
   return STATUS_ORDER.filter((status) => groups.has(status)).map((status) => ({
     status,
     panes: groups

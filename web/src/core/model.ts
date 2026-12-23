@@ -79,6 +79,17 @@ export type ProgramStatus = {
   updatedAt?: string;
 };
 
+export type IdleStatus = ProgramStatus & { ownerPid?: number };
+
+export const isReporterRunning = (
+  { ownerPid }: IdleStatus,
+  process: BlockProcess | undefined,
+): boolean =>
+  ownerPid === undefined ||
+  [process?.foreground, process?.child, ...(process?.ancestors ?? [])].some(
+    (entry) => entry?.pid === ownerPid,
+  );
+
 export type SessionEntry = {
   session_id: string;
   label: string;

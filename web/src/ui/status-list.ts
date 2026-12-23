@@ -1,4 +1,5 @@
 import { app, rex, store } from "../app";
+import { isReporterRunning, type ProgramStatus } from "../core/model";
 import { filterListedPanes } from "../core/sidebar-filter";
 import {
   groupByStatus,
@@ -20,11 +21,19 @@ const GROUP_TITLE: Record<ListedStatus, string> = {
   done: t("完了", "Done"),
 };
 
+function runningIdleStatus(blockId: string): ProgramStatus | undefined {
+  const idle = store.idle.get(blockId);
+  return idle && isReporterRunning(idle, store.processes.get(blockId))
+    ? idle
+    : undefined;
+}
+
 function listedPanes(): ListedPane[] {
   return store.sessions.flatMap((session) =>
     (session.view?.windows ?? []).flatMap((window, windowIndex) =>
       orderedBlocks(window).flatMap((block) => {
-        const status = store.status.get(block.block_id);
+        const status =
+          store.status.get(block.block_id) ?? runningIdleStatus(block.block_id);
         if (!status) return [];
         return [
           {
@@ -36,7 +45,8 @@ function listedPanes(): ListedPane[] {
               store.titles.get(block.block_id) ||
               windowName(window, windowIndex),
             status,
-            seen: isSeenDone(block.block_id, status),
+            seen:
+              status.status === "idle" || isSeenDone(block.block_id, status),
           },
         ];
       }),
