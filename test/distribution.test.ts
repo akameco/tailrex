@@ -17,7 +17,11 @@ import {
   computeVtHash,
   isVtUpToDate,
 } from "../scripts/build-vt";
-import { detectInstallMode, migrateLegacyState } from "../scripts/cli";
+import {
+  detectInstallMode,
+  formatSetupDoneMessage,
+  migrateLegacyState,
+} from "../scripts/cli";
 import { renderFormula } from "../scripts/formula";
 import {
   agentPlist,
@@ -367,6 +371,27 @@ describe("scripts/cli & scripts/formula", () => {
       "homebrew",
     );
     expect(detectInstallMode("/Users/tester/.tailrex/app")).toBe("source");
+  });
+
+  test("formatSetupDoneMessage shows QR when enabled and falls back cleanly", () => {
+    const url = "https://macbook-pro.tail12345.ts.net:7443/";
+    const withQr = formatSetupDoneMessage(url, { showQr: true, color: true });
+    expect(withQr).toContain("Scan the QR code or open");
+    expect(withQr).toContain(url);
+    expect(withQr).toMatch(/[█▀▄]/);
+
+    const withoutQr = formatSetupDoneMessage(url, { showQr: false });
+    expect(withoutQr).toContain(`Open \x1b[1m${url}\x1b[0m in Chrome`);
+    expect(withoutQr).not.toContain("Scan the QR code");
+    expect(withoutQr).not.toMatch(/[█▀▄]/);
+
+    const tooLong = `https://${"a".repeat(300)}.ts.net:7443/`;
+    const fallback = formatSetupDoneMessage(tooLong, {
+      showQr: true,
+      color: false,
+    });
+    expect(fallback).toContain(`Open \x1b[1m${tooLong}\x1b[0m in Chrome`);
+    expect(fallback).not.toContain("Scan the QR code");
   });
 
   test("renderFormula outputs a valid Homebrew formula with wrapper and test", () => {
