@@ -1,3 +1,4 @@
+import type { PendingFsOpen } from "./core/fs-open-focus";
 import { RexControl } from "./rex";
 import { Store } from "./store";
 import type { TerminalView } from "./terminal-view";
@@ -25,6 +26,7 @@ export type PaneTarget = {
 
 export const app = {
   current: null as PaneTarget | null,
+  pendingFsOpen: null as PendingFsOpen | null,
   view: null as TerminalView | null,
   terminalStatus: "",
   macInUse: false,

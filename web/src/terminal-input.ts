@@ -1,6 +1,10 @@
 import { app, rex, store, type PaneTarget } from "./app";
+import { createPendingFsOpen, isFsOpenTrigger } from "./core/fs-open-focus";
 import { InputQueue, type PendingInput } from "./core/input-queue";
-import { supportsTerminalInput } from "./core/rex-capabilities";
+import {
+  FS_BROWSER_FLAVOR,
+  supportsTerminalInput,
+} from "./core/rex-capabilities";
 import { $ } from "./dom";
 import { InputController, type InputSink, type KeySpec } from "./input";
 import type { TerminalView } from "./terminal-view";
@@ -40,6 +44,18 @@ const queue = new InputQueue(deliver, () => app.current);
 
 function enqueue(input: PendingInput) {
   if (!app.current) return;
+  if (isFsOpenTrigger(input)) {
+    const found = store.findBlock(app.current.blockId);
+    if (found?.block.flavor === FS_BROWSER_FLAVOR) {
+      app.pendingFsOpen = createPendingFsOpen({
+        sessionId: app.current.sessionId,
+        windowId: app.current.windowId,
+        openerBlockId: app.current.blockId,
+        window: found.window,
+        now: Date.now(),
+      });
+    }
+  }
   clearSelection();
   if (app.view && !app.view.atBottom) app.view.scrollToBottom();
   queue.push(input);
