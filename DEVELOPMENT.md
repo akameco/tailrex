@@ -86,6 +86,6 @@ bun run release:publish -- --version 0.2.0
 
 ## Guidelines
 
-- Keep runtime dependencies at zero (`package.json` uses `@types/bun` for development, and the `@fontsource/*` packages only as the source of the font files that the build copies into `dist/fonts/`).
+- Keep runtime dependencies at zero (`package.json` uses `@types/bun` for development, and the `@fontsource/*` packages only as the source of the font files that the build copies into `dist/fonts/`). The Nerd Font icons have no `@fontsource` package, so `web/fonts/` holds that font.
 - Express intent through clear symbol names, types, and tests rather than adding inline comments.
 - Run `bun run fmt` and `bun run check` (`bun run typecheck`, `bun run lint`, `bun run fmt:check`, and `bun test`) before committing.

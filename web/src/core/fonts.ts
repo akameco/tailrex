@@ -1,9 +1,10 @@
+import { ICON_FONT } from "./icon-font";
+
 export const DEVICE_FONT = "device";
 export const DEFAULT_FONT = "jetbrains-mono";
 export const FONT_DIR = "fonts";
 
-const DEVICE_FAMILIES =
-  '"SF Mono", ui-monospace, Menlo, "Roboto Mono", "Noto Sans Mono", "Noto Sans Mono CJK JP", "Hiragino Sans", monospace';
+const DEVICE_FAMILIES = `"SF Mono", ui-monospace, Menlo, "Roboto Mono", "Noto Sans Mono", "${ICON_FONT.family}", "Noto Sans Mono CJK JP", "Hiragino Sans", monospace`;
 const SUBSET = "latin";
 const WEIGHTS = [400, 700] as const;
 

@@ -6,6 +6,7 @@ import {
   type CompositionPlan,
 } from "./core/composition";
 import { DEFAULT_FONT, fontFamilyFor } from "./core/fonts";
+import { isIcon, placeIcon } from "./core/icon-font";
 import {
   ATTR,
   CELL_WORDS,
@@ -29,6 +30,7 @@ const MIN_GRID = { cols: 10, rows: 4 } as const;
 const LINE_HEIGHT = 1.15;
 const FAINT_ALPHA = 0.6;
 const SQUEEZE_WIDER_THAN = 1.05;
+const ICON_CENTER_ABOVE_BASELINE = 0.3;
 const SELECTION_FILL = "rgba(122,162,247,0.38)";
 const SEARCH_MATCH_FILL = "rgba(120,160,255,0.45)";
 const HOVER_LINK_COLOR = "#7aa2f7";
@@ -533,7 +535,13 @@ export class Renderer {
       const left = col * cellW;
       const width = wide ? cellW * 2 : cellW;
       this.#setFillStyle(this.#colorCss(fg, faint));
-      if (text) this.#drawGlyphWord(words, text, fontIdx, left, top, width);
+      if (isIcon(text)) {
+        const nextText = words[base + CELL_WORDS + CellWord.text]!;
+        const nextCellIsBlank =
+          col + 1 < cols && (nextText === 0 || nextText === 0x20);
+        this.#drawIcon(text, fontIdx, left, top, width, nextCellIsBlank);
+      } else if (text)
+        this.#drawGlyphWord(words, text, fontIdx, left, top, width);
       if (underline) this.#drawUnderline(underline, left, top, width);
       if (overline) ctx.fillRect(left, top, width, 1);
       if (strike) ctx.fillRect(left, top + Math.round(cellH / 2), width, 1);
@@ -602,6 +610,28 @@ export class Renderer {
     this.#lastFillStyle = "";
   }
 
+  #drawIcon(
+    codePoint: number,
+    fontIdx: number,
+    left: number,
+    top: number,
+    width: number,
+    nextCellIsBlank: boolean,
+  ) {
+    const ctx = this.#ctx;
+    const text = String.fromCodePoint(codePoint);
+    const measured = this.#measureGlyph(text, codePoint, fontIdx);
+    if (measured <= 0) return;
+    const { scale, offset } = placeIcon(measured, width, nextCellIsBlank);
+    const aboveBaseline = this.fontSize * ICON_CENTER_ABOVE_BASELINE;
+    this.#setFont(fontIdx);
+    ctx.save();
+    ctx.translate(left + offset, top + this.#baseline - aboveBaseline);
+    ctx.scale(scale, scale);
+    ctx.fillText(text, 0, aboveBaseline);
+    ctx.restore();
+  }
+
   #drawGlyphWord(
     words: Uint32Array,
     textWord: number,
@@ -617,6 +647,10 @@ export class Renderer {
     )
       return;
     const codePoint = textWord & TEXT_POOL ? -1 : textWord;
+    if (isIcon(codePoint)) {
+      this.#drawIcon(codePoint, fontIdx, left, top, width, false);
+      return;
+    }
     this.#drawTextInCell(text, codePoint, fontIdx, left, top, width);
   }
 

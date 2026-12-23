@@ -314,6 +314,9 @@ export async function applyFont(id: string) {
   if (settings.font === id) paneManager.setFontFamily(fontFamilyFor(id));
 }
 
+export const redrawWithLoadedFonts = () =>
+  paneManager.setFontFamily(fontFamilyFor(settings.font));
+
 export function reconcile() {
   if (!store.sessions.some((s) => s.view === null)) {
     const alive = new Set<string>();

@@ -9,6 +9,7 @@ import {
   fontFaceFiles,
   fontLicenseFile,
 } from "../web/src/core/fonts";
+import { ICON_FONT } from "../web/src/core/icon-font";
 import { stampVersion } from "../web/src/core/shell-version";
 
 const STATIC_FILES = [
@@ -268,8 +269,11 @@ async function shipPwaIcon(
 
 async function shipFonts(root: string, dist: string) {
   await mkdir(join(dist, FONT_DIR), { recursive: true });
-  await Promise.all(
-    BUNDLED_FONTS.flatMap((font) => {
+  await Promise.all([
+    ...[ICON_FONT.file, ICON_FONT.licenseFile].map((file) =>
+      cp(join(root, "web/fonts", file), join(dist, FONT_DIR, file)),
+    ),
+    ...BUNDLED_FONTS.flatMap((font) => {
       const source = join(root, "node_modules/@fontsource", font.id);
       return [
         ...fontFaceFiles(font).map(({ file }) =>
@@ -281,7 +285,7 @@ async function shipFonts(root: string, dist: string) {
         ),
       ];
     }),
-  );
+  ]);
 }
 
 async function writeContentVersion(dist: string) {
@@ -289,7 +293,11 @@ async function writeContentVersion(dist: string) {
   const fonts = BUNDLED_FONTS.flatMap((font) =>
     fontFaceFiles(font).map(({ file }) => join(FONT_DIR, file)),
   );
-  const targets = [...VERSIONED_FILES, ...fonts];
+  const targets = [
+    ...VERSIONED_FILES,
+    ...fonts,
+    join(FONT_DIR, ICON_FONT.file),
+  ];
   const contents = await Promise.all(
     targets.map((file) => Bun.file(join(dist, file)).arrayBuffer()),
   );
