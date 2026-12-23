@@ -37,7 +37,7 @@ import {
 } from "../store";
 import { renderAttachSheet, setUpAttachSheet } from "../uploads";
 import { onViewportChange } from "./layout";
-import { menu } from "./overlay";
+import { closeMenu, isMenuOpenFrom, toggleMenu } from "./overlay";
 import { renderSnippetsSheet, setUpSnippetsSheet } from "./snippets";
 import { syncPaneMinimapIfVisible } from "./pane-minimap";
 import {
@@ -134,6 +134,29 @@ export function closeDockPopovers() {
     const el = document.querySelector<HTMLElement>(id);
     if (el?.matches(":popover-open")) el.hidePopover();
   }
+}
+
+/**
+ * Sheets and the menu opened from the trigger's dial are anchored to the
+ * trigger, so a press there closes them instead of reopening the dial.
+ */
+function closeSheetsOnSecondPress(trigger: HTMLElement, sheets: HTMLElement[]) {
+  const sheetIsOpen = () =>
+    isMenuOpenFrom(trigger) ||
+    sheets.some((sheet) => sheet.matches(":popover-open"));
+  let sheetWasOpenAtPress = false;
+  trigger.addEventListener("pointerdown", () => {
+    sheetWasOpenAtPress = sheetIsOpen();
+  });
+  trigger.addEventListener("click", (e) => {
+    const sheetWasOpen = sheetWasOpenAtPress || sheetIsOpen();
+    sheetWasOpenAtPress = false;
+    if (!sheetWasOpen) return;
+    e.preventDefault();
+    closeMenu();
+    for (const sheet of sheets)
+      if (sheet.matches(":popover-open")) sheet.hidePopover();
+  });
 }
 
 export function positionDockPopover(
@@ -709,6 +732,7 @@ export function setUpPaneMenu() {
 
   tabTrigger.addEventListener("pointerdown", (e) => e.preventDefault());
   actionTrigger.addEventListener("pointerdown", (e) => e.preventDefault());
+  closeSheetsOnSecondPress(actionTrigger, [attachPopover, snippetsPopover]);
   $("#tab-add-btn").addEventListener("pointerdown", (e) => e.preventDefault());
   $("#pane-add-btn").addEventListener("pointerdown", (e) => e.preventDefault());
 
@@ -904,7 +928,7 @@ export function setUpPaneMenu() {
 
   $("#pane-menu").addEventListener("click", (e) => {
     const anchor = e.currentTarget as HTMLElement;
-    menu(anchor, [
+    toggleMenu(anchor, [
       {
         label: t("右に分割", "Split right"),
         run: () => splitPane("horizontal"),

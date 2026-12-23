@@ -10,6 +10,7 @@ import { $, h } from "./dom";
 import { t } from "./i18n";
 import type { SessionEntry } from "./store";
 import {
+  closeMenu,
   menu,
   toast,
   toggleMenu,
@@ -425,8 +426,7 @@ export function openPreviewMenu(anchor: HTMLElement): void {
       (activePreviews.length === 1 &&
         Boolean(findActivePreview(ports.visible[0]!))));
   if (singleOnly) {
-    const popover = $("#menu");
-    if (popover.matches(":popover-open")) popover.hidePopover();
+    closeMenu();
     void openPreviewPort(ports.visible[0]!);
     return;
   }

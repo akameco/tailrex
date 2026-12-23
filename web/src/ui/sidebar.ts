@@ -16,7 +16,7 @@ import { isSessionExpanded, select, toggleExpanded } from "../navigation";
 import { orderedBlocks, type SessionEntry, type WindowView } from "../store";
 import { saveSettings, settings } from "../settings";
 import { isSidebarVisible, onSidebarOpen } from "./layout";
-import { menu } from "./overlay";
+import { type MenuItem, toggleMenu } from "./overlay";
 import { renderStatusList } from "./status-list";
 import {
   blockTool,
@@ -128,14 +128,16 @@ function chevronSvg() {
 const menuButton = (
   className: string,
   label: string,
-  items: () => Parameters<typeof menu>[1],
+  menuKey: string,
+  items: () => MenuItem[],
 ) =>
   h(
     "button",
     {
       className,
       "aria-label": label,
-      onclick: (e: Event) => menu(e.currentTarget as HTMLElement, items()),
+      onclick: (e: Event) =>
+        toggleMenu(e.currentTarget as HTMLElement, items(), menuKey),
     },
     "⋯",
   );
@@ -199,6 +201,7 @@ function sessionHeader(session: SessionEntry, index: number, open: boolean) {
       menuButton(
         "session-action-btn",
         t("セッションのメニュー", "Session menu"),
+        `session:${session.session_id}`,
         () => [
           {
             label: t("新しいタブ", "New tab"),
@@ -279,18 +282,23 @@ function windowRow(session: SessionEntry, window: WindowView, index: number) {
       ),
       working && workingDots(),
     ),
-    menuButton("window-more", t("タブのメニュー", "Tab menu"), () => [
-      {
-        label: t("名前を変更", "Rename"),
-        run: () => renameWindow(session, window),
-      },
-      null,
-      {
-        label: t("タブを閉じる", "Close tab"),
-        run: () => closeWindow(session, window),
-        danger: true,
-      },
-    ]),
+    menuButton(
+      "window-more",
+      t("タブのメニュー", "Tab menu"),
+      `window:${session.session_id}:${window.window_id}`,
+      () => [
+        {
+          label: t("名前を変更", "Rename"),
+          run: () => renameWindow(session, window),
+        },
+        null,
+        {
+          label: t("タブを閉じる", "Close tab"),
+          run: () => closeWindow(session, window),
+          danger: true,
+        },
+      ],
+    ),
     h("span", { className: "row-chevron", "aria-hidden": "true" }, "›"),
   );
 }

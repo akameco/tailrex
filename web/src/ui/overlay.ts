@@ -91,34 +91,51 @@ export function showTextDialog(title: string, text: string) {
 export type MenuItem =
   { label: string; run: () => unknown; danger?: boolean } | null | false;
 
-let menuAnchor: HTMLElement | undefined;
-let anchorOfMenuOpenAtPress: HTMLElement | undefined;
+/** A button that survives re-rendering passes a stable key instead of itself. */
+export type MenuOwner = HTMLElement | string;
+
+let menuOwner: MenuOwner | undefined;
+let ownerOfMenuOpenAtPress: MenuOwner | undefined;
 let menuGeneration = 0;
 
 const menuIsOpen = () => $("#menu").matches(":popover-open");
 
+export const isMenuOpenFrom = (owner: MenuOwner) =>
+  menuIsOpen() && menuOwner === owner;
+
+export function closeMenu() {
+  if (menuIsOpen()) $("#menu").hidePopover();
+}
+
 document.addEventListener(
   "pointerdown",
   () => {
-    anchorOfMenuOpenAtPress = menuIsOpen() ? menuAnchor : undefined;
+    ownerOfMenuOpenAtPress = menuIsOpen() ? menuOwner : undefined;
   },
   { capture: true },
 );
 
-export function toggleMenu(anchor: HTMLElement, items: MenuItem[]) {
+export function toggleMenu(
+  anchor: HTMLElement,
+  items: MenuItem[],
+  owner: MenuOwner = anchor,
+) {
   const wasOpenHere =
-    anchorOfMenuOpenAtPress === anchor ||
-    (menuIsOpen() && menuAnchor === anchor);
-  anchorOfMenuOpenAtPress = undefined;
-  if (!wasOpenHere) return menu(anchor, items);
-  if (menuIsOpen()) $("#menu").hidePopover();
+    ownerOfMenuOpenAtPress === owner || (menuIsOpen() && menuOwner === owner);
+  ownerOfMenuOpenAtPress = undefined;
+  if (wasOpenHere) closeMenu();
+  else menu(anchor, items, owner);
 }
 
-export function menu(anchor: HTMLElement, items: MenuItem[]) {
+export function menu(
+  anchor: HTMLElement,
+  items: MenuItem[],
+  owner: MenuOwner = anchor,
+) {
   const root = $("#menu");
   const generation = ++menuGeneration;
-  if (root.matches(":popover-open")) root.hidePopover();
-  menuAnchor = anchor;
+  closeMenu();
+  menuOwner = owner;
   root.replaceChildren(
     ...items
       .filter((item) => item !== false)
