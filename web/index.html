@@ -854,74 +854,142 @@
     <div
       id="settings-popover"
       popover
+      role="dialog"
       aria-label="設定"
       data-en-label="Settings"
     >
-      <div class="dock-sheet settings-sheet glass-surface">
+      <div class="dock-sheet settings-sheet">
         <header class="dock-sheet-head">
           <span class="dock-sheet-title" data-en="Settings">設定</span>
         </header>
         <div class="settings-list">
-          <div class="setting">
-            <span data-en="Text size">文字サイズ</span>
-            <span class="stepper">
-              <button
-                id="font-dec"
-                class="icon-btn"
-                aria-label="小さく"
-                data-en-label="Smaller"
-              >
-                −
-              </button>
-              <span id="font-size">14px</span>
-              <button
-                id="font-inc"
-                class="icon-btn"
-                aria-label="大きく"
-                data-en-label="Larger"
-              >
-                ＋
-              </button>
-            </span>
-          </div>
-          <label class="setting">
-            <span data-en="Font">フォント</span>
-            <select id="font-select" class="select"></select>
-          </label>
-          <label class="setting" id="notify-row"
-            ><span data-en="Notify when input is needed"
-              >入力待ちを通知する</span
-            ><input id="notify" type="checkbox"
-          /></label>
-          <label class="setting"
-            ><span data-en="Fit the pane to this screen"
-              >この画面の大きさに合わせる</span
-            ><input id="fit" type="checkbox"
-          /></label>
-          <label class="setting sub" id="yield-mac-row"
-            ><span data-en="Give it back while the Mac is in use"
-              >Mac を使っている間は Mac の大きさ</span
-            ><input id="yield-mac" type="checkbox"
-          /></label>
-          <label class="setting"
-            ><span data-en="Wrap to this screen's width"
-              >この画面の幅で折り返す</span
-            ><input id="reflow" type="checkbox"
-          /></label>
-          <label class="setting"
-            ><span data-en="Show the chosen tab on the Mac too"
-              >選んだタブを Mac でも表示する</span
-            ><input id="follow-focus" type="checkbox"
-          /></label>
-          <label class="setting">
-            <span data-en="Language">言語</span>
-            <select id="lang-select" class="select">
-              <option value="auto" data-en="Auto">自動</option>
-              <option value="ja">日本語</option>
-              <option value="en">English</option>
-            </select>
-          </label>
+          <section class="setting-section">
+            <h3 class="setting-heading" data-en="Display">表示</h3>
+            <div class="setting-group">
+              <div id="font-preview" class="font-preview" aria-hidden="true">
+                <div><b>~/dev</b> $ git status</div>
+                <div>0O 1lI {} =&gt; <i data-en="✓ done">✓ 完了</i></div>
+              </div>
+              <div class="setting">
+                <span data-en="Text size">文字サイズ</span>
+                <span id="font-size" class="setting-value" aria-live="polite"
+                  >14px</span
+                >
+                <span class="stepper">
+                  <button
+                    id="font-dec"
+                    type="button"
+                    aria-label="小さく"
+                    data-en-label="Smaller"
+                  >
+                    −
+                  </button>
+                  <button
+                    id="font-inc"
+                    type="button"
+                    aria-label="大きく"
+                    data-en-label="Larger"
+                  >
+                    +
+                  </button>
+                </span>
+              </div>
+              <label class="setting">
+                <span data-en="Font">フォント</span>
+                <select id="font-select" class="setting-select"></select>
+              </label>
+              <label class="setting"
+                ><span data-en="Wrap to this screen's width"
+                  >この画面の幅で折り返す</span
+                ><input
+                  id="reflow"
+                  class="switch"
+                  type="checkbox"
+                  role="switch"
+                  switch
+              /></label>
+            </div>
+          </section>
+          <section class="setting-section">
+            <h3 class="setting-heading" data-en="Working with the Mac">
+              Mac との連携
+            </h3>
+            <div class="setting-group">
+              <label class="setting"
+                ><span data-en="Show the chosen tab on the Mac too"
+                  >選んだタブを Mac でも表示</span
+                ><input
+                  id="follow-focus"
+                  class="switch"
+                  type="checkbox"
+                  role="switch"
+                  switch
+              /></label>
+              <label class="setting"
+                ><span data-en="Fit the pane to this screen"
+                  >この画面の大きさに合わせる</span
+                ><input
+                  id="fit"
+                  class="switch"
+                  type="checkbox"
+                  role="switch"
+                  switch
+              /></label>
+              <label class="setting" id="yield-mac-row"
+                ><span data-en="Give it back while the Mac is in use"
+                  >Mac の使用中は元に戻す</span
+                ><input
+                  id="yield-mac"
+                  class="switch"
+                  type="checkbox"
+                  role="switch"
+                  aria-describedby="yield-mac-hint"
+                  switch
+              /></label>
+            </div>
+            <p
+              id="yield-mac-hint"
+              class="setting-hint"
+              data-en="While you use the Mac, the pane returns to the Mac's size."
+            >
+              Mac を使う間は、Mac の大きさに戻ります。
+            </p>
+          </section>
+          <section class="setting-section">
+            <h3 class="setting-heading" data-en="General">一般</h3>
+            <div class="setting-group">
+              <label class="setting" id="notify-row"
+                ><span data-en="Notify when input is needed"
+                  >入力待ちを通知</span
+                ><input
+                  id="notify"
+                  class="switch"
+                  type="checkbox"
+                  role="switch"
+                  switch
+              /></label>
+              <label class="setting">
+                <span data-en="Language">言語</span>
+                <select id="lang-select" class="setting-select">
+                  <option value="auto" data-en="Auto">自動</option>
+                  <option value="ja">日本語</option>
+                  <option value="en">English</option>
+                </select>
+              </label>
+            </div>
+          </section>
         </div>
+        <footer class="settings-foot">
+          <button
+            type="button"
+            class="settings-done"
+            popovertarget="settings-popover"
+            popovertargetaction="hide"
+            data-en="Done"
+          >
+            完了
+          </button>
+        </footer>
       </div>
     </div>
     <dialog id="dialog" closedby="any"></dialog>
