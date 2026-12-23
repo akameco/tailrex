@@ -13,17 +13,19 @@
   <a href="README.ja.md">日本語</a>
 </p>
 
-<p align="center">
-  <img src="docs/terminal.png" width="240" alt="A Claude Code session in Rex on a phone, with the bottom dock and key bar">
-  <img src="docs/snippets.png" width="240" alt="Shortcuts sheet for sending frequent commands with one tap">
-  <img src="docs/sidebar.png" width="240" alt="Session list highlighting a pane waiting for permission">
-</p>
+https://github.com/user-attachments/assets/e19bbe47-ab38-4e2c-a193-f7921c7b9573
 
 Open and control sessions, tabs, and panes running in Rex on your Mac from your phone or tablet (Android, iPhone, or iPad). Terminal rendering uses Ghostty's libghostty-vt, so Claude Code and vim look the same as on your Mac. No native app is needed — add it to your home screen to use it like an app.
 
 Your Mac and phone connect over Tailscale. The server is only published inside your tailnet and is never exposed to the internet.
 
 This is an unofficial companion for Rex. The UI follows your browser's language (English or Japanese) and can also be switched manually in settings.
+
+<p align="center">
+  <img src="docs/terminal.png" width="240" alt="A Claude Code session in Rex on a phone, with the bottom dock and key bar">
+  <img src="docs/snippets.png" width="240" alt="Shortcuts sheet for sending frequent commands with one tap">
+  <img src="docs/sidebar.png" width="240" alt="Session list highlighting a pane waiting for permission">
+</p>
 
 ## Setup
 

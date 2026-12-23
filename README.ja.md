@@ -13,17 +13,19 @@
   <a href="README.md">English</a>
 </p>
 
-<p align="center">
-  <img src="docs/ja/terminal.png" width="240" alt="スマホで開いた Rex の Claude Code セッションと下部ドック・補助キー">
-  <img src="docs/ja/snippets.png" width="240" alt="ワンタップで送るショートカットシート">
-  <img src="docs/ja/sidebar.png" width="240" alt="許可待ちペインを表示しているセッション一覧">
-</p>
+https://github.com/user-attachments/assets/1813cccc-63d1-49ea-a53a-dfea562def87
 
 Mac の Rex で開いているセッションやタブ、ペインを、スマホやタブレット（Android / iPhone / iPad）のブラウザから開いて操作できます。ターミナルの描画には Ghostty の libghostty-vt を使っているので、Claude Code や vim も Mac と同じように表示されます。専用アプリを入れる必要はなく、ホーム画面に追加すれば普通のアプリのように開けます。
 
 Mac とスマホは Tailscale でつなぎます。サーバーは tailnet の中にだけ公開され、インターネットからは見えません。
 
 Rex の公式なアプリではありません。画面の言語はブラウザの設定に合わせて日本語か英語になり、設定画面から手動で切り替えることもできます。
+
+<p align="center">
+  <img src="docs/ja/terminal.png" width="240" alt="スマホで開いた Rex の Claude Code セッションと下部ドック・補助キー">
+  <img src="docs/ja/snippets.png" width="240" alt="ワンタップで送るショートカットシート">
+  <img src="docs/ja/sidebar.png" width="240" alt="許可待ちペインを表示しているセッション一覧">
+</p>
 
 ## セットアップ
 
