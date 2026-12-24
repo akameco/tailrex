@@ -4,6 +4,7 @@ import {
   findPromptInputBoxDetails,
   isRowInPromptInputBox,
   isTapToImeTool,
+  shellInputTopRow,
 } from "../web/src/core/input-box";
 
 const RULE = "────────────────────────────────────────────────";
@@ -18,6 +19,21 @@ describe("isTapToImeTool", () => {
     expect(isTapToImeTool("codex")).toBe(false);
     expect(isTapToImeTool("gemini")).toBe(false);
     expect(isTapToImeTool("process")).toBe(false);
+  });
+});
+
+describe("shellInputTopRow", () => {
+  test("starts above the cursor so a multi-line prompt is included", () => {
+    expect(shellInputTopRow({ visible: true, row: 10 }, false)).toBe(8);
+  });
+
+  test("stays on screen when the cursor is near the top", () => {
+    expect(shellInputTopRow({ visible: true, row: 1 }, false)).toBe(0);
+  });
+
+  test("finds no input while the cursor is hidden or a full-screen program runs", () => {
+    expect(shellInputTopRow({ visible: false, row: 10 }, false)).toBeNull();
+    expect(shellInputTopRow({ visible: true, row: 10 }, true)).toBeNull();
   });
 });
 
