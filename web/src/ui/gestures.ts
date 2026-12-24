@@ -1,6 +1,10 @@
 import { tryCapturePointer, tryVibrate } from "../dom.ts";
 import { app } from "../app";
-import { findPromptInputBox, isTapToImeTool } from "../core/input-box";
+import {
+  findPromptInputBox,
+  isTapToImeTool,
+  shellInputTopRow,
+} from "../core/input-box";
 import {
   sampleVelocity,
   shouldStartMomentum,
@@ -244,6 +248,22 @@ function isPointInPromptInputBox(at: Point): boolean {
     at.y < bottomRight.top + bottomRight.height
   );
 }
+
+function isPointInShellInput(at: Point): boolean {
+  const { current, view } = app;
+  if (!current || !view?.mounted || !view.frame) return false;
+  if (!view.atBottom || view.reflowing) return false;
+  if (blockTool(current.blockId) !== "shell") return false;
+  const { cursor } = view.frame;
+  const topRow = shellInputTopRow(
+    { visible: cursor.visible, row: cursor.y },
+    view.modes().alternateScreen,
+  );
+  return topRow !== null && at.y >= view.cellClientRect(0, topRow).top;
+}
+
+const isPointInTextInput = (at: Point): boolean =>
+  isPointInPromptInputBox(at) || isPointInShellInput(at);
 
 function onPointerDown(e: PointerEvent) {
   stoppedMomentumOnDown = stopScrollMomentum();
@@ -542,7 +562,7 @@ function onPointerUp(e: PointerEvent) {
     if (count === 2 && selectTargetAt("word", ended.start)) return;
   }
   sendClick(ended.start);
-  if (count === 1 && isPointInPromptInputBox(ended.start) && !keyboardVisible())
+  if (count === 1 && isPointInTextInput(ended.start) && !keyboardVisible())
     input.focus();
 }
 

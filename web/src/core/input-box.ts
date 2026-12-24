@@ -28,6 +28,16 @@ export type FindPromptInputBoxOptions = {
   cursor?: InputBoxCursor;
 };
 
+const SHELL_PROMPT_ROWS_ABOVE_CURSOR = 2;
+
+export function shellInputTopRow(
+  cursor: InputBoxCursor,
+  alternateScreen: boolean,
+): number | null {
+  if (!cursor.visible || alternateScreen) return null;
+  return Math.max(0, cursor.row - SHELL_PROMPT_ROWS_ABOVE_CURSOR);
+}
+
 const MAX_FOOTER_ROWS = 8;
 const MAX_INPUT_CONTENT_ROWS = 16;
 
