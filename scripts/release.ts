@@ -178,6 +178,19 @@ export async function writeBottleTarGz(options: {
   }
 }
 
+export function assertReleaseVersionMatchesPackage(
+  root: string,
+  requestedVersion?: string,
+): void {
+  const packageVersion = resolvePackageVersion(root);
+  const releaseVersion = resolvePackageVersion(root, requestedVersion);
+  if (releaseVersion !== packageVersion) {
+    throw new Error(
+      `release version ${releaseVersion} does not match package.json ${packageVersion} (bump package.json first)`,
+    );
+  }
+}
+
 export async function createReleaseArtifacts(
   options: {
     root?: string;
@@ -188,6 +201,7 @@ export async function createReleaseArtifacts(
   } = {},
 ) {
   const root = options.root ?? join(import.meta.dir, "..");
+  assertReleaseVersionMatchesPackage(root, options.version);
   const outDir = resolve(root, options.outDir ?? "release");
   const version = resolvePackageVersion(root, options.version);
   const repoSlug = options.repoSlug ?? "akameco/tailrex";
@@ -344,6 +358,8 @@ export async function publishRelease(
   const skipCheck = Boolean(options.skipCheck);
   const skipTap = Boolean(options.skipTap);
   const allowDirty = Boolean(options.allowDirty);
+
+  assertReleaseVersionMatchesPackage(root, options.version);
 
   if (!allowDirty) {
     const status = runCaptured(["git", "status", "--porcelain"], root);
