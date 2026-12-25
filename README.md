@@ -21,23 +21,107 @@ Your Mac and phone connect over Tailscale. The server is only published inside y
 
 This is an unofficial companion for Rex. The UI follows your browser's language (English or Japanese) and can also be switched manually in settings.
 
-<p align="center">
+## Features
+
+<table>
+<tr>
+<td width="60%" valign="middle">
+
+### Looks the same as on your Mac
+
+Terminal rendering uses Ghostty's libghostty-vt, so Claude Code and vim look the same as in Rex on your Mac. Colors follow your Mac's Rex theme, and you can pick from bundled monospace fonts (JetBrains Mono, Fira Code, IBM Plex Mono, Geist Mono).
+
+</td>
+<td width="40%" align="center">
   <img src="docs/terminal.png" width="240" alt="A Claude Code session in Rex on a phone, with the bottom dock and key bar">
-  <img src="docs/snippets.png" width="240" alt="Shortcuts sheet for sending frequent commands with one tap">
+</td>
+</tr>
+<tr>
+<td width="60%" valign="middle">
+
+### Keys and shortcuts made for the terminal
+
+Esc, Ctrl, and the arrow keys sit in a key bar at the bottom, with more keys a swipe away. Save what you often tell your agent, such as "continue" or "commit this", as shortcuts and send it with one tap.
+
+</td>
+<td width="40%" align="center">
+  <img src="docs/keys.gif" width="240" alt="Swiping the key bar for more keys, then telling Claude Code to continue from the shortcuts sheet">
+</td>
+</tr>
+<tr>
+<td width="60%" valign="middle">
+
+### Type with your phone's keyboard
+
+Tap the keyboard button and type with your phone's own keyboard, word suggestions included. Text still being composed, including IME input such as Japanese, shows inline at the cursor in the terminal, so you can see what you are about to send.
+
+</td>
+<td width="40%" align="center">
+  <img src="docs/keyboard.gif" width="240" alt="Opening Gboard on a Pixel, typing go ahead and do it into Claude Code's prompt, and Claude Code proposing the edit">
+</td>
+</tr>
+<tr>
+<td width="60%" valign="middle">
+
+### Jump to the pane that needs you
+
+The session list groups panes by status, so a pane waiting for permission stands out, and one tap takes you there. Switch, create, split, reorder, close, and search sessions, tabs, and panes from your phone.
+
+</td>
+<td width="40%" align="center">
   <img src="docs/sidebar.png" width="240" alt="Session list highlighting a pane waiting for permission">
-</p>
+</td>
+</tr>
+<tr>
+<td width="60%" valign="middle">
+
+### Send photos to your AI agent
+
+Pick a photo or file on your phone and it goes to your Mac, with its path pasted into the pane. Coding agents such as Claude Code, Codex, and Antigravity read the image from there, so you can ask about it in your next prompt.
+
+</td>
+<td width="40%" align="center">
+  <img src="docs/upload.gif" width="240" alt="Choosing Photos from the attach sheet, and the image appearing as [Image #1] in Claude Code">
+</td>
+</tr>
+<tr>
+<td width="60%" valign="middle">
+
+### Open your dev server on your phone
+
+Tap the `localhost` URL your dev server prints, and the page opens on your phone over Tailscale. Several dev servers can be open at once, each on its own HTTPS port (works with `portless`).
+
+</td>
+<td width="40%" align="center">
+  <img src="docs/openurl.gif" width="240" alt="Tapping http://localhost:3000 in the terminal and opening the running storefront on the phone">
+</td>
+</tr>
+<tr>
+<td width="60%" valign="middle">
+
+### Tap a file path to view it
+
+Tap a file path in the output to open it as syntax-highlighted text or an image in Rex's theme colors, then share or save it.
+
+</td>
+<td width="40%" align="center">
+  <img src="docs/fileview.gif" width="240" alt="Tapping docs/preview.png in the output and opening it in the image viewer">
+</td>
+</tr>
+</table>
+
+**Also included:**
+
+- **Reply from notifications**: get a Web Push notification when a pane starts waiting for input, and answer it right from the notification. Alerts stay quiet while you are using your Mac.
+- **Select and copy**: select and copy text right on the terminal, and open URLs.
+- **Fit to your screen**: pinch to zoom, re-wrap output to your screen width, or size panes to your screen (yielding to your Mac's size while you use it).
+- **No app store needed**: add it to your home screen and open it like an app.
 
 ## Setup
 
 First, start Rex on your Mac, and install [Tailscale](https://tailscale.com) on your Mac and phone logged in to the same account.
 
-Then paste this into Claude Code, Codex, Antigravity, or another agent:
-
-```
-Set up https://github.com/akameco/tailrex on this Mac
-```
-
-The agent runs these steps:
+Then install and set it up on your Mac:
 
 ```sh
 brew install akameco/tap/tailrex
@@ -51,7 +135,7 @@ On your phone, scan the QR code or open the printed URL:
 - **Android (Chrome)**: Menu → **Add to Home screen**
 - **iPhone / iPad (Safari)**: Share → **Add to Home Screen**
 
-On your first visit from a phone or tablet, the app also shows an in-app install guide. This step happens on your device, so you do it yourself, not the agent.
+On your first visit from a phone or tablet, the app also shows an in-app install guide.
 
 ### Updating and management
 
@@ -65,17 +149,6 @@ tailrex uninstall      # stop the LaunchAgent and tailscale serve (keeps ~/.tail
 ```
 
 When `brew upgrade tailrex` (or Homebrew auto-update) installs a new version, the running server automatically switches over within a minute. Run `tailrex restart` to apply it right away.
-
-## Features
-
-- Render Claude Code and vim the same as on your Mac with libghostty-vt, synced with your Mac's Rex theme and bundled monospace fonts (JetBrains Mono, Fira Code, IBM Plex Mono, Geist Mono)
-- Bottom key bar (Esc, Ctrl, arrows, swipe for more keys), one-tap shortcuts (snippets), live inline IME composition preview, and tap-to-focus keyboard input
-- Pinch to zoom, re-wrap output to fit your screen width, and optional fit-to-screen sizing that yields while your Mac is in use
-- Switch, create, split, reorder, and close sessions, tabs, and panes, with search, status-grouped list, and one-tap jump to waiting panes
-- Select and copy text directly on the terminal, open URLs, and tap file paths to view syntax-highlighted text or images (synced with Rex's theme colors) with share and save actions
-- Send photos and files to your Mac
-- Receive Web Push notifications when a pane starts waiting for input, reply directly from the notification, and suppress alerts while your Mac is active
-- Preview multiple local dev servers running inside your sessions simultaneously over dedicated Tailscale HTTPS ports (with `portless` integration)
 
 ## How it works
 
