@@ -44,6 +44,7 @@ Note: while developing locally, `bun run setup` updates the background LaunchAge
 | `server/server.ts`         | HTTP/WebSocket relay, routes, and upgrade watch                                      |
 | `server/config.ts`         | `~/.tailrex/env` persistence and state dir resolution                                |
 | `server/access.ts`         | Tailscale login allowlist and same-origin guards                                     |
+| `server/housekeeping.ts`   | Expires uploads after 7 days, rotates `server.log`, keeps the state dir private      |
 | `server/notify.ts`         | Watches for waiting panes, sends Web Push, takes answers                             |
 | `server/notify-content.ts` | Formats notification titles, bodies, and terminal output snippets                    |
 | `server/preview.ts`        | Multi-port dev-server preview reverse proxy                                          |
@@ -60,6 +61,8 @@ Note: while developing locally, `bun run setup` updates the background LaunchAge
 Rex documents its API at `/llms.txt` on its socket: `curl --unix-socket ~/Library/Application\ Support/rex/server.sock http://localhost/llms.txt`.
 
 ## Releasing
+
+Bump `version` in `package.json` and commit it first: the release script stops when `--version` differs from it.
 
 Build the release tarball (`release/tailrex-v<version>.tar.gz`), `SHA256SUMS.txt`, and `release/tailrex.rb` locally with:
 

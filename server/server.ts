@@ -3,12 +3,14 @@ import { dirname, join } from "node:path";
 import {
   createGuards,
   createLoginRefresher,
+  isLoopbackHost,
   parseLogins,
   tailscaleSelfLogin,
 } from "./access";
 import { applyStateEnv, resolveStateDir } from "./config";
 import { readBuildInfo } from "./fs-utils";
 import { HTML_PREVIEW_FRAME_PATH } from "../web/src/core/html-preview";
+import { startHousekeeping } from "./housekeeping";
 import { htmlPreviewFrame } from "./html-preview";
 import { NO_STORE, badRequest, jsonResponse, readJson } from "./http";
 import { macIdleSeconds, startNotifier } from "./notify";
@@ -42,7 +44,7 @@ import {
 } from "./tailscale";
 import { readMacRexTheme } from "./theme";
 import { watchInstallLink } from "./upgrade-watch";
-import { maxUploadBytes, upload } from "./upload";
+import { expiringUploadDir, maxUploadBytes, upload } from "./upload";
 
 const defaultBaseDir = () =>
   Bun.isStandaloneExecutable ? dirname(process.execPath) : import.meta.dir;
@@ -101,6 +103,11 @@ export async function startServer() {
     ? Math.min(32, Math.max(1, Math.floor(rawMaxPorts)))
     : DEFAULT_PREVIEW_MAX_PORTS;
   const hostname = process.env.TAILREX_HOST ?? "127.0.0.1";
+  if (!isLoopbackHost(hostname)) {
+    console.warn(
+      `warning: TAILREX_HOST=${hostname} listens beyond this Mac, though only loopback requests are accepted`,
+    );
+  }
 
   const upstream = rexSocketUrl(rexSocketPath(), stateDir);
   const notifier = await startNotifier({
@@ -318,10 +325,16 @@ export async function startServer() {
     websocket: relayTo(upstream),
   });
 
+  const housekeeping = startHousekeeping({
+    stateDir,
+    expiringUploadDir: expiringUploadDir(),
+  });
+
   let shuttingDown = false;
   async function shutdown() {
     if (shuttingDown) return;
     shuttingDown = true;
+    housekeeping.stop();
     installWatcher?.stop();
     loginRefresher?.stop();
     preview?.stop();

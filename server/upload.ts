@@ -3,7 +3,17 @@ import { mkdir, open, unlink } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { badRequest, jsonResponse, textResponse } from "./http";
 
-export const uploadDir = () => process.env.TAILREX_UPLOAD_DIR ?? "/tmp/tailrex";
+const DEFAULT_UPLOAD_DIR = "/tmp/tailrex";
+
+export const uploadDir = () =>
+  process.env.TAILREX_UPLOAD_DIR ?? DEFAULT_UPLOAD_DIR;
+
+// A directory the user chose, such as ~/Downloads, can hold files that
+// tailrex didn't write.
+export const expiringUploadDir = (
+  env: Record<string, string | undefined> = process.env,
+): string | null =>
+  env.TAILREX_UPLOAD_DIR === undefined ? DEFAULT_UPLOAD_DIR : null;
 
 const DEFAULT_MAX_UPLOAD_MB = 100;
 const BYTES_PER_MIB = 1024 * 1024;

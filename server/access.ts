@@ -6,6 +6,9 @@ export { tailscaleSelfLogin };
 const LOOPBACK_ADDRESSES = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const DEFAULT_LOGIN_REFRESH_MS = 5_000;
 
+export const isLoopbackHost = (host: string) =>
+  host === "localhost" || host === "::1" || /^127(?:\.\d{1,3}){3}$/.test(host);
+
 export type Access = { ok: true; who: string } | { ok: false; why: string };
 
 export type Requester = {
