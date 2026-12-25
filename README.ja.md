@@ -21,23 +21,107 @@ Mac とスマホは Tailscale でつなぎます。サーバーは tailnet の�
 
 Rex の公式なアプリではありません。画面の言語はブラウザの設定に合わせて日本語か英語になり、設定画面から手動で切り替えることもできます。
 
-<p align="center">
+## 機能
+
+<table>
+<tr>
+<td width="60%" valign="middle">
+
+### Mac と同じ表示
+
+ターミナルの描画に Ghostty の libghostty-vt を使っているので、Claude Code や vim も Mac の Rex と同じように表示されます。色は Mac の Rex のテーマに合わせて変わり、フォントは内蔵の等幅フォント（JetBrains Mono、Fira Code、IBM Plex Mono、Geist Mono）から選べます。
+
+</td>
+<td width="40%" align="center">
   <img src="docs/ja/terminal.png" width="240" alt="スマホで開いた Rex の Claude Code セッションと下部ドック・補助キー">
-  <img src="docs/ja/snippets.png" width="240" alt="ワンタップで送るショートカットシート">
+</td>
+</tr>
+<tr>
+<td width="60%" valign="middle">
+
+### ターミナル向けのキーと定型文
+
+Esc、Ctrl、矢印キーは画面下のキーバーに並び、スワイプするとほかのキーも出てきます。「続けて」「コミットして」のようにエージェントへよく送る言葉は、ショートカットに登録しておけばワンタップで送れます。
+
+</td>
+<td width="40%" align="center">
+  <img src="docs/ja/keys.gif" width="240" alt="キーバーをスワイプしてほかのキーを出し、ショートカットから Claude Code に「続けて」を送る">
+</td>
+</tr>
+<tr>
+<td width="60%" valign="middle">
+
+### スマホのキーボードでそのまま入力
+
+キーボードのボタンをタップすれば、フリック入力など、スマホのいつものキーボードで打てます。日本語の変換中の文字はターミナルのカーソル位置にその場で表示されるので、送る前に確かめられます。
+
+</td>
+<td width="40%" align="center">
+  <img src="docs/ja/keyboard.gif" width="240" alt="Pixel で Gboard を出し、フリックで打った「直して」が Claude Code の入力行にその場で表示され、送信される">
+</td>
+</tr>
+<tr>
+<td width="60%" valign="middle">
+
+### 入力待ちのペインにすぐ移動
+
+セッション一覧はペインを状態ごとにまとめるので、許可を待っているペインが一目でわかり、ワンタップで移動できます。セッション・タブ・ペインの切り替え・作成・分割・並び替え・終了・検索もスマホからできます。
+
+</td>
+<td width="40%" align="center">
   <img src="docs/ja/sidebar.png" width="240" alt="許可待ちペインを表示しているセッション一覧">
-</p>
+</td>
+</tr>
+<tr>
+<td width="60%" valign="middle">
+
+### 写真を AI エージェントに渡す
+
+スマホで写真やファイルを選ぶと Mac に送られ、ペインにファイルのパスが貼り付けられます。Claude Code・Codex・Antigravity などのエージェントはそこから画像を読むので、そのまま画像について指示を書けます。
+
+</td>
+<td width="40%" align="center">
+  <img src="docs/ja/upload.gif" width="240" alt="添付シートで「写真・画像」を選ぶと、Claude Code に [Image #1] として入る">
+</td>
+</tr>
+<tr>
+<td width="60%" valign="middle">
+
+### 開発サーバーをスマホで開く
+
+開発サーバーが出力した `localhost` の URL をタップすると、Tailscale 経由でそのページがスマホで開きます。複数の開発サーバーをそれぞれ専用の HTTPS ポートで同時に開けて、`portless` にも対応しています。
+
+</td>
+<td width="40%" align="center">
+  <img src="docs/ja/openurl.gif" width="240" alt="ターミナルの http://localhost:3000 をタップし、動いているストアのページをスマホで開く">
+</td>
+</tr>
+<tr>
+<td width="60%" valign="middle">
+
+### ファイルパスをタップして開く
+
+出力の中のファイルパスをタップすると、シンタックスハイライト付きのテキストや画像を Rex のテーマ色で表示し、共有・保存できます。
+
+</td>
+<td width="40%" align="center">
+  <img src="docs/ja/fileview.gif" width="240" alt="出力の docs/preview.png をタップし、画像ビューアで開く">
+</td>
+</tr>
+</table>
+
+**ほかにも:**
+
+- **通知から応答**: ペインが入力待ちになると Web Push で通知が届き、通知から直接答えられます。Mac を操作している間は通知しません
+- **選択とコピー**: ターミナルの上で直接テキストを選んでコピーでき、URL も開けます
+- **画面に合わせる**: 2 本指で拡大縮小し、出力を画面幅で折り返し、ペインの大きさを画面に合わせられます（Mac を使っている間は Mac の大きさに譲ります）
+- **専用アプリは不要**: ホーム画面に追加すれば、普通のアプリのように開けます
 
 ## セットアップ
 
 先に、Mac で Rex を起動し、Mac とスマホに [Tailscale](https://tailscale.com) を入れて同じアカウントでログインしておいてください。
 
-あとは Claude Code や Codex、Antigravity などのエージェントに、次の文を貼ってください。
-
-```
-https://github.com/akameco/tailrex をこの Mac にセットアップして
-```
-
-エージェントは次の手順を進めます。
+あとは Mac で次のコマンドを実行します。
 
 ```sh
 brew install akameco/tap/tailrex
@@ -51,7 +135,7 @@ tailrex setup
 - **Android（Chrome）**: メニュー → **ホーム画面に追加**
 - **iPhone / iPad（Safari）**: 共有 → **ホーム画面に追加**
 
-スマホやタブレットからの初回アクセス時にはアプリ内にも案内が表示されます。ここは端末での操作なので、エージェントではなく自分で行います。
+スマホやタブレットからの初回アクセス時にはアプリ内にも案内が表示されます。
 
 ### 更新と管理
 
@@ -65,17 +149,6 @@ tailrex uninstall      # 常駐と公開を止める（~/.tailrex/ の設定・�
 ```
 
 `brew upgrade tailrex`（や Homebrew の自動更新）で新しい版が入ると、常駐しているサーバーが 1 分以内に自動で切り替わります。すぐに反映したいときは `tailrex restart` を実行してください。
-
-## 機能
-
-- libghostty-vt により Claude Code や vim を Mac と同じ表示で利用可能。Mac の Rex テーマへの自動同期や内蔵等幅フォント（JetBrains Mono、Fira Code、IBM Plex Mono、Geist Mono）の選択に対応
-- 下部の補助キーバー（Esc、Ctrl、矢印、スワイプで追加キー）、ワンタップのショートカット（定型文）、IME のインライン変換プレビューと入力欄タップでのキーボード起動
-- 2 本指での拡大縮小、画面幅での折り返し、画面サイズへの追従（Mac を使っている間は Mac の大きさに譲る設定あり）
-- セッション・タブ・ペインの切替・作成・分割・並び替え・終了、検索、状態ごとの一覧、入力待ちペインへのワンタップ移動
-- 画面上のテキスト選択・コピー・URL のオープン、ターミナル出力のファイルパスをタップしてシンタックスハイライト付きテキストや画像を表示（Rex テーマ色同期・共有・保存に対応）
-- 写真やファイルを Mac に送信
-- 入力待ちになったペインを Web Push で通知し、通知から直接応答可能（Mac を操作中は抑制）
-- セッション内で動いている開発サーバーを専用の Tailscale HTTPS ポートで複数同時にプレビュー（`portless` 連携対応）
 
 ## 仕組み
 
