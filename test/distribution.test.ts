@@ -34,6 +34,7 @@ import {
   resolveStableBunPath,
 } from "../scripts/launchd";
 import {
+  assertReleaseVersionMatchesPackage,
   bottleFilename,
   parseReleaseArgs,
   planPublishSteps,
@@ -640,6 +641,22 @@ describe("scripts/release", () => {
       skipTap: true,
       allowDirty: true,
     });
+  });
+
+  test("a release version that differs from package.json is rejected", () => {
+    const root = mkdtempSync(join(tmpdir(), "tailrex-release-version-"));
+    try {
+      writeFileSync(join(root, "package.json"), '{"version":"0.3.1"}');
+      for (const matching of [undefined, "0.3.1", "v0.3.1"])
+        expect(() =>
+          assertReleaseVersionMatchesPackage(root, matching),
+        ).not.toThrow();
+      expect(() => assertReleaseVersionMatchesPackage(root, "0.4.0")).toThrow(
+        "release version 0.4.0 does not match package.json 0.3.1",
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test("planPublishSteps includes git tag, gh release, and optional tap update", () => {
