@@ -7,7 +7,7 @@ Bug reports are welcome via [GitHub Issues](https://github.com/akameco/tailrex/i
 - macOS with [Rex](https://superlogical.com)
 - [Bun](https://bun.sh)
 - [Tailscale](https://tailscale.com) (logged in on your Mac and devices)
-- [Zig](https://ziglang.org) `0.17.0+` (CI uses `0.17.1`) — only required when rebuilding `vt/` into `rexvt.wasm`
+- [Zig](https://ziglang.org) `0.17.0+` — only required when rebuilding `vt/` into `rexvt.wasm`
 
 ## Building and installing from source
 
@@ -84,8 +84,6 @@ To publish a release directly from your Mac (runs `bun run check`, builds the ta
 bun run release:publish -- --version 0.2.0 --dry-run
 bun run release:publish -- --version 0.2.0
 ```
-
-`.github/workflows/release.yml` is configured with `workflow_dispatch` so local tag pushes do not automatically trigger GitHub Actions.
 
 ## Guidelines
 
